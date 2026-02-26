@@ -8,14 +8,35 @@ import ScanConfiguration from './pages/ScanConfiguration';
 import ShiftReports from './pages/ShiftReports';
 import Login from './pages/Login';
 
+function ProtectedRoute({ children }) {
+  const token = localStorage.getItem('token');
+  return token ? children : <Navigate to="/login" replace />;
+}
+
+function PublicOnlyRoute({ children }) {
+  const token = localStorage.getItem('token');
+  return token ? <Navigate to="/dashboard" replace /> : children;
+}
+
 function App() {
   return (
     <ThemeProvider>
       <Router>
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/" element={<Layout />}>
-            <Route index element={<Navigate to="/dashboard" replace />} />
+
+          <Route path="/" element={<Navigate to="/login" replace />} />
+
+          <Route path="/login" element={
+            <PublicOnlyRoute>
+              <Login />
+            </PublicOnlyRoute>
+          } />
+
+          <Route path="/" element={
+            <ProtectedRoute>
+              <Layout />
+            </ProtectedRoute>
+          }>
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="policies" element={<PolicyManagement />} />
             <Route path="scans" element={<ScanConfiguration />} />
@@ -24,6 +45,9 @@ function App() {
             <Route path="network" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Network Map Page</div>} />
             <Route path="logs" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Audit Logs Page</div>} />
           </Route>
+
+          <Route path="*" element={<Navigate to="/login" replace />} />
+
         </Routes>
       </Router>
     </ThemeProvider>

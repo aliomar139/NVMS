@@ -13,10 +13,10 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = (e) => {
-    e.preventDefault();
-    // Add authentication logic here
-    navigate('/dashboard');
-  };
+  e.preventDefault();
+  localStorage.setItem('token', 'demo-token');
+  navigate('/dashboard');
+};  
 
   return (
     <div className="min-h-screen flex flex-col bg-background-light dark:bg-background-dark">
@@ -35,7 +35,7 @@ const Login = () => {
             className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
           >
             <span className="material-symbols-outlined">
-              {darkMode ? 'light_mode' : 'dark_mode'}
+              {darkMode ? 'light_m~ode' : 'dark_mode'}
             </span>
             {darkMode ? 'Light Mode' : 'Dark Mode'}
           </button>
