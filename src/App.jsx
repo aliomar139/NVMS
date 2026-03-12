@@ -7,6 +7,8 @@ import PolicyManagement from './pages/PolicyManagement';
 import ScanConfiguration from './pages/ScanConfiguration';
 import ShiftReports from './pages/ShiftReports';
 import Login from './pages/Login';
+import DeviceDiscovery from './pages/DeviceDiscovery';
+import DeviceDetails from './pages/DeviceDetails';
 
 function App() {
   return (
@@ -15,8 +17,10 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<Layout />}>
-            <Route index element={<Navigate to="/dashboard" replace />} />
+            <Route index element={<Navigate to="/login" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
+            <Route path="discovery" element={<DeviceDiscovery />} />
+            <Route path="discovery/:id" element={<DeviceDetails />} />
             <Route path="policies" element={<PolicyManagement />} />
             <Route path="scans" element={<ScanConfiguration />} />
             <Route path="reports" element={<ShiftReports />} />

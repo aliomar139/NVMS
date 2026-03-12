@@ -2,28 +2,29 @@ import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 
-const Header = () => {
+const Header = ({ toggleSidebar }) => {
   const { darkMode, toggleDarkMode } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
 
-  const navItems = [
-    { path: '/dashboard', label: 'Dashboard' },
-    { path: '/policies', label: 'Policies' },
-    { path: '/scans', label: 'Scans' },
-    { path: '/reports', label: 'Reports' },
-    { path: '/settings', label: 'Settings' }
-  ];
-
   return (
     <header className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 lg:px-10 py-3 bg-white dark:bg-background-dark sticky top-0 z-50">
-      <div className="flex items-center gap-8">
-        <div className="flex items-center gap-3 text-primary">
-          <div className="size-8 flex items-center justify-center bg-primary/10 rounded-lg">
-            <span className="material-symbols-outlined">shield</span>
-          </div>
-          <h2 className="text-slate-900 dark:text-white text-lg font-bold leading-tight tracking-tight">
-            CyberGuard
-          </h2>
+      <div className="flex items-center gap-6">
+        <div className="flex items-center gap-4 text-primary">
+          <button
+            onClick={toggleSidebar}
+            className="flex items-center justify-center p-2 -ml-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            aria-label="Toggle sidebar"
+          >
+            <span className="material-symbols-outlined text-xl">menu</span>
+          </button>
+          <NavLink to="/dashboard" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
+            <div className="size-8 flex items-center justify-center bg-primary/10 rounded-lg">
+              <span className="material-symbols-outlined">shield</span>
+            </div>
+            <h2 className="text-slate-900 dark:text-white text-lg font-bold leading-tight tracking-tight hidden sm:block">
+              CyberGuard
+            </h2>
+          </NavLink>
         </div>
 
         <label className="hidden md:flex flex-col min-w-64 h-10">
@@ -42,24 +43,6 @@ const Header = () => {
       </div>
 
       <div className="flex flex-1 justify-end gap-6 items-center">
-        <nav className="hidden lg:flex items-center gap-8">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                `text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'text-primary border-b-2 border-primary py-1'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-primary dark:hover:text-primary'
-                }`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-
         <div className="flex gap-2">
           <button
             onClick={toggleDarkMode}
@@ -78,8 +61,38 @@ const Header = () => {
           </button>
         </div>
 
-        <div className="bg-primary/20 rounded-full size-10 border-2 border-primary flex items-center justify-center text-primary font-bold overflow-hidden">
-          <span className="material-symbols-outlined">account_circle</span>
+        <div className="relative group">
+          <button className="bg-primary/20 rounded-full size-10 border-2 border-primary flex items-center justify-center text-primary font-bold overflow-hidden cursor-pointer">
+            <span className="material-symbols-outlined">account_circle</span>
+          </button>
+          
+          <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 transform origin-top-right scale-95 group-hover:scale-100 top-full">
+            <div className="py-2 flex flex-col">
+              <NavLink 
+                to="/account" 
+                className="px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]">person</span>
+                Account
+              </NavLink>
+              <NavLink 
+                to="/security" 
+                className="px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]">security</span>
+                Security
+              </NavLink>
+              <div className="h-px bg-slate-200 dark:bg-slate-700 my-1"></div>
+              <NavLink 
+                to="/login" 
+                className="px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-3 transition-colors"
+                onClick={() => {/* add logout logic here later if needed */}}
+              >
+                <span className="material-symbols-outlined text-[18px]">logout</span>
+                Logout
+              </NavLink>
+            </div>
+          </div>
         </div>
       </div>
     </header>
