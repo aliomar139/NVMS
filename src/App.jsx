@@ -7,6 +7,8 @@ import PolicyManagement from './pages/PolicyManagement';
 import ScanConfiguration from './pages/ScanConfiguration';
 import ShiftReports from './pages/ShiftReports';
 import Login from './pages/Login';
+import DeviceDiscovery from './pages/DeviceDiscovery';
+import DeviceDetails from './pages/DeviceDetails';
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token');
@@ -23,9 +25,6 @@ function App() {
     <ThemeProvider>
       <Router>
         <Routes>
-
-          <Route path="/" element={<Navigate to="/login" replace />} />
-
           <Route path="/login" element={
             <PublicOnlyRoute>
               <Login />
@@ -37,7 +36,10 @@ function App() {
               <Layout />
             </ProtectedRoute>
           }>
+            <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
+            <Route path="discovery" element={<DeviceDiscovery />} />
+            <Route path="discovery/:id" element={<DeviceDetails />} />
             <Route path="policies" element={<PolicyManagement />} />
             <Route path="scans" element={<ScanConfiguration />} />
             <Route path="reports" element={<ShiftReports />} />
