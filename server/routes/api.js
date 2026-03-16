@@ -138,6 +138,11 @@ router.post('/policies', async (req, res) => {
 
 router.put('/policies/:id', async (req, res) => {
   try {
+    const oldPolicy = await Policy.findById(req.params.id);
+    if (!oldPolicy) {
+      return res.status(404).json({ error: 'Policy not found.' });
+    }
+
     const { port, protocol } = req.body;
     const existingPolicy = await Policy.findOne({ 
       port, 
@@ -156,6 +161,59 @@ router.put('/policies/:id', async (req, res) => {
     if (!updatedPolicy) {
       return res.status(404).json({ error: 'Policy not found.' });
     }
+
+    // Clean up vulnerabilities associated with the old policy values
+    await Vulnerability.deleteMany({
+      cve_id: `POLICY-${oldPolicy.port}-${oldPolicy.protocol.toUpperCase()}`
+    });
+
+    // If the new policy is NOT Denied, ensure those are removed as well
+    if (!/^(Denied|Closed|Block|Blocked)$/i.test(updatedPolicy.status)) {
+      await Vulnerability.deleteMany({
+        cve_id: `POLICY-${updatedPolicy.port}-${updatedPolicy.protocol.toUpperCase()}`
+      });
+    } else {
+      // If it IS Denied, retroactively apply this to existing devices that have this port open
+      const affectedDevices = await Device.find({
+        'open_ports': {
+          $elemMatch: {
+            port: updatedPolicy.port,
+            protocol: { $regex: new RegExp(`^${updatedPolicy.protocol}$`, 'i') }
+          }
+        }
+      });
+
+      const newVulns = [];
+      for (const device of affectedDevices) {
+        const existingVuln = await Vulnerability.findOne({
+          device_id: device._id,
+          cve_id: `POLICY-${updatedPolicy.port}-${updatedPolicy.protocol.toUpperCase()}`
+        });
+
+        if (!existingVuln) {
+          const portInfo = device.open_ports.find(p => p.port === updatedPolicy.port && p.protocol.toLowerCase() === updatedPolicy.protocol.toLowerCase());
+          newVulns.push({
+            scan_id: null,
+            device_id: device._id,
+            title: `Policy Violation: Port ${updatedPolicy.port} Open`,
+            cve_id: `POLICY-${updatedPolicy.port}-${updatedPolicy.protocol.toUpperCase()}`,
+            severity_level: 'High',
+            cvss_score: 7.5,
+            port: updatedPolicy.port,
+            protocol: updatedPolicy.protocol,
+            service_name: portInfo ? portInfo.service : 'Unknown',
+            description: `The port ${updatedPolicy.port} (${updatedPolicy.protocol}) is open but your security policy dictates it should be ${updatedPolicy.status}.`,
+            evidence: `Detected from latest device port scan. Matches policy ID ${updatedPolicy.policy_id}.`,
+            remediation: `Close or filter port ${updatedPolicy.port} on the device (${device.ip_address}) to comply with your organization's security policies.`
+          });
+        }
+      }
+
+      if (newVulns.length > 0) {
+        await Vulnerability.insertMany(newVulns);
+      }
+    }
+
     res.json(updatedPolicy);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -168,6 +226,12 @@ router.delete('/policies/:id', async (req, res) => {
     if (!deletedPolicy) {
       return res.status(404).json({ error: 'Policy not found.' });
     }
+
+    // Since the policy is deleted, remove any policy violations associated with it
+    await Vulnerability.deleteMany({
+      cve_id: `POLICY-${deletedPolicy.port}-${deletedPolicy.protocol.toUpperCase()}`
+    });
+
     res.json({ message: 'Policy deleted successfully.' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -527,6 +591,12 @@ async function runPortScan(scanId, target, deviceId) {
 
           // ── Policy Violation Logic ──
           try {
+            // Clean up previous policy violations for this device to reflect updated policies correctly
+            await Vulnerability.deleteMany({
+              device_id: targetDevice._id,
+              cve_id: { $regex: /^POLICY-/ }
+            });
+
             // Find all policies that indicate a port should be blocked
             const policies = await Policy.find({
               status: { $regex: /^(Denied|Closed|Block|Blocked)$/i }
