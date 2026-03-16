@@ -518,10 +518,47 @@ async function runPortScan(scanId, target, deviceId) {
           if (detectedOS)       deviceUpdate.operating_system = detectedOS;     // actual OS overrides vendor
 
           // Save enriched data to Device
+          let targetDevice;
           if (deviceId) {
-            await Device.findByIdAndUpdate(deviceId, deviceUpdate);
+            targetDevice = await Device.findByIdAndUpdate(deviceId, deviceUpdate, { new: true });
           } else {
-            await Device.findOneAndUpdate({ ip_address: target }, deviceUpdate);
+            targetDevice = await Device.findOneAndUpdate({ ip_address: target }, deviceUpdate, { new: true, upsert: true });
+          }
+
+          // ── Policy Violation Logic ──
+          try {
+            // Find all policies that indicate a port should be blocked
+            const policies = await Policy.find({
+              status: { $regex: /^(Denied|Closed|Block|Blocked)$/i }
+            });
+
+            const newVulns = [];
+            for (const portInfo of openPorts) {
+              const matchedPolicy = policies.find(p => p.port === portInfo.port && p.protocol.toLowerCase() === portInfo.protocol.toLowerCase());
+              if (matchedPolicy) {
+                newVulns.push({
+                  scan_id: scanId,
+                  device_id: targetDevice._id,
+                  title: `Policy Violation: Port ${portInfo.port} Open`,
+                  cve_id: `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                  severity_level: 'High',
+                  cvss_score: 7.5,
+                  port: portInfo.port,
+                  protocol: portInfo.protocol,
+                  service_name: portInfo.service,
+                  description: `The port ${portInfo.port} (${portInfo.protocol}) is open but your security policy dictates it should be ${matchedPolicy.status}.`,
+                  evidence: `Detected open via Nmap Port Scan. Matches policy ID ${matchedPolicy.policy_id}.`,
+                  remediation: `Close or filter port ${portInfo.port} on the device (${targetDevice.ip_address || target}) to comply with your organization's security policies.`
+                });
+              }
+            }
+
+            if (newVulns.length > 0) {
+              await Vulnerability.insertMany(newVulns);
+              console.log(`[PORT SCAN] Created ${newVulns.length} vulnerabilities from policy violations for device ${targetDevice._id}`);
+            }
+          } catch (policyErr) {
+            console.error('[PORT SCAN] Failed to execute policy checks:', policyErr.message);
           }
 
           await Scan.findByIdAndUpdate(scanId, {

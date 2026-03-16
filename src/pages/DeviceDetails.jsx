@@ -103,15 +103,37 @@ const DeviceDetails = () => {
     };
   }, [id]);
 
-  // Reload device data from DB and refresh component state (called after any scan)
+  // Reload device data and vulnerabilities from DB and refresh component state (called after any scan)
   const reloadDevice = async () => {
     try {
-      const devRes = await fetch('http://localhost:5000/api/data/devices');
+      const [devRes, vulnRes] = await Promise.all([
+        fetch('http://localhost:5000/api/data/devices'),
+        fetch('http://localhost:5000/api/data/vulnerabilities')
+      ]);
       const devList = await devRes.json();
+      const vulnsData = await vulnRes.json();
+      
       const found = devList.find(d => d._id === id);
       if (!found) return;
+
       const ip = found.ip_address || 'Not Detected';
       const subnetParts = ip !== 'Not Detected' ? ip.split('.').slice(0, 3).join('.') : null;
+
+      // Filter vulns for this device to calculate risk
+      const deviceVulns = vulnsData.filter(v => v.device_id && v.device_id._id === id);
+      let riskLevel = 'Low';
+      let hasHigh = false, hasMedium = false;
+      deviceVulns.forEach(v => {
+        const sev = (v.severity_level || '').toLowerCase();
+        if (sev === 'critical') riskLevel = 'Critical';
+        else if (sev === 'high' && riskLevel !== 'Critical') hasHigh = true;
+        else if (sev === 'medium' && riskLevel !== 'Critical' && riskLevel !== 'High') hasMedium = true;
+      });
+      if (riskLevel === 'Low') {
+        if (hasHigh) riskLevel = 'High';
+        else if (hasMedium) riskLevel = 'Medium';
+      }
+
       setDevice(prev => prev ? ({
         ...prev,
         name: (found.hostname && found.hostname !== 'Unknown') ? found.hostname : ip,
@@ -120,13 +142,27 @@ const DeviceDetails = () => {
         os: (found.operating_system && found.operating_system !== 'Unknown OS') ? found.operating_system : 'Not Detected',
         vendor: (found.operating_system && found.operating_system !== 'Unknown OS') ? found.operating_system : 'Not Detected',
         type: found.device_type || 'Phone',
+        status: found.status === 'Online' ? 'Active' : (found.status || 'Unknown'),
+        risk: riskLevel,
         subnet: subnetParts ? `${subnetParts}.0/24` : 'Not Detected',
         gateway: subnetParts ? `${subnetParts}.1` : 'Not Detected',
         dns: subnetParts ? `${subnetParts}.1` : 'Not Detected',
         lastSeen: found.last_seen ? new Date(found.last_seen).toLocaleString() : 'Not Detected',
         lastScan: found.last_seen ? new Date(found.last_seen).toLocaleString() : 'Not Detected',
+        vulnerabilityCount: deviceVulns.length,
+        securityStatus: riskLevel === 'Critical' || riskLevel === 'High' ? 'Needs Attention' : riskLevel === 'Medium' ? 'Monitor Closely' : 'Secure'
       }) : null);
+      
       if (found.open_ports) setOpenPorts(found.open_ports);
+
+      setVulnerabilities(deviceVulns.map(v => ({
+        id: v.cve_id || v.title || 'Unknown',
+        severity: v.severity_level || 'Unknown',
+        description: v.description || 'No description available.',
+        status: 'Open',
+        fromDb: true
+      })));
+
     } catch (e) {
       console.error('reloadDevice error:', e);
     }
@@ -191,11 +227,7 @@ const DeviceDetails = () => {
           if (scanData.status === 'Completed') {
             clearInterval(portScanIntervalRef.current);
             setPortScanState({ status: 'Done', error: null });
-            // Refresh device to get updated open_ports from DB
-            const devRes = await fetch('http://localhost:5000/api/data/devices');
-            const devList = await devRes.json();
-            const updated = devList.find(d => d._id === device.id);
-            if (updated && updated.open_ports) setOpenPorts(updated.open_ports);
+            await reloadDevice();
           } else if (scanData.status === 'Failed') {
             clearInterval(portScanIntervalRef.current);
             setPortScanState({ status: 'Failed', error: scanData.error_message || 'Port scan failed.' });
