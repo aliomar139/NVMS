@@ -552,7 +552,7 @@ const DeviceDiscovery = () => {
                 <th className="px-2 py-2 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('lastSeen')}>
                   <div className="flex items-center">Last Seen {renderSortIcon('lastSeen')}</div>
                 </th>
-                <th className="px-2 py-2 w-10 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right"></th>
+                <th className="px-2 py-2 w-20 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -588,13 +588,13 @@ const DeviceDiscovery = () => {
                   <td className="px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">{device.lastSeen}</td>
                   <td className="px-2 py-2 text-right">
                     <button 
-                      className="p-1 rounded-full text-slate-400 hover:text-primary hover:bg-primary/10 transition-colors flex items-center justify-center ml-auto opacity-0 group-hover:opacity-100"
+                      className="px-4 py-1.5 rounded-lg text-blue-600 bg-blue-50 hover:bg-blue-100 dark:text-blue-400 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 transition-colors flex items-center justify-center ml-auto opacity-0 group-hover:opacity-100"
                       onClick={(e) => {
                         e.stopPropagation();
                         navigate(`/discovery/${device.id}`);
                       }}
                     >
-                      <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                      <span className="material-symbols-outlined text-[20px]">chevron_right</span>
                     </button>
                   </td>
                 </tr>
