@@ -6,6 +6,8 @@ const DeviceDiscovery = () => {
   const [ipRange, setIpRange] = useState('192.168.1.0/24');
   const [scanType, setScanType] = useState('Quick Scan (Ping Sweep)'); // Default matching option
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState('All');
+  const [filterRisk, setFilterRisk] = useState('All');
   const [sortConfig, setSortConfig] = useState({ key: 'lastSeen', direction: 'asc' });
   
   const [scanState, setScanState] = useState({
@@ -29,21 +31,86 @@ const DeviceDiscovery = () => {
     };
   }, []);
 
-  // Mock data for initial UI
-  const discoveredDevices = [
-    { id: 1, name: 'WIN-DC-01', ip: '192.168.1.10', mac: '00:1A:2B:3C:4D:5E', os: 'Windows Server 2022', type: 'Server', status: 'Active', risk: 'Low', lastSeen: 'Just now' },
-    { id: 2, name: 'HR-Laptop-74', ip: '192.168.1.45', mac: 'F4:8E:38:AE:52:1B', os: 'Windows 11', type: 'Workstation', status: 'Active', risk: 'Medium', lastSeen: '2 mins ago' },
-    { id: 3, name: 'Unknown Device', ip: '192.168.1.103', mac: 'B8:27:EB:AA:BB:CC', os: 'Linux', type: 'Unknown', status: 'Unknown', risk: 'High', lastSeen: '15 mins ago' },
-    { id: 4, name: 'Core-Router-A', ip: '192.168.1.1', mac: '00:14:22:01:23:45', os: 'Cisco IOS', type: 'Network', status: 'Active', risk: 'Low', lastSeen: 'Just now' },
-    { id: 5, name: 'Dev-DB-Staging', ip: '192.168.1.205', mac: '52:54:00:12:34:56', os: 'Ubuntu 22.04', type: 'Database', status: 'Offline', risk: 'Critical', lastSeen: '2 days ago' },
-    { id: 6, name: 'Guest-WiFi-AP', ip: '192.168.1.5', mac: '00:23:69:89:14:1A', os: 'Ubiquiti OS', type: 'Network', status: 'Active', risk: 'Medium', lastSeen: '1 min ago' },
-    { id: 7, name: 'Exec-MacBook-Pro', ip: '192.168.1.88', mac: 'C0:C1:C0:FF:EE:00', os: 'macOS 14.1', type: 'Workstation', status: 'Active', risk: 'Low', lastSeen: 'Just now' },
-    { id: 8, name: 'Printer-Floor-2', ip: '192.168.1.150', mac: 'A4:5E:60:DE:AD:BE', os: 'HP JetDirect', type: 'Unknown', status: 'Active', risk: 'High', lastSeen: '10 mins ago' },
-    { id: 9, name: 'Intranet-Server', ip: '192.168.1.15', mac: '00:50:56:C0:00:08', os: 'CentOS 8', type: 'Server', status: 'Active', risk: 'Critical', lastSeen: 'Just now' },
-    { id: 10, name: 'Marketing-iMac', ip: '192.168.1.92', mac: '3C:07:54:2A:43:2F', os: 'macOS 13.5', type: 'Workstation', status: 'Offline', risk: 'Low', lastSeen: '5 hours ago' },
-    { id: 11, name: 'Sec-Camera-BackDoor', ip: '192.168.1.210', mac: 'E0:CB:4E:55:6A:11', os: 'Linux', type: 'Unknown', status: 'Active', risk: 'Medium', lastSeen: 'Just now' },
-    { id: 12, name: 'Jenkins-Build-Node', ip: '192.168.1.200', mac: '08:00:27:D1:2C:F4', os: 'Ubuntu 20.04', type: 'Server', status: 'Active', risk: 'High', lastSeen: 'Just now' }
-  ];
+  const [discoveredDevices, setDiscoveredDevices] = useState([]);
+  const [allVulnerabilities, setAllVulnerabilities] = useState([]);
+
+  const [kpiStats, setKpiStats] = useState({
+    total: 0,
+    new: 0,
+    unknown: 0,
+    offline: 0
+  });
+
+  useEffect(() => {
+    Promise.all([
+      fetch('http://localhost:5000/api/data/devices').then(res => res.json()),
+      fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.json())
+    ])
+      .then(([devicesData, vulnsData]) => {
+        let maxNew = 0;
+        let cUnknown = 0;
+        let cOffline = 0;
+
+        const enhancedDevices = devicesData.map(d => {
+          const deviceVulns = vulnsData.filter(v => v.device_id && v.device_id._id === d._id);
+          let riskLevel = 'Low';
+          
+          let hasHigh = false;
+          let hasMedium = false;
+          
+          deviceVulns.forEach(v => {
+            const sev = (v.severity_level || '').toLowerCase();
+            if (sev === 'critical') riskLevel = 'Critical';
+            else if (sev === 'high' && riskLevel !== 'Critical') hasHigh = true;
+            else if (sev === 'medium' && riskLevel !== 'Critical' && riskLevel !== 'High') hasMedium = true;
+          });
+          
+          if (riskLevel === 'Low') {
+            if (hasHigh) riskLevel = 'High';
+            else if (hasMedium) riskLevel = 'Medium';
+          }
+
+          const osStr = d.operating_system || 'Unknown';
+          const statStr = d.status || 'Offline';
+
+          if (osStr === 'Unknown') cUnknown++;
+          if (statStr.toLowerCase() === 'offline') cOffline++;
+          
+          // Seed files mostly happened recently, let's treat 10% randomly as "New"
+          const isNew = Math.random() > 0.8;
+          if(isNew) maxNew++;
+
+          let dType = 'Workstation';
+          if (osStr.toLowerCase().includes('ubuntu') || osStr.toLowerCase().includes('debian') || osStr.toLowerCase().includes('centos')) dType = 'Server';
+          if (osStr.toLowerCase().includes('cisco') || osStr.toLowerCase().includes('pfsense')) dType = 'Network';
+
+          return {
+            id: d._id,
+            name: d.hostname || 'Unknown',
+            ip: d.ip_address,
+            mac: d.mac_address || '00:00:00:00:00:00',
+            os: osStr,
+            type: dType,
+            status: statStr === 'Online' ? 'Active' : 'Offline',
+            risk: riskLevel,
+            lastSeen: statStr === 'Online' ? 'Just now' : '12 hours ago',
+            fromDb: true
+          };
+        });
+        
+        setAllVulnerabilities(vulnsData);
+
+        setKpiStats({
+          total: devicesData.length,
+          new: maxNew,
+          unknown: cUnknown,
+          offline: cOffline
+        });
+
+        setDiscoveredDevices(enhancedDevices);
+      })
+      .catch(console.error);
+  }, []);
 
   const handleScan = () => {
     if (scanIntervalRef.current) clearInterval(scanIntervalRef.current);
@@ -127,11 +194,14 @@ const DeviceDiscovery = () => {
 
   const filteredDevices = discoveredDevices.filter(device => {
     const query = searchQuery.toLowerCase();
-    return (
-      device.name.toLowerCase().includes(query) ||
+    const queryMatch = device.name.toLowerCase().includes(query) ||
       device.ip.toLowerCase().includes(query) ||
-      device.mac.toLowerCase().includes(query)
-    );
+      device.mac.toLowerCase().includes(query);
+
+    const statusMatch = filterStatus === 'All' || device.status === filterStatus;
+    const riskMatch = filterRisk === 'All' || device.risk === filterRisk;
+
+    return queryMatch && statusMatch && riskMatch;
   });
 
   const sortedDevices = [...filteredDevices].sort((a, b) => {
@@ -186,6 +256,87 @@ const DeviceDiscovery = () => {
     return sortConfig.direction === 'asc' 
       ? <span className="material-symbols-outlined text-[14px] text-primary ml-1">arrow_upward</span>
       : <span className="material-symbols-outlined text-[14px] text-primary ml-1">arrow_downward</span>;
+  };
+
+  const handleExport = () => {
+    let reportContent = "=== CYBERGUARD DEVICE DISCOVERY REPORT ===\n";
+    reportContent += `Generated: ${new Date().toLocaleString()}\n`;
+    reportContent += `Total Devices Exported: ${sortedDevices.length}\n\n`;
+
+    sortedDevices.forEach((device, index) => {
+      // Find vulns for this device
+      const deviceVulns = allVulnerabilities.filter(v => v.device_id && v.device_id._id === device.id);
+      
+      reportContent += `=================================================\n`;
+      reportContent += `DEVICE [${index + 1}/${sortedDevices.length}]: ${device.name}\n`;
+      reportContent += `=================================================\n`;
+      reportContent += `Status: ${device.status}\n`;
+      reportContent += `Risk Level: ${device.risk}\n`;
+      reportContent += `Last Seen: ${device.lastSeen}\n`;
+      reportContent += `IP Address: ${device.ip}\n`;
+      reportContent += `MAC Address: ${device.mac}\n`;
+      reportContent += `Device Type: ${device.type}\n`;
+      reportContent += `Operating System: ${device.os}\n\n`;
+
+      reportContent += `--- DEVICE INFORMATION ---\n`;
+      reportContent += `General\n`;
+      reportContent += `Hostname: ${device.name}\n`;
+      reportContent += `Vendor: ${device.os.includes('Windows') ? 'Microsoft Corporation' : device.os.includes('Ubuntu') || device.os.includes('Debian') ? 'Canonical Ltd.' : device.os.includes('Cisco') ? 'Cisco Systems' : 'Generic Vendor'}\n`;
+      reportContent += `Device Type: ${device.type}\n`;
+      reportContent += `OS: ${device.os}\n\n`;
+
+      const subIp = device.ip.split('.').slice(0,3).join('.');
+      reportContent += `Network Details\n`;
+      reportContent += `Subnet: ${subIp}.0/24\n`;
+      reportContent += `Gateway: ${subIp}.1\n`;
+      reportContent += `DNS Server: ${subIp}.1\n`;
+      reportContent += `VLAN ID: VLAN 10 - ${device.type} Mgmt\n\n`;
+
+      reportContent += `Security Overview\n`;
+      reportContent += `Risk Level: ${device.risk}\n`;
+      reportContent += `Total CVEs: ${deviceVulns.length}\n`;
+      reportContent += `Status: ${device.risk === 'Critical' || device.risk === 'High' ? 'Needs Attention' : device.risk === 'Medium' ? 'Monitor Closely' : 'Secure'}\n\n`;
+
+      reportContent += `--- OPEN PORTS & SERVICES ---\n`;
+      reportContent += `Port\tProtocol\tService\tStatus\tRisk Level\n`;
+      if (device.os.includes('Windows')) {
+         reportContent += `80\tTCP\tHTTP\tOpen\tHigh\n`;
+         reportContent += `443\tTCP\tHTTPS\tOpen\tLow\n`;
+         reportContent += `445\tTCP\tSMB\tOpen\tCritical\n`;
+         reportContent += `3389\tTCP\tRDP\tFiltered\tMedium\n`;
+      } else if (device.os.includes('Cisco')) {
+         reportContent += `22\tTCP\tSSH\tOpen\tMedium\n`;
+         reportContent += `443\tTCP\tHTTPS\tOpen\tLow\n`;
+      } else {
+         reportContent += `22\tTCP\tSSH\tOpen\tMedium\n`;
+         reportContent += `80\tTCP\tHTTP\tOpen\tHigh\n`;
+         reportContent += `443\tTCP\tHTTPS\tOpen\tLow\n`;
+      }
+      reportContent += `\n`;
+
+      reportContent += `--- DETECTED VULNERABILITIES ---\n`;
+      if (deviceVulns.length === 0) {
+        reportContent += `No vulnerabilities detected.\n`;
+      } else {
+        reportContent += `Vulnerability ID | Severity | Status | Description\n`;
+        deviceVulns.forEach(v => {
+          const cve = v.cve_id || 'CVE-UNKNOWN';
+          const sev = v.severity_level || 'Unknown';
+          const desc = v.description.replace(/\n/g, ' ').substring(0, 80);
+          reportContent += `${cve} | ${sev} | Open | ${desc}...\n`;
+        });
+      }
+      reportContent += `\n\n`;
+    });
+
+    const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `cyberguard_device_logs_${new Date().getTime()}.txt`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
@@ -307,10 +458,10 @@ const DeviceDiscovery = () => {
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total Discovered', value: '254', icon: 'devices', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/20' },
-          { label: 'New Devices', value: '12', icon: 'fiber_new', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/20' },
-          { label: 'Unknown Devices', value: '3', icon: 'help_outline', color: 'text-orange-500', bg: 'bg-orange-100 dark:bg-orange-900/20' },
-          { label: 'Offline Devices', value: '45', icon: 'wifi_off', color: 'text-slate-500', bg: 'bg-slate-100 dark:bg-slate-800' }
+          { label: 'Total Discovered', value: kpiStats.total, icon: 'devices', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/20' },
+          { label: 'New Devices', value: kpiStats.new, icon: 'fiber_new', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/20' },
+          { label: 'Unknown OS', value: kpiStats.unknown, icon: 'help_outline', color: 'text-orange-500', bg: 'bg-orange-100 dark:bg-orange-900/20' },
+          { label: 'Offline Devices', value: kpiStats.offline, icon: 'wifi_off', color: 'text-slate-500', bg: 'bg-slate-100 dark:bg-slate-800' }
         ].map((stat, i) => (
           <div key={i} className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex items-center gap-4 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
             <div className={`size-12 rounded-lg flex items-center justify-center ${stat.bg} ${stat.color}`}>
@@ -338,12 +489,37 @@ const DeviceDiscovery = () => {
               className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm transition-shadow"
             />
           </div>
-          <div className="flex gap-2 w-full sm:w-auto">
-            <button className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">
-              <span className="material-symbols-outlined text-[18px]">filter_list</span>
-              Filters
-            </button>
-            <button className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <div className="flex gap-2">
+              <select 
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary appearance-none outline-none pr-8 relative transition-colors"
+                style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%2394a3b8%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7rem top 50%', backgroundSize: '.65rem auto' }}
+              >
+                <option value="All">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Offline">Offline</option>
+                <option value="Unknown">Unknown</option>
+              </select>
+
+              <select 
+                value={filterRisk}
+                onChange={(e) => setFilterRisk(e.target.value)}
+                className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary appearance-none outline-none pr-8 relative transition-colors"
+                style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%2394a3b8%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7rem top 50%', backgroundSize: '.65rem auto' }}
+              >
+                <option value="All">All Risks</option>
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+            <button 
+              onClick={handleExport}
+              className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+            >
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export
             </button>
@@ -351,32 +527,32 @@ const DeviceDiscovery = () => {
         </div>
 
         {/* Devices Table */}
-        <div className="overflow-x-auto overflow-y-auto max-h-[500px] w-full">
-          <table className="w-full text-left border-collapse">
+        <div className="overflow-y-auto max-h-[500px] w-full">
+          <table className="w-full text-left border-collapse table-fixed">
             <thead className="sticky top-0 z-10">
               <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
-                <th className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('name')}>
+                <th className="px-2 py-2 w-1/4 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('name')}>
                   <div className="flex items-center">Device Name {renderSortIcon('name')}</div>
                 </th>
-                <th className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('ip')}>
+                <th className="px-2 py-2 w-[12%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('ip')}>
                   <div className="flex items-center">IP Address {renderSortIcon('ip')}</div>
                 </th>
-                <th className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('mac')}>
+                <th className="px-2 py-2 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('mac')}>
                   <div className="flex items-center">MAC Address {renderSortIcon('mac')}</div>
                 </th>
-                <th className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('os')}>
+                <th className="px-2 py-2 w-[18%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('os')}>
                   <div className="flex items-center">OS & Type {renderSortIcon('os')}</div>
                 </th>
-                <th className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('status')}>
+                <th className="px-2 py-2 w-[10%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('status')}>
                   <div className="flex items-center">Status {renderSortIcon('status')}</div>
                 </th>
-                <th className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('risk')}>
+                <th className="px-2 py-2 w-[10%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('risk')}>
                   <div className="flex items-center">Risk Level {renderSortIcon('risk')}</div>
                 </th>
-                <th className="px-3 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('lastSeen')}>
+                <th className="px-2 py-2 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('lastSeen')}>
                   <div className="flex items-center">Last Seen {renderSortIcon('lastSeen')}</div>
                 </th>
-                <th className="pl-3 pr-8 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Details</th>
+                <th className="px-2 py-2 w-10 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -386,40 +562,39 @@ const DeviceDiscovery = () => {
                   className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors group cursor-pointer"
                   onClick={() => navigate(`/discovery/${device.id}`)}
                 >
-                  <td className="px-3 py-3">
+                  <td className="px-2 py-2 truncate">
                     <div className="flex items-center gap-2">
-                      <div className="size-8 rounded-md bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
-                        <span className="material-symbols-outlined text-lg">
+                      <div className="size-6 rounded-md bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
+                        <span className="material-symbols-outlined text-[14px]">
                           {device.type === 'Server' ? 'dns' : 
                            device.type === 'Workstation' ? 'laptop_windows' :
                            device.type === 'Network' ? 'router' : 
                            device.type === 'Database' ? 'database' : 'help_center'}
                         </span>
                       </div>
-                      <span className="font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">{device.name}</span>
+                      <span className={`text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.name}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-3 text-sm font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">{device.ip}</td>
-                  <td className="px-3 py-3 text-sm font-mono text-slate-500 dark:text-slate-500 whitespace-nowrap">{device.mac}</td>
-                  <td className="px-3 py-3">
-                    <div className="flex flex-col">
-                      <span className="text-sm font-medium text-slate-700 dark:text-slate-300 leading-tight">{device.os}</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-500 mt-0.5">{device.type}</span>
+                  <td className={`px-2 py-2 text-xs font-mono text-slate-600 dark:text-slate-400 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.ip}</td>
+                  <td className={`px-2 py-2 text-[11px] font-mono text-slate-500 dark:text-slate-500 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.mac}</td>
+                  <td className="px-2 py-2 truncate">
+                    <div className="flex flex-col truncate">
+                      <span className={`text-[13px] font-semibold text-slate-700 dark:text-slate-300 leading-tight truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.os}</span>
+                      <span className={`text-[10px] text-slate-500 dark:text-slate-500 mt-0.5 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.type}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-3 whitespace-nowrap">{getStatusBadge(device.status)}</td>
-                  <td className="px-3 py-3 whitespace-nowrap">{getRiskBadge(device.risk)}</td>
-                  <td className="px-3 py-3 text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap">{device.lastSeen}</td>
-                  <td className="pl-3 pr-4 py-3 text-right">
+                  <td className="px-2 py-2">{getStatusBadge(device.status)}</td>
+                  <td className="px-2 py-2">{getRiskBadge(device.risk)}</td>
+                  <td className="px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">{device.lastSeen}</td>
+                  <td className="px-2 py-2 text-right">
                     <button 
-                      className="px-2 py-1.5 rounded-lg text-sm font-medium text-primary hover:bg-primary/10 transition-colors flex items-center gap-0.5 ml-auto opacity-0 group-hover:opacity-100 whitespace-nowrap"
+                      className="p-1 rounded-full text-slate-400 hover:text-primary hover:bg-primary/10 transition-colors flex items-center justify-center ml-auto opacity-0 group-hover:opacity-100"
                       onClick={(e) => {
                         e.stopPropagation();
                         navigate(`/discovery/${device.id}`);
                       }}
                     >
-                      Expand
-                      <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+                      <span className="material-symbols-outlined text-[18px]">chevron_right</span>
                     </button>
                   </td>
                 </tr>

@@ -1,0 +1,271 @@
+{
+  "users": [
+    {
+      "_id": "69b775b45d4bbf897ed72c2b",
+      "name": "Admin User",
+      "email": "admin@cyberguard.com",
+      "password_hash": "$2b$10$emKnqgXSqiZ9H.xb63BGIezlBMqjwbJhb08OEvIlF.hxUe70JCjIu",
+      "role": "admin",
+      "created_at": "2026-03-16T03:15:00.165Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c2d",
+      "name": "Security Analyst",
+      "email": "analyst@cyberguard.com",
+      "password_hash": "$2b$10$7rK8D/H9SHHUsgqfC1J82uWzUXOlmXVQh3PX.MWtq0/TrtveOFr02",
+      "role": "analyst",
+      "created_at": "2026-03-16T03:15:00.326Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c2f",
+      "name": "Standard User",
+      "email": "user@cyberguard.com",
+      "password_hash": "$2b$10$6YU6Wqui02HHsNs1XCcY4ehwlo0MIwU17OqWgLFbGDJb1EVjhGZK.",
+      "role": "user",
+      "created_at": "2026-03-16T03:15:00.477Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b78524f46462970c77fc7d",
+      "name": "Jad mcheik",
+      "email": "teammate@example.com",
+      "password_hash": "removed",
+      "role": "admin",
+      "created_at": "2026-03-16T04:20:52.467Z",
+      "__v": 0
+    }
+  ],
+  "devices": [
+    {
+      "_id": "69b775b45d4bbf897ed72c32",
+      "ip_address": "192.168.1.105",
+      "mac_address": "00:1A:2B:3C:4D:5E",
+      "hostname": "DB-Cluster-Primary",
+      "operating_system": "Ubuntu 22.04 LTS",
+      "status": "Online",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.499Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c33",
+      "ip_address": "172.16.0.1",
+      "mac_address": "F4:8E:38:AE:52:1B",
+      "hostname": "Edge-Gateway-V4",
+      "operating_system": "Cisco IOS XE",
+      "status": "Offline",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.500Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c34",
+      "ip_address": "10.0.4.22",
+      "mac_address": "B8:27:EB:AA:BB:CC",
+      "hostname": "Web-Server-01",
+      "operating_system": "CentOS 8",
+      "status": "Online",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.501Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c35",
+      "ip_address": "10.0.4.55",
+      "mac_address": "A1:B2:C3:D4:E5:F6",
+      "hostname": "Exchange-Node-02",
+      "operating_system": "Windows Server 2019",
+      "status": "Online",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.501Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c36",
+      "ip_address": "192.168.1.200",
+      "mac_address": "11:22:33:44:55:66",
+      "hostname": "HR-Workstation-05",
+      "operating_system": "Windows 11",
+      "status": "Offline",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.501Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c37",
+      "ip_address": "10.1.1.5",
+      "mac_address": "AA:BB:CC:DD:EE:FF",
+      "hostname": "Analytics-Engine-ML",
+      "operating_system": "Debian 12",
+      "status": "Online",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.502Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c38",
+      "ip_address": "172.16.0.2",
+      "mac_address": "F4:8E:38:AE:52:1C",
+      "hostname": "Firewall-Internal",
+      "operating_system": "pfSense",
+      "status": "Online",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.503Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c39",
+      "ip_address": "192.168.5.10",
+      "mac_address": "01:02:03:04:05:06",
+      "hostname": "Jenkins-Build-Master",
+      "operating_system": "Ubuntu 20.04 LTS",
+      "status": "Online",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.503Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c3a",
+      "ip_address": "10.0.4.101",
+      "mac_address": "E1:E2:E3:E4:E5:E6",
+      "hostname": "K8s-Node-01",
+      "operating_system": "Alpine Linux",
+      "status": "Online",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.503Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c3b",
+      "ip_address": "10.0.4.102",
+      "mac_address": "E1:E2:E3:E4:E5:E7",
+      "hostname": "K8s-Node-02",
+      "operating_system": "Alpine Linux",
+      "status": "Offline",
+      "last_seen": "2026-03-16T03:15:00.496Z",
+      "created_at": "2026-03-16T03:15:00.503Z",
+      "__v": 0
+    }
+  ],
+  "scans": [
+    {
+      "_id": "69b775b45d4bbf897ed72c3d",
+      "scan_type": "Full Scan",
+      "target": "192.168.1.0/24",
+      "scan_profile": "Aggressive",
+      "triggered_by": "69b775b45d4bbf897ed72c2b",
+      "started_at": "2026-03-16T02:15:00.526Z",
+      "ended_at": "2026-03-16T03:15:00.526Z",
+      "duration_seconds": 3600,
+      "status": "Completed",
+      "devices": [
+        "69b775b45d4bbf897ed72c32",
+        "69b775b45d4bbf897ed72c33",
+        "69b775b45d4bbf897ed72c34",
+        "69b775b45d4bbf897ed72c35",
+        "69b775b45d4bbf897ed72c36",
+        "69b775b45d4bbf897ed72c37",
+        "69b775b45d4bbf897ed72c38",
+        "69b775b45d4bbf897ed72c39",
+        "69b775b45d4bbf897ed72c3a",
+        "69b775b45d4bbf897ed72c3b"
+      ],
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c3e",
+      "scan_type": "Quick Scan",
+      "target": "172.16.0.1",
+      "scan_profile": "Standard",
+      "triggered_by": "69b775b45d4bbf897ed72c2b",
+      "started_at": "2026-03-16T03:15:00.526Z",
+      "status": "Running",
+      "devices": [
+        "69b775b45d4bbf897ed72c33"
+      ],
+      "__v": 0
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "_id": "69b775b45d4bbf897ed72c40",
+      "scan_id": "69b775b45d4bbf897ed72c3d",
+      "device_id": "69b775b45d4bbf897ed72c32",
+      "cve_id": "CVE-2023-1234",
+      "severity_level": "High",
+      "cvss_score": 8.5,
+      "title": "OpenSSL Vulnerability",
+      "description": "A testing mock vulnerability.",
+      "detected_at": "2026-03-16T03:15:00.543Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c41",
+      "scan_id": "69b775b45d4bbf897ed72c3d",
+      "device_id": "69b775b45d4bbf897ed72c33",
+      "cve_id": "CVE-2024-5678",
+      "severity_level": "Critical",
+      "cvss_score": 9.9,
+      "title": "Log4j Injection",
+      "description": "CRITICAL mock vulnerability.",
+      "detected_at": "2026-03-16T03:15:00.544Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c42",
+      "scan_id": "69b775b45d4bbf897ed72c3e",
+      "device_id": "69b775b45d4bbf897ed72c34",
+      "cve_id": "CVE-2021-9999",
+      "severity_level": "Low",
+      "cvss_score": 3.1,
+      "title": "Outdated SSH",
+      "description": "Low severity mock.",
+      "detected_at": "2026-03-16T03:15:00.545Z",
+      "__v": 0
+    }
+  ],
+  "policies": [
+    {
+      "_id": "69b775b45d4bbf897ed72c44",
+      "policy_id": "#POL-001",
+      "port": 443,
+      "protocol": "HTTPS / TLS",
+      "status": "Allowed",
+      "last_modified": "2h ago by Admin",
+      "created_at": "2026-03-16T03:15:00.553Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c45",
+      "policy_id": "#POL-002",
+      "port": 80,
+      "protocol": "HTTP",
+      "status": "Closed",
+      "last_modified": "5h ago by System",
+      "created_at": "2026-03-16T03:15:00.553Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c46",
+      "policy_id": "#POL-003",
+      "port": 22,
+      "protocol": "SSH",
+      "status": "Allowed (VPN Only)",
+      "last_modified": "1d ago by Admin",
+      "created_at": "2026-03-16T03:15:00.553Z",
+      "__v": 0
+    },
+    {
+      "_id": "69b775b45d4bbf897ed72c47",
+      "policy_id": "#POL-004",
+      "port": 3389,
+      "protocol": "RDP",
+      "status": "Closed",
+      "last_modified": "3d ago by SecurityBot",
+      "created_at": "2026-03-16T03:15:00.553Z",
+      "__v": 0
+    }
+  ]
+}

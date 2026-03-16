@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 
-const PolicyTable = ({ policies, onDeletePolicy }) => {
+const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
+  const [searchQuery, setSearchQuery] = useState('');
+
   const getStatusBadge = (status) => {
     const statusClasses = {
       'Allowed': 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
@@ -15,37 +17,60 @@ const PolicyTable = ({ policies, onDeletePolicy }) => {
     );
   };
 
+  const filteredPolicies = policies.filter(policy => 
+    policy.policyId?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    policy.port?.toString().includes(searchQuery) ||
+    policy.protocol?.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
-      <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
+      <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
         <h2 className="text-slate-900 dark:text-white text-lg font-bold">Existing Policies</h2>
-        <button className="text-slate-500 hover:text-primary transition-colors" aria-label="Filter">
-          <span className="material-symbols-outlined">filter_list</span>
-        </button>
+        <div className="relative w-full sm:w-64">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 text-lg">search</span>
+          <input 
+            type="text" 
+            placeholder="Search by ID, Port, or Protocol..." 
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white text-sm transition-shadow"
+          />
+        </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="bg-slate-50 dark:bg-slate-800/50">
+      <div className="overflow-auto max-h-[400px] 2xl:max-h-[600px] relative">
+        <table className="w-full text-left whitespace-nowrap">
+          <thead className="sticky top-0 z-10">
             <tr>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">ID</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Port</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Protocol</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Last Modified</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Actions</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">ID</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Port</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Protocol</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Status</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Last Modified</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-            {policies.map((policy) => (
+            {filteredPolicies.map((policy) => (
               <tr key={policy.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
-                <td className="px-6 py-4 text-sm font-medium text-slate-400">{policy.id}</td>
-                <td className="px-6 py-4 text-sm font-bold text-slate-900 dark:text-white">{policy.port}</td>
-                <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{policy.protocol}</td>
+                <td className={`px-6 py-4 text-sm font-medium text-slate-400 ${policy.fromDb ? 'underline decoration-primary' : ''}`}>
+                  {policy.policyId}
+                </td>
+                <td className={`px-6 py-4 text-sm font-bold text-slate-900 dark:text-white ${policy.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`}>
+                  {policy.port}
+                </td>
+                <td className={`px-6 py-4 text-sm text-slate-600 dark:text-slate-400 ${policy.fromDb ? 'underline decoration-primary' : ''}`}>
+                  {policy.protocol}
+                </td>
                 <td className="px-6 py-4">{getStatusBadge(policy.status)}</td>
                 <td className="px-6 py-4 text-sm text-slate-500">{policy.lastModified}</td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex justify-end gap-2">
-                    <button className="p-2 text-slate-400 hover:text-primary transition-colors" aria-label="Edit">
+                    <button 
+                      onClick={() => onEditPolicy(policy)}
+                      className="p-2 text-slate-400 hover:text-amber-500 transition-colors" 
+                      aria-label="Edit"
+                    >
                       <span className="material-symbols-outlined text-lg">edit</span>
                     </button>
                     <button
@@ -59,23 +84,18 @@ const PolicyTable = ({ policies, onDeletePolicy }) => {
                 </td>
               </tr>
             ))}
+            {filteredPolicies.length === 0 && (
+              <tr>
+                 <td colSpan="6" className="px-6 py-8 text-center text-slate-500 dark:text-slate-400 text-sm">
+                   {policies.length === 0 ? "No active policies found." : "No policies match your search."}
+                 </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
       <div className="p-6 bg-slate-50 dark:bg-slate-800/50 flex justify-between items-center">
-        <span className="text-sm text-slate-500">Showing {policies.length} of 24 active policies</span>
-        <div className="flex gap-2">
-          <button className="px-3 py-1 text-sm font-bold rounded bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600">
-            Previous
-          </button>
-          <button className="px-3 py-1 text-sm font-bold rounded bg-primary text-white">1</button>
-          <button className="px-3 py-1 text-sm font-bold rounded bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600">
-            2
-          </button>
-          <button className="px-3 py-1 text-sm font-bold rounded bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600">
-            Next
-          </button>
-        </div>
+        <span className="text-sm text-slate-500">Showing {filteredPolicies.length} active policies</span>
       </div>
     </div>
   );

@@ -4,11 +4,13 @@ import { ThemeProvider } from './context/ThemeContext';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import PolicyManagement from './pages/PolicyManagement';
+import UserManagement from './pages/UserManagement';
 import ScanConfiguration from './pages/ScanConfiguration';
 import ShiftReports from './pages/ShiftReports';
 import Login from './pages/Login';
 import DeviceDiscovery from './pages/DeviceDiscovery';
 import DeviceDetails from './pages/DeviceDetails';
+import Account from './pages/Account';
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token');
@@ -18,6 +20,11 @@ function ProtectedRoute({ children }) {
 function PublicOnlyRoute({ children }) {
   const token = localStorage.getItem('token');
   return token ? <Navigate to="/dashboard" replace /> : children;
+}
+
+function AdminOnlyRoute({ children }) {
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  return user.role === 'admin' ? children : <Navigate to="/dashboard" replace />;
 }
 
 function App() {
@@ -40,12 +47,22 @@ function App() {
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="discovery" element={<DeviceDiscovery />} />
             <Route path="discovery/:id" element={<DeviceDetails />} />
-            <Route path="policies" element={<PolicyManagement />} />
+            <Route path="policies" element={
+              <AdminOnlyRoute>
+                <PolicyManagement />
+              </AdminOnlyRoute>
+            } />
+            <Route path="users" element={
+              <AdminOnlyRoute>
+                <UserManagement />
+              </AdminOnlyRoute>
+            } />
             <Route path="scans" element={<ScanConfiguration />} />
             <Route path="reports" element={<ShiftReports />} />
             <Route path="settings" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Settings Page</div>} />
             <Route path="network" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Network Map Page</div>} />
             <Route path="logs" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Audit Logs Page</div>} />
+            <Route path="account" element={<Account />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/login" replace />} />

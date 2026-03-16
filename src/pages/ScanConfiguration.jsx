@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import ScanTypeSelector from '../components/scans/ScanTypeSelector';
 import TargetSelection from '../components/scans/TargetSelection';
 import ScanSummary from '../components/scans/ScanSummary';
@@ -10,12 +10,23 @@ const ScanConfiguration = () => {
   const [sensitivity, setSensitivity] = useState('standard');
   const [selectedDevices, setSelectedDevices] = useState([]);
 
-  const devices = [
-    { id: 1, name: 'DC-SRV-01', ip: '192.168.1.10', os: 'Windows Server 2022', status: 'Online' },
-    { id: 2, name: 'SQL-PROD-DB', ip: '192.168.1.25', os: 'Ubuntu 22.04 LTS', status: 'Online' },
-    { id: 3, name: 'Cisco-Edge-RT01', ip: '192.168.1.1', os: 'Cisco IOS-XE', status: 'Offline' },
-    { id: 4, name: 'Workstation-144', ip: '192.168.1.144', os: 'Windows 11', status: 'Online' }
-  ];
+  const [devices, setDevices] = useState([]);
+
+  useEffect(() => {
+    fetch('http://localhost:5000/api/data/devices')
+      .then(res => res.json())
+      .then(data => {
+        setDevices(data.map(d => ({
+          id: d._id,
+          name: d.hostname || 'Unknown',
+          ip: d.ip_address,
+          os: d.operating_system || 'Unknown',
+          status: d.status,
+          fromDb: true
+        })));
+      })
+      .catch(console.error);
+  }, []);
 
   return (
     <div className="flex flex-col gap-8">

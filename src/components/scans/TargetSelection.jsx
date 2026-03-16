@@ -84,8 +84,8 @@ const TargetSelection = ({
                   className="rounded border-slate-300 text-primary focus:ring-primary dark:bg-slate-900 dark:border-slate-700"
                 />
                 <div className="flex-1">
-                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{device.name}</p>
-                  <p className="text-xs text-slate-500">{device.ip} • {device.os}</p>
+                  <p className={`text-sm font-bold text-slate-900 dark:text-slate-100 ${device.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`}>{device.name}</p>
+                  <p className={`text-xs text-slate-500 ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.ip} • {device.os}</p>
                 </div>
                 <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase ${
                   device.status === 'Online'

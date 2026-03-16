@@ -1,0 +1,15 @@
+const mongoose = require('mongoose');
+
+const scanSchema = new mongoose.Schema({
+  scan_type: { type: String, required: true },
+  target: { type: String, required: true },
+  scan_profile: { type: String, required: true },
+  triggered_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  started_at: { type: Date },
+  ended_at: { type: Date },
+  duration_seconds: { type: Number },
+  status: { type: String, required: true },
+  devices: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Device' }] // Replaces scan_devices junction table
+});
+
+module.exports = mongoose.model('Scan', scanSchema);

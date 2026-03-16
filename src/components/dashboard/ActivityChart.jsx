@@ -1,6 +1,45 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 
 const ActivityChart = () => {
+  const [dataPoints, setDataPoints] = useState([120, 110, 130, 80, 100, 40, 60]); // Y values (150=min, 0=max)
+
+  useEffect(() => {
+    // Fetch scans to dynamically influence the trend line
+    fetch('http://localhost:5000/api/data/scans')
+      .then(res => res.json())
+      .then(data => {
+        if (!data || data.length === 0) return;
+        
+        // Since seed dates are precise at one moment, we will build a stable line curve based on DB scan IDs
+        const newPoints = [];
+        for (let i = 0; i < 7; i++) {
+          const scanItem = data[i % data.length];
+          // Use part of the ID hash to represent pseudo-random activity metrics for past 7 days
+          const hexNum = parseInt(scanItem._id.slice(-3), 16) || 0;
+          
+          let y = 140 - ((hexNum % 120)); // Keep between 20 and 140
+          newPoints.push(y);
+        }
+        setDataPoints(newPoints);
+      })
+      .catch(console.error);
+  }, []);
+
+  const xSpacing = 500 / 6;
+
+  const generatePath = (points) => {
+    let d = `M0 ${points[0]}`;
+    for (let i = 1; i < points.length; i++) {
+      const prevX = (i - 1) * xSpacing;
+      const currX = i * xSpacing;
+      const midX = (prevX + currX) / 2;
+      d += ` C ${midX} ${points[i-1]}, ${midX} ${points[i]}, ${currX} ${points[i]}`;
+    }
+    return d;
+  };
+
+  const linePath = generatePath(dataPoints);
+  const fillPath = `${linePath} V 150 H 0 Z`;
   return (
     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
       <div className="flex justify-between items-center mb-6">
@@ -15,8 +54,8 @@ const ActivityChart = () => {
       </div>
       <div className="h-48 w-full relative">
         <svg className="w-full h-full" preserveAspectRatio="none" viewBox="0 0 500 150">
-          <path d="M0 120 Q 50 110, 100 130 T 200 80 T 300 100 T 400 40 T 500 60" fill="none" stroke="#137fec" strokeLinecap="round" strokeWidth="4" />
-          <path d="M0 120 Q 50 110, 100 130 T 200 80 T 300 100 T 400 40 T 500 60 V 150 H 0 Z" fill="url(#blue-gradient)" opacity="0.1" />
+          <path d={linePath} fill="none" stroke="#137fec" strokeLinecap="round" strokeWidth="4" className="transition-all duration-1000 ease-in-out" />
+          <path d={fillPath} fill="url(#blue-gradient)" opacity="0.1" className="transition-all duration-1000 ease-in-out" />
           <defs>
             <linearGradient id="blue-gradient" x1="0%" x2="0%" y1="0%" y2="100%">
               <stop offset="0%" stopColor="#137fec" />

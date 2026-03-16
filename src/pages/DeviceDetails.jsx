@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 
 const DeviceDetails = () => {
@@ -34,11 +34,22 @@ const DeviceDetails = () => {
     { port: 3389, protocol: 'TCP', service: 'RDP', status: 'Filtered', risk: 'Medium' }
   ];
 
-  const vulnerabilities = [
-    { id: 'CVE-2023-12345', severity: 'High', description: 'SMB vulnerability allowing remote code execution', status: 'Open' },
-    { id: 'CVE-2022-45678', severity: 'Medium', description: 'Outdated SSH protocol version detected', status: 'Open' },
-    { id: 'CVE-2021-99887', severity: 'Low', description: 'Information disclosure in ICMP response', status: 'Remediated' }
-  ];
+  const [vulnerabilities, setVulnerabilities] = useState([]);
+
+  useEffect(() => {
+    fetch('http://localhost:5000/api/data/vulnerabilities')
+      .then(res => res.json())
+      .then(data => {
+        setVulnerabilities(data.map(v => ({
+          id: v.cve_id || v.title,
+          severity: v.severity_level,
+          description: v.description,
+          status: 'Open',
+          fromDb: true
+        })));
+      })
+      .catch(console.error);
+  }, []);
 
   const getStatusBadge = (status) => {
     const styles = {
@@ -294,9 +305,9 @@ const DeviceDetails = () => {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
                   {vulnerabilities.map((vuln, idx) => (
                     <tr key={idx} className="even:bg-slate-50/50 dark:even:bg-slate-800/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="px-5 py-4 font-mono text-sm font-medium text-primary hover:underline cursor-pointer">{vuln.id}</td>
+                      <td className={`px-5 py-4 font-mono text-sm font-medium text-primary hover:underline cursor-pointer ${vuln.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`}>{vuln.id}</td>
                       <td className="px-5 py-4">{getRiskBadge(vuln.severity)}</td>
-                      <td className="px-5 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate" title={vuln.description}>
+                      <td className={`px-5 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate ${vuln.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`} title={vuln.description}>
                         {vuln.description}
                       </td>
                       <td className="px-5 py-4">

@@ -7,11 +7,17 @@ const Sidebar = ({ isOpen }) => {
     { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery' },
     { path: '/scans', icon: 'security', label: 'Vulnerability Scans' },
     { path: '/policies', icon: 'gpp_maybe', label: 'Policy Management' },
+    { path: '/users', icon: 'group', label: 'User Management' },
     { path: '/reports', icon: 'description', label: 'Shift Reports' },
     { path: '/network', icon: 'public', label: 'Network Map' },
     { path: '/logs', icon: 'content_cut', label: 'Audit Logs' },
     { path: '/settings', icon: 'settings', label: 'Settings' }
   ];
+
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const filteredMenuItems = user.role === 'admin' 
+    ? menuItems 
+    : menuItems.filter(item => item.path !== '/policies' && item.path !== '/users');
 
   return (
     <aside className={`${isOpen ? 'w-64' : 'w-20'} border-r border-slate-200 dark:border-slate-800 p-6 flex flex-col gap-8 hidden lg:flex transition-all duration-300 ease-in-out`}>
@@ -20,7 +26,7 @@ const Sidebar = ({ isOpen }) => {
           Security Suite
         </h3>
         <nav className="flex flex-col gap-1 mt-2">
-          {menuItems.map((item) => (
+          {filteredMenuItems.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
