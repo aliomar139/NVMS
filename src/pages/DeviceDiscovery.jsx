@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
-  const [ipRange, setIpRange] = useState('192.168.1.0/24');
+  const [ipRange, setIpRange] = useState('192.168.0.0/24');
   const [scanType, setScanType] = useState('Quick Scan (Ping Sweep)'); // Default matching option
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
@@ -15,19 +15,20 @@ const DeviceDiscovery = () => {
     progress: 0,
     hostsScanned: 0,
     totalHosts: 254,
-    timeRemaining: 0,
     method: 'Ping Sweep',
     startTime: '-',
-    lastCompleted: 'Yesterday, 10:34 AM'
+    lastCompleted: 'Yesterday, 10:34 AM',
+    error: null,
+    summary: null
   });
 
-  const scanIntervalRef = useRef(null);
-  const isScanning = scanState.status === 'Running';
+  const pollIntervalRef = useRef(null);
+  const isScanning = scanState.status === 'Running' || scanState.status === 'Pending';
 
   // Cleanup interval on unmount
   useEffect(() => {
     return () => {
-      if (scanIntervalRef.current) clearInterval(scanIntervalRef.current);
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
     };
   }, []);
 
@@ -41,20 +42,18 @@ const DeviceDiscovery = () => {
     offline: 0
   });
 
-  useEffect(() => {
+  const fetchData = () => {
     Promise.all([
       fetch('http://localhost:5000/api/data/devices').then(res => res.json()),
       fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.json())
     ])
       .then(([devicesData, vulnsData]) => {
-        let maxNew = 0;
         let cUnknown = 0;
         let cOffline = 0;
 
         const enhancedDevices = devicesData.map(d => {
           const deviceVulns = vulnsData.filter(v => v.device_id && v.device_id._id === d._id);
           let riskLevel = 'Low';
-          
           let hasHigh = false;
           let hasMedium = false;
           
@@ -73,12 +72,8 @@ const DeviceDiscovery = () => {
           const osStr = d.operating_system || 'Unknown';
           const statStr = d.status || 'Offline';
 
-          if (osStr === 'Unknown') cUnknown++;
+          if (osStr === 'Unknown' || osStr === 'Unknown OS') cUnknown++;
           if (statStr.toLowerCase() === 'offline') cOffline++;
-          
-          // Seed files mostly happened recently, let's treat 10% randomly as "New"
-          const isNew = Math.random() > 0.8;
-          if(isNew) maxNew++;
 
           let dType = 'Workstation';
           if (osStr.toLowerCase().includes('ubuntu') || osStr.toLowerCase().includes('debian') || osStr.toLowerCase().includes('centos')) dType = 'Server';
@@ -86,83 +81,108 @@ const DeviceDiscovery = () => {
 
           return {
             id: d._id,
-            name: d.hostname || 'Unknown',
+            name: d.hostname && d.hostname !== 'Unknown' ? d.hostname : d.ip_address,
             ip: d.ip_address,
-            mac: d.mac_address || '00:00:00:00:00:00',
+            mac: d.mac_address || 'Unknown',
             os: osStr,
             type: dType,
             status: statStr === 'Online' ? 'Active' : 'Offline',
             risk: riskLevel,
-            lastSeen: statStr === 'Online' ? 'Just now' : '12 hours ago',
+            lastSeen: d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Unknown',
             fromDb: true
           };
         });
         
         setAllVulnerabilities(vulnsData);
-
         setKpiStats({
           total: devicesData.length,
-          new: maxNew,
+          new: 0,
           unknown: cUnknown,
           offline: cOffline
         });
-
         setDiscoveredDevices(enhancedDevices);
       })
-      .catch(console.error);
+      .catch(err => console.error('Failed to fetch devices/vulns:', err));
+  };
+
+  useEffect(() => {
+    fetchData();
   }, []);
 
-  const handleScan = () => {
-    if (scanIntervalRef.current) clearInterval(scanIntervalRef.current);
+  const handleScan = async () => {
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
 
-    // Determine method from scan type
-    const methodMap = {
-      'Quick Scan (Ping Sweep)': 'Ping Sweep',
-      'Full Scan (Ports & OS)': 'TCP Scan',
-      'Deep Discovery (Aggressive)': 'Deep Scan',
-      'Scheduled Scan': 'Scheduled'
-    };
-    
-    const method = methodMap[scanType] || 'Ping Sweep';
-    const total = 254; // Assuming a /24 network
-    
-    setScanState({
-      status: 'Running',
+    setScanState(prev => ({
+      ...prev,
+      status: 'Pending',
       progress: 0,
-      hostsScanned: 0,
-      totalHosts: total,
-      timeRemaining: 18,
-      method: method,
       startTime: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
-      lastCompleted: scanState.lastCompleted
-    });
+      error: null,
+      summary: null
+    }));
 
-    scanIntervalRef.current = setInterval(() => {
-      setScanState(prev => {
-        if (prev.progress >= 100) {
-          clearInterval(scanIntervalRef.current);
-          return { 
-            ...prev, 
-            status: 'Completed', 
-            progress: 100, 
-            hostsScanned: prev.totalHosts, 
-            timeRemaining: 0, 
-            lastCompleted: 'Just now' 
-          };
-        }
-        
-        const newProgress = Math.min(100, prev.progress + (100 / 18));
-        const newHostsScanned = Math.floor((newProgress / 100) * prev.totalHosts);
-        const newTimeRemaining = Math.max(0, prev.timeRemaining - 1);
-        
-        return { 
-          ...prev, 
-          progress: Math.floor(newProgress), 
-          hostsScanned: newHostsScanned, 
-          timeRemaining: newTimeRemaining 
-        };
+    try {
+      const startRes = await fetch('http://localhost:5000/api/data/scans/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: ipRange, scanType })
       });
-    }, 1000);
+      
+      const startData = await startRes.json();
+      if (!startRes.ok) throw new Error(startData.error || 'Failed to start scan');
+
+      const scanId = startData.scanId;
+      setScanState(prev => ({ ...prev, status: 'Running' }));
+
+      // Poll every 2 seconds
+      pollIntervalRef.current = setInterval(async () => {
+        try {
+          const statusRes = await fetch(`http://localhost:5000/api/data/scans/${scanId}/status`);
+          if (!statusRes.ok) return;
+          const scanData = await statusRes.json();
+
+          setScanState(prev => ({
+            ...prev,
+            status: scanData.status,
+            progress: scanData.progress || 0,
+            summary: scanData.result_summary,
+            error: scanData.error_message
+          }));
+
+          if (scanData.status === 'Completed' || scanData.status === 'Failed') {
+            clearInterval(pollIntervalRef.current);
+            if (scanData.status === 'Completed') {
+              setScanState(prev => ({ ...prev, lastCompleted: 'Just now' }));
+              fetchData(); // Refresh table!
+            }
+          }
+        } catch (pollErr) {
+          console.error("Polling error", pollErr);
+        }
+      }, 2000);
+      
+    } catch (err) {
+      console.error(err);
+      setScanState(prev => ({
+        ...prev,
+        status: 'Failed',
+        error: err.message
+      }));
+    }
+  };
+
+  const handleDeleteDevice = async (e, deviceId) => {
+    e.stopPropagation();
+    if (!window.confirm('Remove this device from the database?')) return;
+    try {
+      const res = await fetch(`http://localhost:5000/api/data/devices/${deviceId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete device');
+      setDiscoveredDevices(prev => prev.filter(d => d.id !== deviceId));
+      setKpiStats(prev => ({ ...prev, total: prev.total - 1 }));
+    } catch (err) {
+      console.error('Delete error:', err);
+      alert('Failed to delete device: ' + err.message);
+    }
   };
 
   const getStatusBadge = (status) => {
@@ -211,13 +231,11 @@ const DeviceDiscovery = () => {
     let bValue = b[sortConfig.key];
 
     if (sortConfig.key === 'lastSeen') {
+      // lastSeen is now a real locale date string — parse to timestamp for comparison
       const parseLastSeen = (str) => {
-        if (!str || str === 'Just now') return 0;
-        const val = parseInt(str.split(' ')[0], 10);
-        if (str.includes('min')) return val;
-        if (str.includes('hour')) return val * 60;
-        if (str.includes('day')) return val * 1440;
-        return 999999;
+        if (!str || str === 'Unknown') return 0;
+        const ts = Date.parse(str);
+        return isNaN(ts) ? 0 : ts;
       };
       aValue = parseLastSeen(aValue);
       bValue = parseLastSeen(bValue);
@@ -433,10 +451,10 @@ const DeviceDiscovery = () => {
 
           {/* Details Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2">
-            <div className="flex flex-col gap-1">
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Estimated Time</p>
-              <p className="text-sm font-medium text-slate-900 dark:text-white">
-                {scanState.status === 'Running' ? `${scanState.timeRemaining} seconds` : '-'}
+            <div className="flex flex-col gap-1 col-span-2 md:col-span-1">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Status Information</p>
+              <p className={`text-sm font-medium ${scanState.error ? 'text-red-500' : 'text-slate-900 dark:text-white'}`}>
+                {scanState.error || scanState.summary || (scanState.status === 'Running' ? 'Scanning...' : 'Idle')}
               </p>
             </div>
             <div className="flex flex-col gap-1">
@@ -552,7 +570,7 @@ const DeviceDiscovery = () => {
                 <th className="px-2 py-2 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('lastSeen')}>
                   <div className="flex items-center">Last Seen {renderSortIcon('lastSeen')}</div>
                 </th>
-                <th className="px-2 py-2 w-20 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Details</th>
+                <th className="px-2 py-2 w-24 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -587,15 +605,22 @@ const DeviceDiscovery = () => {
                   <td className="px-2 py-2">{getRiskBadge(device.risk)}</td>
                   <td className="px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">{device.lastSeen}</td>
                   <td className="px-2 py-2 text-right">
-                    <button 
-                      className="px-4 py-1.5 rounded-lg text-blue-600 bg-blue-50 hover:bg-blue-100 dark:text-blue-400 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 transition-colors flex items-center justify-center ml-auto opacity-0 group-hover:opacity-100"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/discovery/${device.id}`);
-                      }}
-                    >
-                      <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-                    </button>
+                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button 
+                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+                        title="Delete device"
+                        onClick={(e) => handleDeleteDevice(e, device.id)}
+                      >
+                        <span className="material-symbols-outlined text-[18px]">delete</span>
+                      </button>
+                      <button 
+                        className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+                        title="View details"
+                        onClick={(e) => { e.stopPropagation(); navigate(`/discovery/${device.id}`); }}
+                      >
+                        <span className="material-symbols-outlined text-[20px]">chevron_right</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -6,11 +6,23 @@ const Scan = require('../models/Scan');
 const Vulnerability = require('../models/Vulnerability');
 const User = require('../models/User');
 const Policy = require('../models/Policy');
+const { spawn } = require('child_process');
+const xml2js = require('xml2js');
 
 router.get('/devices', async (req, res) => {
   try {
     const devices = await Device.find();
     res.json(devices);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.delete('/devices/:id', async (req, res) => {
+  try {
+    const deleted = await Device.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Device not found.' });
+    res.json({ message: 'Device deleted successfully.' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -161,5 +173,384 @@ router.delete('/policies/:id', async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
+// ========== NMAP SCAN ROUTES ========== //
+
+// 1. Start a scan asynchronously
+router.post('/scans/start', async (req, res) => {
+  try {
+    const { target, scanType } = req.body;
+    if (!target) {
+      return res.status(400).json({ error: 'Target is required.' });
+    }
+
+    const newScan = new Scan({
+      scan_type: 'Quick Scan',
+      target: target,
+      scan_profile: 'Ping Sweep',
+      status: 'Pending',
+      progress: 0,
+      started_at: new Date()
+    });
+    
+    await newScan.save();
+
+    // Start background operation without blocking response
+    runNmapScan(newScan._id, target);
+
+    res.status(201).json({ 
+      message: 'Scan started successfully', 
+      scanId: newScan._id 
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 2. Poll the status of the scan
+router.get('/scans/:id/status', async (req, res) => {
+  try {
+    const scan = await Scan.findById(req.params.id);
+    if (!scan) {
+      return res.status(404).json({ error: 'Scan not found.' });
+    }
+    res.json(scan);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 3. The actual asynchronous scanning function
+async function runNmapScan(scanId, target) {
+  try {
+    console.log('\n==============================================');
+    console.log('[NMAP] STARTING NMAP SCAN');
+    console.log('[NMAP] Target:', target);
+    console.log('[NMAP] Scan ID:', scanId.toString());
+    
+    // Set status to running
+    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 10 });
+
+    console.log('[NMAP] Executing: nmap -sn -oX - ' + target);
+    // spawn nmap using ping sweep (-sn) and XML formatted output (-oX - stdout)
+    const nmapProcess = spawn('nmap', ['-sn', '-oX', '-', target]);
+    let xmlOutput = '';
+    let errorOutput = '';
+
+    nmapProcess.stdout.on('data', (data) => {
+      xmlOutput += data.toString();
+    });
+
+    nmapProcess.stderr.on('data', (data) => {
+      const line = data.toString().trim();
+      if (line) console.log('[NMAP progress]:', line);
+      errorOutput += data.toString();
+    });
+
+    nmapProcess.on('error', async (err) => {
+      console.error('[NMAP] FAILED to start nmap process:', err.message);
+      console.error('[NMAP] Is nmap installed and in your PATH?');
+      await Scan.findByIdAndUpdate(scanId, {
+        status: 'Failed',
+        error_message: 'Failed to start Nmap. Is it installed and in your system PATH? Error: ' + err.message,
+        ended_at: new Date()
+      });
+    });
+
+    nmapProcess.on('close', async (code) => {
+      console.log('[NMAP] Process finished with exit code:', code);
+
+      if (code !== 0) {
+        console.error('[NMAP] Non-zero exit. stderr was:', errorOutput);
+        await Scan.findByIdAndUpdate(scanId, {
+          status: 'Failed',
+          error_message: 'Nmap exited with code ' + code + '. Error: ' + errorOutput,
+          ended_at: new Date()
+        });
+        return;
+      }
+
+      console.log('[NMAP] XML output length:', xmlOutput.length, 'chars');
+      await Scan.findByIdAndUpdate(scanId, { progress: 50 });
+
+      if (xmlOutput.length < 10) {
+        console.error('[NMAP] XML output is empty or too short — nmap may not be installed.');
+        await Scan.findByIdAndUpdate(scanId, {
+          status: 'Failed',
+          error_message: 'Nmap produced no output. Is it installed? Try running "nmap --version" in your terminal.',
+          ended_at: new Date()
+        });
+        return;
+      }
+
+      console.log('[NMAP] Parsing XML...');
+      const parser = new xml2js.Parser();
+      parser.parseString(xmlOutput, async (err, result) => {
+        if (err) {
+          console.error('[NMAP] XML parse error:', err.message);
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Failed',
+            error_message: 'XML parsing failed: ' + err.message,
+            ended_at: new Date()
+          });
+          return;
+        }
+
+        try {
+          const hosts = (result.nmaprun && result.nmaprun.host) ? result.nmaprun.host : [];
+          console.log('[NMAP] Total hosts found in XML:', hosts.length);
+
+          let discoveredCount = 0;
+          const discoveredDeviceIds = [];
+
+          for (const host of hosts) {
+            const statusNode = host.status && host.status[0];
+            if (!statusNode || statusNode.$.state !== 'up') continue;
+
+            const addressNodes = host.address || [];
+            const ipv4Node = addressNodes.find(addr => addr.$.addrtype === 'ipv4');
+            if (!ipv4Node) continue;
+            
+            const ipAddress = ipv4Node.$.addr;
+            const macNode = addressNodes.find(addr => addr.$.addrtype === 'mac');
+            const macAddress = macNode ? macNode.$.addr : 'Unknown';
+            const vendor = (macNode && macNode.$.vendor) ? macNode.$.vendor : 'Unknown';
+
+            let hostname = 'Unknown';
+            if (host.hostnames && host.hostnames[0] && host.hostnames[0].hostname) {
+              hostname = host.hostnames[0].hostname[0].$.name;
+            }
+
+            console.log('[NMAP] Found device:', ipAddress, '| MAC:', macAddress, '| Vendor:', vendor, '| Hostname:', hostname);
+            discoveredCount++;
+
+            // Upsert device into MongoDB
+            // device_type defaults to 'Phone' — ping sweep can't determine type,
+            // and most unknown home network devices are phones/mobiles.
+            const device = await Device.findOneAndUpdate(
+              { ip_address: ipAddress },
+              {
+                mac_address: macAddress,
+                hostname: hostname,
+                status: 'Online',
+                operating_system: vendor !== 'Unknown' ? vendor : 'Unknown OS',
+                device_type: 'Phone',
+                last_seen: new Date()
+              },
+              { new: true, upsert: true }
+            );
+            discoveredDeviceIds.push(device._id);
+          }
+
+          console.log('[NMAP] Scan complete. Discovered', discoveredCount, 'active devices.');
+
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Completed',
+            progress: 100,
+            result_summary: 'Discovered ' + discoveredCount + ' active devices.',
+            devices: discoveredDeviceIds,
+            ended_at: new Date()
+          });
+
+        } catch (dbError) {
+          console.error('[NMAP] Database error while saving devices:', dbError.message);
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Failed',
+            error_message: 'Database Error: ' + dbError.message,
+            ended_at: new Date()
+          });
+        }
+      });
+    });
+
+  } catch (error) {
+    console.error('[NMAP] Fatal runner error:', error.message);
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Failed',
+      error_message: 'Runner Error: ' + error.message,
+      ended_at: new Date()
+    });
+  }
+}
+
+// ─── PORT SCAN ROUTES ──────────────────────────────────────────────────────────
+
+// 1. Start a port scan on a single device IP
+router.post('/scans/portscan', async (req, res) => {
+  try {
+    const { target, deviceId } = req.body;
+    if (!target) return res.status(400).json({ error: 'Target IP is required.' });
+
+    const newScan = new Scan({
+      scan_type: 'Port Scan',
+      target: target,
+      scan_profile: 'Service Version',
+      status: 'Pending',
+      progress: 0,
+      started_at: new Date()
+    });
+    await newScan.save();
+
+    // Fire and forget — don't await
+    runPortScan(newScan._id, target, deviceId);
+
+    res.status(201).json({ message: 'Port scan started', scanId: newScan._id });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 2. Async aggressive scanner — runs nmap -A on a single IP and enriches the Device document
+async function runPortScan(scanId, target, deviceId) {
+  try {
+    console.log('\n[PORT SCAN] Starting aggressive scan (nmap -A) on:', target);
+    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 10 });
+
+    // -A = OS detection + version detection + script scanning + traceroute
+    // --open = only show open ports to keep output clean
+    const nmapProcess = spawn('nmap', ['-A', '--open', '-oX', '-', target]);
+    let xmlOutput = '';
+    let errorOutput = '';
+
+    nmapProcess.stdout.on('data', (data) => { xmlOutput += data.toString(); });
+    nmapProcess.stderr.on('data', (data) => {
+      console.log('[PORT SCAN progress]:', data.toString().trim());
+      errorOutput += data.toString();
+    });
+
+    nmapProcess.on('error', async (err) => {
+      console.error('[PORT SCAN] Failed to start nmap:', err.message);
+      await Scan.findByIdAndUpdate(scanId, {
+        status: 'Failed',
+        error_message: 'Failed to start Nmap: ' + err.message,
+        ended_at: new Date()
+      });
+    });
+
+    nmapProcess.on('close', async (code) => {
+      console.log('[PORT SCAN] Nmap exited with code:', code);
+
+      if (code !== 0) {
+        await Scan.findByIdAndUpdate(scanId, {
+          status: 'Failed',
+          error_message: 'Nmap exited with code ' + code + ': ' + errorOutput,
+          ended_at: new Date()
+        });
+        return;
+      }
+
+      await Scan.findByIdAndUpdate(scanId, { progress: 60 });
+
+      const parser = new xml2js.Parser();
+      parser.parseString(xmlOutput, async (err, result) => {
+        if (err) {
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Failed',
+            error_message: 'XML parse error: ' + err.message,
+            ended_at: new Date()
+          });
+          return;
+        }
+
+        try {
+          const hostNode = result.nmaprun && result.nmaprun.host && result.nmaprun.host[0];
+          if (!hostNode) {
+            await Scan.findByIdAndUpdate(scanId, {
+              status: 'Failed',
+              error_message: 'No host found in scan output. Device may be offline.',
+              ended_at: new Date()
+            });
+            return;
+          }
+
+          // ── Extract Hostname ────────────────────────────────────────────────
+          let detectedHostname = null;
+          if (hostNode.hostnames && hostNode.hostnames[0] && hostNode.hostnames[0].hostname) {
+            const hnNode = hostNode.hostnames[0].hostname[0];
+            detectedHostname = hnNode.$ ? hnNode.$.name : null;
+          }
+
+          // ── Extract MAC & Vendor ────────────────────────────────────────────
+          let detectedMac = null;
+          let detectedVendor = null;
+          const addressNodes = hostNode.address || [];
+          const macNode = addressNodes.find(a => a.$.addrtype === 'mac');
+          if (macNode) {
+            detectedMac = macNode.$.addr;
+            detectedVendor = macNode.$.vendor || null;
+          }
+
+          // ── Extract OS Guess ────────────────────────────────────────────────
+          let detectedOS = null;
+          if (hostNode.os && hostNode.os[0] && hostNode.os[0].osmatch) {
+            // Take the highest-accuracy OS match
+            const best = hostNode.os[0].osmatch.sort((a, b) =>
+              parseInt(b.$.accuracy, 10) - parseInt(a.$.accuracy, 10)
+            )[0];
+            if (best) detectedOS = best.$.name;
+          }
+
+          // ── Extract Open Ports ──────────────────────────────────────────────
+          const rawPorts = (hostNode.ports && hostNode.ports[0] && hostNode.ports[0].port) || [];
+          const openPorts = rawPorts
+            .filter(p => p.state && p.state[0] && p.state[0].$.state === 'open')
+            .map(p => ({
+              port:     parseInt(p.$.portid, 10),
+              protocol: p.$.protocol || 'tcp',
+              state:    'Open',
+              service:  p.service && p.service[0] ? (p.service[0].$.name || 'Unknown') : 'Unknown',
+              version:  p.service && p.service[0]
+                        ? [p.service[0].$.product, p.service[0].$.version].filter(Boolean).join(' ') || '—'
+                        : '—',
+            }));
+
+          console.log('[PORT SCAN] Hostname:', detectedHostname, '| MAC:', detectedMac, '| OS:', detectedOS);
+          console.log('[PORT SCAN] Found', openPorts.length, 'open ports:', openPorts.map(p => p.port).join(', '));
+
+          // ── Build update payload — only overwrite fields that nmap actually found ──
+          const deviceUpdate = {
+            open_ports: openPorts,
+            last_seen: new Date()
+          };
+          if (detectedHostname) deviceUpdate.hostname = detectedHostname;
+          if (detectedMac)      deviceUpdate.mac_address = detectedMac;
+          if (detectedVendor)   deviceUpdate.operating_system = detectedVendor; // vendor as fallback OS label
+          if (detectedOS)       deviceUpdate.operating_system = detectedOS;     // actual OS overrides vendor
+
+          // Save enriched data to Device
+          if (deviceId) {
+            await Device.findByIdAndUpdate(deviceId, deviceUpdate);
+          } else {
+            await Device.findOneAndUpdate({ ip_address: target }, deviceUpdate);
+          }
+
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Completed',
+            progress: 100,
+            result_summary: `Found ${openPorts.length} open port(s)${detectedOS ? ` | OS: ${detectedOS}` : ''} on ${target}`,
+            ended_at: new Date()
+          });
+
+          console.log('[PORT SCAN] Complete. Device record enriched.');
+        } catch (dbErr) {
+          console.error('[PORT SCAN] DB error:', dbErr.message);
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Failed',
+            error_message: 'DB error: ' + dbErr.message,
+            ended_at: new Date()
+          });
+        }
+      });
+    });
+
+  } catch (error) {
+    console.error('[PORT SCAN] Fatal error:', error.message);
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Failed',
+      error_message: 'Runner error: ' + error.message,
+      ended_at: new Date()
+    });
+  }
+}
 
 module.exports = router;
