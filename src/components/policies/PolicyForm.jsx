@@ -5,6 +5,7 @@ const PolicyForm = ({ onAddPolicy, onUpdatePolicy, editingPolicy, onCancelEdit }
     port: '',
     protocol: 'TCP',
     status: 'Allowed',
+    violation_risk_level: 'High',
     enabled: true
   });
 
@@ -14,10 +15,11 @@ const PolicyForm = ({ onAddPolicy, onUpdatePolicy, editingPolicy, onCancelEdit }
         port: editingPolicy.port || '',
         protocol: editingPolicy.protocol || 'TCP',
         status: editingPolicy.status || 'Allowed',
+        violation_risk_level: editingPolicy.violation_risk_level || 'High',
         enabled: true
       });
     } else {
-      setFormData({ port: '', protocol: 'TCP', status: 'Allowed', enabled: true });
+      setFormData({ port: '', protocol: 'TCP', status: 'Allowed', violation_risk_level: 'High', enabled: true });
     }
   }, [editingPolicy]);
 
@@ -26,7 +28,8 @@ const PolicyForm = ({ onAddPolicy, onUpdatePolicy, editingPolicy, onCancelEdit }
     const policyPayload = {
       port: formData.port,
       protocol: formData.protocol,
-      status: formData.status
+      status: formData.status,
+      violation_risk_level: formData.violation_risk_level
     };
     
     let success = false;
@@ -110,6 +113,30 @@ const PolicyForm = ({ onAddPolicy, onUpdatePolicy, editingPolicy, onCancelEdit }
               >
                 Closed
               </button>
+            </div>
+          </div>
+          <div className="space-y-2 md:col-span-2 lg:col-span-1">
+            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Violation Risk Level</label>
+            <div className="flex gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg h-11">
+              {[
+                { level: 'Critical', active: 'text-red-600 dark:text-red-400 bg-white dark:bg-slate-700 shadow-sm' },
+                { level: 'High',     active: 'text-orange-600 dark:text-orange-400 bg-white dark:bg-slate-700 shadow-sm' },
+                { level: 'Medium',   active: 'text-yellow-600 dark:text-yellow-400 bg-white dark:bg-slate-700 shadow-sm' },
+                { level: 'Low',      active: 'text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-700 shadow-sm' },
+              ].map(({ level, active }) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, violation_risk_level: level })}
+                  className={`flex-1 rounded-md text-xs font-bold transition-all ${
+                    formData.violation_risk_level === level
+                      ? active
+                      : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+                  }`}
+                >
+                  {level}
+                </button>
+              ))}
             </div>
           </div>
           <div className="flex items-end h-11">

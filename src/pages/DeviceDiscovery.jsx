@@ -21,7 +21,8 @@ const DeviceDiscovery = () => {
     startTime: '-',
     lastCompleted: 'Yesterday, 10:34 AM',
     error: null,
-    summary: null
+    summary: null,
+    scanId: null
   });
 
   const pollIntervalRef = useRef(null);
@@ -118,6 +119,7 @@ const DeviceDiscovery = () => {
       ...prev,
       status: 'Pending',
       progress: 0,
+      method: scanType,
       startTime: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
       error: null,
       summary: null
@@ -134,7 +136,7 @@ const DeviceDiscovery = () => {
       if (!startRes.ok) throw new Error(startData.error || 'Failed to start scan');
 
       const scanId = startData.scanId;
-      setScanState(prev => ({ ...prev, status: 'Running' }));
+      setScanState(prev => ({ ...prev, status: 'Running', scanId: scanId }));
 
       // Poll every 2 seconds
       pollIntervalRef.current = setInterval(async () => {
@@ -147,11 +149,12 @@ const DeviceDiscovery = () => {
             ...prev,
             status: scanData.status,
             progress: scanData.progress || 0,
+            method: scanData.scan_type || prev.method,
             summary: scanData.result_summary,
             error: scanData.error_message
           }));
 
-          if (scanData.status === 'Completed' || scanData.status === 'Failed') {
+          if (scanData.status === 'Completed' || scanData.status === 'Failed' || scanData.status === 'Cancelled') {
             clearInterval(pollIntervalRef.current);
             if (scanData.status === 'Completed') {
               setScanState(prev => ({ ...prev, lastCompleted: 'Just now' }));
@@ -173,7 +176,30 @@ const DeviceDiscovery = () => {
     }
   };
 
+  const handleCancelScan = async () => {
+    if (!scanState.scanId) return;
+
+    try {
+      const res = await fetch(`http://localhost:5000/api/data/scans/${scanState.scanId}/cancel`, {
+        method: 'POST'
+      });
+      if (!res.ok) throw new Error('Failed to cancel scan');
+      
+      setScanState(prev => ({
+        ...prev,
+        status: 'Cancelled',
+        summary: 'Scan was manually cancelled by user.'
+      }));
+      
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    } catch (err) {
+      console.error(err);
+      alert('Failed to cancel scan: ' + err.message);
+    }
+  };
+
   const handleDeleteDevice = async (e, deviceId) => {
+
     e.stopPropagation();
     if (!window.confirm('Remove this device from the database?')) return;
     try {
@@ -436,14 +462,27 @@ const DeviceDiscovery = () => {
           {/* Header */}
           <div className="flex justify-between items-center">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">Discovery Scan Status</h3>
-            <div className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 ${
-                scanState.status === 'Running' ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800' :
-                scanState.status === 'Completed' ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800' :
-                'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800'
-              }`}>
-              {scanState.status === 'Running' && <span className="size-2 rounded-full bg-blue-500 animate-pulse"></span>}
-              {scanState.status}
+            <div className="flex items-center gap-3">
+              {isScanning && (
+                <button 
+                  onClick={handleCancelScan}
+                  className="flex items-center gap-1.5 px-3 py-1 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 text-xs font-bold rounded-lg border border-red-100 dark:border-red-900/50 transition-all uppercase tracking-wider"
+                >
+                  <span className="material-symbols-outlined text-sm">cancel</span>
+                  Cancel Scan
+                </button>
+              )}
+              <div className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 ${
+                  scanState.status === 'Running' ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800' :
+                  scanState.status === 'Completed' ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800' :
+                  scanState.status === 'Cancelled' ? 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-900/50 dark:text-slate-400 dark:border-slate-800' :
+                  'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800'
+                }`}>
+                {scanState.status === 'Running' && <span className="size-2 rounded-full bg-blue-500 animate-pulse"></span>}
+                {scanState.status}
+              </div>
             </div>
+
           </div>
 
           {/* Progress Bar */}

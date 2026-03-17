@@ -9,6 +9,9 @@ const Policy = require('../models/Policy');
 const { spawn } = require('child_process');
 const xml2js = require('xml2js');
 
+// Map to track active scan processes: scanId -> child_process
+const activeProcesses = new Map();
+
 router.get('/devices', async (req, res) => {
   try {
     const devices = await Device.find();
@@ -197,8 +200,10 @@ router.put('/policies/:id', async (req, res) => {
             device_id: device._id,
             title: `Policy Violation: Port ${updatedPolicy.port} Open`,
             cve_id: `POLICY-${updatedPolicy.port}-${updatedPolicy.protocol.toUpperCase()}`,
-            severity_level: 'High',
-            cvss_score: 7.5,
+            severity_level: updatedPolicy.violation_risk_level || 'High',
+            cvss_score: updatedPolicy.violation_risk_level === 'Critical' ? 10.0
+                      : updatedPolicy.violation_risk_level === 'High'     ? 7.5
+                      : updatedPolicy.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
             port: updatedPolicy.port,
             protocol: updatedPolicy.protocol,
             service_name: portInfo ? portInfo.service : 'Unknown',
@@ -271,25 +276,30 @@ router.post('/scans/start', async (req, res) => {
       return res.status(400).json({ error: 'Target is required.' });
     }
 
-    const isFullScan = scanType === 'Full Discovery Scan';
+    // Map each UI option to its metadata and runner
+    const SCAN_MAP = {
+      'Quick Scan (Ping Sweep)':     { type: 'Quick Scan',          profile: 'Ping Sweep (-sn)',          runner: runQuickScan },
+      'Full Discovery Scan':         { type: 'Full Discovery Scan',  profile: 'Multi-Pass Enhanced',       runner: runFullDiscoveryScan },
+      'Full Scan (Ports & OS)':      { type: 'Full Scan',            profile: 'Service Version + OS (-sV -O)', runner: runFullPortScan },
+      'Deep Discovery (Aggressive)': { type: 'Deep Discovery',       profile: 'Aggressive (-A)',           runner: runDeepDiscoveryScan },
+      'Scheduled Scan':              { type: 'Scheduled Scan',       profile: 'Ping Sweep (-sn)',          runner: runQuickScan },
+    };
+
+    const config = SCAN_MAP[scanType] || SCAN_MAP['Quick Scan (Ping Sweep)'];
 
     const newScan = new Scan({
-      scan_type: isFullScan ? 'Full Discovery Scan' : 'Quick Scan',
-      target: target,
-      scan_profile: isFullScan ? 'Multi-Pass Enhanced' : 'Ping Sweep',
-      status: 'Pending',
-      progress: 0,
-      started_at: new Date()
+      scan_type:    config.type,
+      target:       target,
+      scan_profile: config.profile,
+      status:       'Pending',
+      progress:     0,
+      started_at:   new Date()
     });
 
     await newScan.save();
 
-    // Branch to the appropriate scan runner — fire and forget
-    if (isFullScan) {
-      runFullDiscoveryScan(newScan._id, target);
-    } else {
-      runQuickScan(newScan._id, target);
-    }
+    // Fire and forget — response returns immediately while scan runs in background
+    config.runner(newScan._id, target);
 
     res.status(201).json({
       message: 'Scan started successfully',
@@ -299,6 +309,7 @@ router.post('/scans/start', async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
 
 // 2. Poll the status of the scan
 router.get('/scans/:id/status', async (req, res) => {
@@ -313,6 +324,30 @@ router.get('/scans/:id/status', async (req, res) => {
   }
 });
 
+// 3. Cancel an ongoing scan
+router.post('/scans/:id/cancel', async (req, res) => {
+  try {
+    const scanId = req.params.id;
+    const process = activeProcesses.get(scanId);
+
+    if (process) {
+      process.kill();
+      activeProcesses.delete(scanId);
+    }
+
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Cancelled',
+      result_summary: 'Scan was manually cancelled by user.',
+      ended_at: new Date()
+    });
+
+    res.json({ message: 'Scan cancelled successfully' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+
 
 // ─── QUICK SCAN (single pass, plain ping sweep) ────────────────────────────────
 async function runQuickScan(scanId, target) {
@@ -326,6 +361,8 @@ async function runQuickScan(scanId, target) {
     const args = ['-sn', '-oX', '-', target];
     console.log('[QUICK SCAN] Executing: nmap', args.join(' '));
     const nmapProcess = spawn('nmap', args);
+    activeProcesses.set(scanId.toString(), nmapProcess);
+
     let xmlOutput = '';
     let errorOutput = '';
 
@@ -337,7 +374,9 @@ async function runQuickScan(scanId, target) {
     });
 
     nmapProcess.on('error', async (err) => {
+      activeProcesses.delete(scanId.toString());
       console.error('[QUICK SCAN] Failed to start nmap:', err.message);
+
       await Scan.findByIdAndUpdate(scanId, {
         status: 'Failed',
         error_message: 'Failed to start Nmap. Is it installed and in your PATH? ' + err.message,
@@ -346,7 +385,9 @@ async function runQuickScan(scanId, target) {
     });
 
     nmapProcess.on('close', async (code) => {
+      activeProcesses.delete(scanId.toString());
       console.log('[QUICK SCAN] Process exited with code:', code);
+
 
       if (code !== 0) {
         await Scan.findByIdAndUpdate(scanId, {
@@ -439,6 +480,249 @@ async function runQuickScan(scanId, target) {
   }
 }
 
+// ─── FULL SCAN (Ports & OS) — nmap -sV -O --open -T4 ─────────────────────────
+// Scans the whole target range for open ports and OS fingerprints.
+// Each discovered host gets its open_ports stored in MongoDB and policy
+// violations are created as vulnerabilities — same as a per-device port scan
+// but applied across all devices in the subnet in one pass.
+async function runFullPortScan(scanId, target) {
+  await _runRangePortScan(scanId, target, {
+    label:   'FULL PORT SCAN',
+    command: ['-sV', '-O', '--open', '-T4', '-oX', '-', target],
+    profile: 'nmap -sV -O --open -T4'
+  });
+}
+
+// ─── DEEP DISCOVERY (Aggressive) — nmap -A --open -T4 ──────────────────────────
+// The most comprehensive range scan: OS detection + service versions +
+// NSE default scripts (vuln detection, banner grabbing, etc.) + traceroute.
+// Takes longer but produces the richest data per host.
+async function runDeepDiscoveryScan(scanId, target) {
+  await _runRangePortScan(scanId, target, {
+    label:   'DEEP DISCOVERY',
+    command: ['-A', '--open', '-T4', '-oX', '-', target],
+    profile: 'nmap -A --open -T4'
+  });
+}
+
+/**
+ * _runRangePortScan — shared engine for Full Scan and Deep Discovery.
+ * Runs nmap on a whole range, parses every host node, upserts Devices with
+ * open_ports, and applies policy-violation checks across all hosts.
+ */
+async function _runRangePortScan(scanId, target, { label, command, profile }) {
+  try {
+    console.log(`\n==============================================`);
+    console.log(`[${label}] Starting: nmap ${command.join(' ')}`);
+    console.log(`[${label}] Target: ${target} | Scan ID: ${scanId.toString()}`);
+
+    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 5 });
+
+    const nmapProcess = spawn('nmap', command);
+    activeProcesses.set(scanId.toString(), nmapProcess);
+
+    let xmlOutput = '';
+    let errorOutput = '';
+
+    nmapProcess.stdout.on('data', (d) => { xmlOutput += d.toString(); });
+    nmapProcess.stderr.on('data', (d) => {
+      const line = d.toString().trim();
+      if (line) console.log(`[${label} progress]:`, line);
+      errorOutput += d.toString();
+    });
+
+    nmapProcess.on('error', async (err) => {
+      activeProcesses.delete(scanId.toString());
+      console.error(`[${label}] Failed to start nmap:`, err.message);
+      await Scan.findByIdAndUpdate(scanId, {
+        status: 'Failed',
+        error_message: 'Failed to start Nmap. Is it installed? ' + err.message,
+        ended_at: new Date()
+      });
+    });
+
+    nmapProcess.on('close', async (code) => {
+      activeProcesses.delete(scanId.toString());
+      console.log(`[${label}] Nmap exited with code:`, code);
+
+      if (code !== 0) {
+        await Scan.findByIdAndUpdate(scanId, {
+          status: 'Failed',
+          error_message: `Nmap exited with code ${code}. This scan type (-sV/-A) may require Administrator/root. Error: ${errorOutput.trim().substring(0, 300)}`,
+          ended_at: new Date()
+        });
+        return;
+      }
+
+      await Scan.findByIdAndUpdate(scanId, { progress: 55 });
+
+      if (xmlOutput.length < 10) {
+        await Scan.findByIdAndUpdate(scanId, {
+          status: 'Failed',
+          error_message: 'Nmap produced no output. Check that the target is reachable.',
+          ended_at: new Date()
+        });
+        return;
+      }
+
+      const parser = new xml2js.Parser();
+      parser.parseString(xmlOutput, async (err, result) => {
+        if (err) {
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Failed', error_message: 'XML parse error: ' + err.message, ended_at: new Date()
+          });
+          return;
+        }
+
+        try {
+          const hosts = (result && result.nmaprun && result.nmaprun.host) ? result.nmaprun.host : [];
+          console.log(`[${label}] Hosts in XML:`, hosts.length);
+
+          await Scan.findByIdAndUpdate(scanId, { progress: 65 });
+
+          // Fetch all blocked policies once for policy violation checks
+          const blockedPolicies = await Policy.find({
+            status: { $regex: /^(Denied|Closed|Block|Blocked)$/i }
+          });
+
+          let discoveredCount = 0;
+          let totalViolations = 0;
+          const discoveredDeviceIds = [];
+
+          for (const hostNode of hosts) {
+            const statusNode = hostNode.status && hostNode.status[0];
+            if (!statusNode || statusNode.$.state !== 'up') continue;
+
+            // ── IP ────────────────────────────────────────────────────────────
+            const addressNodes = hostNode.address || [];
+            const ipv4Node = addressNodes.find(a => a.$.addrtype === 'ipv4');
+            if (!ipv4Node) continue;
+            const ipAddress = ipv4Node.$.addr;
+
+            // ── MAC & Vendor ──────────────────────────────────────────────────
+            const macNode    = addressNodes.find(a => a.$.addrtype === 'mac');
+            const macAddress = macNode ? macNode.$.addr    : 'Unknown';
+            const vendor     = macNode ? (macNode.$.vendor || 'Unknown') : 'Unknown';
+
+            // ── Hostname ──────────────────────────────────────────────────────
+            let hostname = 'Unknown';
+            if (hostNode.hostnames && hostNode.hostnames[0] && hostNode.hostnames[0].hostname) {
+              hostname = hostNode.hostnames[0].hostname[0].$.name || 'Unknown';
+            }
+
+            // ── OS guess ──────────────────────────────────────────────────────
+            let detectedOS = null;
+            if (hostNode.os && hostNode.os[0] && hostNode.os[0].osmatch) {
+              const best = hostNode.os[0].osmatch.sort(
+                (a, b) => parseInt(b.$.accuracy, 10) - parseInt(a.$.accuracy, 10)
+              )[0];
+              if (best) detectedOS = best.$.name;
+            }
+
+            // ── Open Ports ────────────────────────────────────────────────────
+            const rawPorts = (hostNode.ports && hostNode.ports[0] && hostNode.ports[0].port) || [];
+            const openPorts = rawPorts
+              .filter(p => p.state && p.state[0] && p.state[0].$.state === 'open')
+              .map(p => ({
+                port:     parseInt(p.$.portid, 10),
+                protocol: p.$.protocol || 'tcp',
+                state:    'Open',
+                service:  p.service && p.service[0] ? (p.service[0].$.name || 'Unknown') : 'Unknown',
+                version:  p.service && p.service[0]
+                          ? [p.service[0].$.product, p.service[0].$.version].filter(Boolean).join(' ') || '—'
+                          : '—',
+              }));
+
+            console.log(`[${label}] Host: ${ipAddress} | OS: ${detectedOS || 'unknown'} | Open ports: ${openPorts.length}`);
+            discoveredCount++;
+
+            // ── Upsert Device ─────────────────────────────────────────────────
+            const deviceUpdate = {
+              mac_address: macAddress,
+              hostname:    hostname !== 'Unknown' ? hostname : undefined,
+              status:      'Online',
+              open_ports:  openPorts,
+              last_seen:   new Date()
+            };
+            // OS: prefer actual detection over vendor
+            if (detectedOS) deviceUpdate.operating_system = detectedOS;
+            else if (vendor !== 'Unknown') deviceUpdate.operating_system = vendor;
+
+            // Strip undefined fields
+            Object.keys(deviceUpdate).forEach(k => deviceUpdate[k] === undefined && delete deviceUpdate[k]);
+
+            const device = await Device.findOneAndUpdate(
+              { ip_address: ipAddress },
+              deviceUpdate,
+              { new: true, upsert: true }
+            );
+            discoveredDeviceIds.push(device._id);
+
+            // ── Policy violations ─────────────────────────────────────────────
+            // Clear previous policy violations for this device
+            await Vulnerability.deleteMany({
+              device_id: device._id,
+              cve_id: { $regex: /^POLICY-/ }
+            });
+
+            const newVulns = [];
+            for (const portInfo of openPorts) {
+              const matched = blockedPolicies.find(
+                p => p.port === portInfo.port &&
+                     p.protocol.toLowerCase() === portInfo.protocol.toLowerCase()
+              );
+              if (matched) {
+                newVulns.push({
+                  scan_id:        scanId,
+                  device_id:      device._id,
+                  title:          `Policy Violation: Port ${portInfo.port} Open`,
+                  cve_id:         `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                  severity_level: matched.violation_risk_level || 'High',
+                  cvss_score:     matched.violation_risk_level === 'Critical' ? 10.0
+                                : matched.violation_risk_level === 'High'     ? 7.5
+                                : matched.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
+                  port:           portInfo.port,
+                  protocol:       portInfo.protocol,
+                  service_name:   portInfo.service,
+                  description:    `Port ${portInfo.port} (${portInfo.protocol}) is open but policy requires it to be ${matched.status}.`,
+                  evidence:       `Detected via ${profile}. Policy ID: ${matched.policy_id}.`,
+                  remediation:    `Close or filter port ${portInfo.port} on ${ipAddress} to comply with your security policies.`
+                });
+              }
+            }
+            if (newVulns.length > 0) {
+              await Vulnerability.insertMany(newVulns);
+              totalViolations += newVulns.length;
+            }
+          }
+
+          console.log(`[${label}] Done. Devices: ${discoveredCount} | Policy violations: ${totalViolations}`);
+
+          await Scan.findByIdAndUpdate(scanId, {
+            status:         'Completed',
+            progress:       100,
+            result_summary: `${profile}: discovered ${discoveredCount} device(s) with ${totalViolations} policy violation(s).`,
+            devices:        discoveredDeviceIds,
+            ended_at:       new Date()
+          });
+
+        } catch (dbErr) {
+          console.error(`[${label}] DB error:`, dbErr.message);
+          await Scan.findByIdAndUpdate(scanId, {
+            status: 'Failed', error_message: 'DB Error: ' + dbErr.message, ended_at: new Date()
+          });
+        }
+      });
+    });
+
+  } catch (error) {
+    console.error(`[${label}] Fatal error:`, error.message);
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Failed', error_message: 'Runner Error: ' + error.message, ended_at: new Date()
+    });
+  }
+}
+
 // ─── FULL DISCOVERY SCAN helpers ──────────────────────────────────────────────
 
 /**
@@ -455,7 +739,7 @@ async function runQuickScan(scanId, target) {
  * NOTE: -PR (ARP), -PS, -PA (TCP SYN/ACK probes) all require root/Administrator
  * on Windows and are intentionally omitted to avoid silent failures.
  */
-function executeNmapScan(target) {
+function executeNmapScan(target, scanId) {
   return new Promise((resolve) => {
     const args = [
       '-sn',
@@ -469,6 +753,8 @@ function executeNmapScan(target) {
 
     console.log('[FULL SCAN] Executing: nmap', args.join(' '));
     const nmapProcess = spawn('nmap', args);
+    if (scanId) activeProcesses.set(scanId.toString(), nmapProcess);
+
     let xmlOutput = '';
     let errorOutput = '';
 
@@ -481,10 +767,12 @@ function executeNmapScan(target) {
 
     // If nmap isn't found at all, reject so the caller can fail fast
     nmapProcess.on('error', (err) => {
+      if (scanId) activeProcesses.delete(scanId.toString());
       resolve({ hosts: [], fatalError: 'Failed to start Nmap: ' + err.message });
     });
 
     nmapProcess.on('close', (code) => {
+      if (scanId) activeProcesses.delete(scanId.toString());
       console.log('[FULL SCAN] Pass exited with code:', code, '| XML length:', xmlOutput.length);
 
       if (code !== 0) {
@@ -576,7 +864,7 @@ async function runFullDiscoveryScan(scanId, target) {
     for (let pass = 1; pass <= 3; pass++) {
       console.log(`\n[FULL SCAN] ── Pass ${pass} of 3 ${'─'.repeat(40)}`);
 
-      const { hosts, fatalError } = await executeNmapScan(target);
+      const { hosts, fatalError } = await executeNmapScan(target, scanId);
 
       // If nmap isn't installed at all, fail immediately on pass 1
       if (fatalError && pass === 1) {
@@ -705,6 +993,8 @@ async function runPortScan(scanId, target, deviceId) {
     // -A = OS detection + version detection + script scanning + traceroute
     // --open = only show open ports to keep output clean
     const nmapProcess = spawn('nmap', ['-A', '--open', '-oX', '-', target]);
+    activeProcesses.set(scanId.toString(), nmapProcess);
+
     let xmlOutput = '';
     let errorOutput = '';
 
@@ -715,6 +1005,7 @@ async function runPortScan(scanId, target, deviceId) {
     });
 
     nmapProcess.on('error', async (err) => {
+      activeProcesses.delete(scanId.toString());
       console.error('[PORT SCAN] Failed to start nmap:', err.message);
       await Scan.findByIdAndUpdate(scanId, {
         status: 'Failed',
@@ -724,6 +1015,7 @@ async function runPortScan(scanId, target, deviceId) {
     });
 
     nmapProcess.on('close', async (code) => {
+      activeProcesses.delete(scanId.toString());
       console.log('[PORT SCAN] Nmap exited with code:', code);
 
       if (code !== 0) {
@@ -843,8 +1135,10 @@ async function runPortScan(scanId, target, deviceId) {
                   device_id: targetDevice._id,
                   title: `Policy Violation: Port ${portInfo.port} Open`,
                   cve_id: `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
-                  severity_level: 'High',
-                  cvss_score: 7.5,
+                  severity_level: matchedPolicy.violation_risk_level || 'High',
+                  cvss_score: matchedPolicy.violation_risk_level === 'Critical' ? 10.0
+                            : matchedPolicy.violation_risk_level === 'High'     ? 7.5
+                            : matchedPolicy.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
                   port: portInfo.port,
                   protocol: portInfo.protocol,
                   service_name: portInfo.service,

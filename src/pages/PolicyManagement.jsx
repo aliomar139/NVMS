@@ -29,6 +29,7 @@ const PolicyManagement = () => {
           port: p.port,
           protocol: p.protocol,
           status: p.status,
+          violation_risk_level: p.violation_risk_level || 'High',
           lastModified: p.last_modified,
           fromDb: true
         })));
@@ -53,6 +54,7 @@ const PolicyManagement = () => {
           port: newPolicyData.port,
           protocol: newPolicyData.protocol,
           status: newPolicyData.status,
+          violation_risk_level: newPolicyData.violation_risk_level || 'High',
           last_modified: 'Just now by Admin'
         })
       });
@@ -82,6 +84,7 @@ const PolicyManagement = () => {
           port: updatedData.port,
           protocol: updatedData.protocol,
           status: updatedData.status,
+          violation_risk_level: updatedData.violation_risk_level || 'High',
           last_modified: 'Updated just now by Admin'
         })
       });

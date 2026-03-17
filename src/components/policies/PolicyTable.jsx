@@ -9,10 +9,23 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
       'Closed': 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
       'Allowed (VPN Only)': 'bg-primary/10 text-primary'
     };
-
     return (
       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${statusClasses[status] || statusClasses['Allowed']}`}>
         {status}
+      </span>
+    );
+  };
+
+  const getRiskBadge = (risk) => {
+    const classes = {
+      'Critical': 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
+      'High':     'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400',
+      'Medium':   'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-500',
+      'Low':      'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
+    };
+    return (
+      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${classes[risk] || classes['High']}`}>
+        {risk || 'High'}
       </span>
     );
   };
@@ -46,6 +59,7 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
               <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Port</th>
               <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Protocol</th>
               <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Status</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Violation Risk</th>
               <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Last Modified</th>
               <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Actions</th>
             </tr>
@@ -63,6 +77,7 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
                   {policy.protocol}
                 </td>
                 <td className="px-6 py-4">{getStatusBadge(policy.status)}</td>
+                <td className="px-6 py-4">{getRiskBadge(policy.violation_risk_level)}</td>
                 <td className="px-6 py-4 text-sm text-slate-500">{policy.lastModified}</td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex justify-end gap-2">

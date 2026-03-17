@@ -8,8 +8,9 @@ const DeviceDetails = () => {
   const [device, setDevice] = useState(null);
   const [vulnerabilities, setVulnerabilities] = useState([]);
   const [openPorts, setOpenPorts] = useState([]);
-  const [portScanState, setPortScanState] = useState({ status: 'Idle', error: null });
-  const [fullScanState, setFullScanState] = useState({ status: 'Idle', error: null });
+  const [policies, setPolicies] = useState([]);
+  const [portScanState, setPortScanState] = useState({ status: 'Idle', error: null, scanId: null });
+  const [fullScanState, setFullScanState] = useState({ status: 'Idle', error: null, scanId: null });
   const portScanIntervalRef = useRef(null);
   const fullScanIntervalRef = useRef(null);
   const [loading, setLoading] = useState(true);
@@ -19,9 +20,11 @@ const DeviceDetails = () => {
     // Fetch device by ID and its vulnerabilities in parallel
     Promise.all([
       fetch(`http://localhost:5000/api/data/devices`).then(r => r.json()),
-      fetch(`http://localhost:5000/api/data/vulnerabilities`).then(r => r.json())
+      fetch(`http://localhost:5000/api/data/vulnerabilities`).then(r => r.json()),
+      fetch(`http://localhost:5000/api/data/policies`).then(r => r.json())
     ])
-      .then(([devicesData, vulnsData]) => {
+      .then(([devicesData, vulnsData, policiesData]) => {
+        setPolicies(policiesData || []);
         const found = devicesData.find(d => d._id === id);
         if (!found) {
           setNotFound(true);
@@ -106,12 +109,15 @@ const DeviceDetails = () => {
   // Reload device data and vulnerabilities from DB and refresh component state (called after any scan)
   const reloadDevice = async () => {
     try {
-      const [devRes, vulnRes] = await Promise.all([
+      const [devRes, vulnRes, polRes] = await Promise.all([
         fetch('http://localhost:5000/api/data/devices'),
-        fetch('http://localhost:5000/api/data/vulnerabilities')
+        fetch('http://localhost:5000/api/data/vulnerabilities'),
+        fetch('http://localhost:5000/api/data/policies')
       ]);
       const devList = await devRes.json();
       const vulnsData = await vulnRes.json();
+      const policiesData = await polRes.json();
+      setPolicies(policiesData || []);
       
       const found = devList.find(d => d._id === id);
       if (!found) return;
@@ -182,6 +188,7 @@ const DeviceDetails = () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to start scan');
       const scanId = data.scanId;
+      setFullScanState({ status: 'Scanning', error: null, scanId: scanId });
       fullScanIntervalRef.current = setInterval(async () => {
         try {
           const sRes = await fetch(`http://localhost:5000/api/data/scans/${scanId}/status`);
@@ -192,8 +199,12 @@ const DeviceDetails = () => {
             await reloadDevice();
           } else if (sData.status === 'Failed') {
             clearInterval(fullScanIntervalRef.current);
-            setFullScanState({ status: 'Failed', error: sData.error_message || 'Scan failed.' });
+            setFullScanState({ status: 'Failed', error: sData.error_message || 'Scan failed.', scanId: null });
+          } else if (sData.status === 'Cancelled') {
+            clearInterval(fullScanIntervalRef.current);
+            setFullScanState({ status: 'Idle', error: null, scanId: null });
           }
+
         } catch (e) { console.error('Full scan poll:', e); }
       }, 3000);
     } catch (err) {
@@ -217,6 +228,7 @@ const DeviceDetails = () => {
       if (!res.ok) throw new Error(data.error || 'Failed to start port scan');
 
       const scanId = data.scanId;
+      setPortScanState({ status: 'Scanning', error: null, scanId: scanId });
 
       // Poll every 3 seconds for status
       portScanIntervalRef.current = setInterval(async () => {
@@ -230,8 +242,12 @@ const DeviceDetails = () => {
             await reloadDevice();
           } else if (scanData.status === 'Failed') {
             clearInterval(portScanIntervalRef.current);
-            setPortScanState({ status: 'Failed', error: scanData.error_message || 'Port scan failed.' });
+            setPortScanState({ status: 'Failed', error: scanData.error_message || 'Port scan failed.', scanId: null });
+          } else if (scanData.status === 'Cancelled') {
+            clearInterval(portScanIntervalRef.current);
+            setPortScanState({ status: 'Idle', error: null, scanId: null });
           }
+
         } catch (pollErr) {
           console.error('Port scan poll error:', pollErr);
         }
@@ -239,6 +255,39 @@ const DeviceDetails = () => {
     } catch (err) {
       setPortScanState({ status: 'Failed', error: err.message });
     }
+  };
+
+  const handleCancelScan = async (scanId, type) => {
+    if (!scanId) return;
+    try {
+      const res = await fetch(`http://localhost:5000/api/data/scans/${scanId}/cancel`, {
+        method: 'POST'
+      });
+      if (!res.ok) throw new Error('Failed to cancel scan');
+      
+      if (type === 'port') {
+        clearInterval(portScanIntervalRef.current);
+        setPortScanState({ status: 'Idle', error: null, scanId: null });
+      } else {
+        clearInterval(fullScanIntervalRef.current);
+        setFullScanState({ status: 'Idle', error: null, scanId: null });
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Failed to cancel scan: ' + err.message);
+    }
+  };
+
+  // Returns the policy-based risk level for a single open port, or null if no violation
+
+  const getRiskForPort = (port) => {
+    const DENIED_RE = /^(Denied|Closed|Block|Blocked)$/i;
+    const match = policies.find(
+      p => DENIED_RE.test(p.status) &&
+           p.port === port.port &&
+           p.protocol?.toLowerCase() === port.protocol?.toLowerCase()
+    );
+    return match ? (match.violation_risk_level || 'High') : null;
   };
 
   const getStatusBadge = (status) => {
@@ -343,6 +392,15 @@ const DeviceDetails = () => {
             </span>
             {fullScanState.status === 'Scanning' ? 'Scanning…' : 'Scan'}
           </button>
+          {fullScanState.status === 'Scanning' && (
+            <button
+              onClick={() => handleCancelScan(fullScanState.scanId, 'full')}
+              className="px-3 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-900/20 dark:hover:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800/30 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors"
+            >
+              Cancel
+            </button>
+          )}
+
           <button className="px-5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap">
             <span className="material-symbols-outlined text-[18px]">add_alert</span>
             Monitor
@@ -463,6 +521,15 @@ const DeviceDetails = () => {
                 </span>
                 {portScanState.status === 'Scanning' ? 'Scanning…' : 'Scan Ports'}
               </button>
+              {portScanState.status === 'Scanning' && (
+                <button
+                  onClick={() => handleCancelScan(portScanState.scanId, 'port')}
+                  className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-900/20 dark:hover:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800/30 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors"
+                >
+                  Cancel
+                </button>
+              )}
+
             </div>
 
             {/* Error state */}
@@ -493,6 +560,7 @@ const DeviceDetails = () => {
                       <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-16">Proto</th>
                       <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-24">Service</th>
                       <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Version</th>
+                      <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-20">Risk</th>
                       <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-16">State</th>
                     </tr>
                   </thead>
@@ -503,6 +571,20 @@ const DeviceDetails = () => {
                         <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 uppercase">{p.protocol}</td>
                         <td className="px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 truncate">{p.service}</td>
                         <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 truncate" title={p.version}>{p.version || '—'}</td>
+                        <td className="px-4 py-2.5">
+                          {(() => {
+                            const risk = getRiskForPort(p);
+                            const riskColors = {
+                              Critical: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+                              High:     'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+                              Medium:   'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-500',
+                              Low:      'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+                            };
+                            return risk
+                              ? <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase ${riskColors[risk]}`}>{risk}</span>
+                              : <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">Safe</span>;
+                          })()}
+                        </td>
                         <td className="px-4 py-2.5">
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
                             {p.state}
