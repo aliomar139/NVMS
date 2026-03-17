@@ -5,6 +5,12 @@ const Account = () => {
   const [formData, setFormData] = useState({ name: '' });
   const [avatarUrl, setAvatarUrl] = useState('');
   const [isEditing, setIsEditing] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
   const [message, setMessage] = useState({ type: '', text: '' });
 
   useEffect(() => {
@@ -43,6 +49,44 @@ const Account = () => {
       setTimeout(() => setMessage({ type: '', text: '' }), 3000);
     } catch (error) {
       setMessage({ type: 'error', text: 'An error occurred while saving your changes.' });
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setMessage({ type: '', text: '' });
+
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setMessage({ type: 'error', text: 'New passwords do not match.' });
+      return;
+    }
+
+    try {
+      const response = await fetch('http://localhost:5000/api/auth/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: user.email,
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to change password');
+      }
+
+      setMessage({ type: 'success', text: 'Password updated successfully.' });
+      setIsChangingPassword(false);
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      
+      setTimeout(() => setMessage({ type: '', text: '' }), 3000);
+    } catch (error) {
+      setMessage({ type: 'error', text: error.message });
     }
   };
 
@@ -197,18 +241,75 @@ const Account = () => {
               <div className="space-y-6">
                 <div>
                   <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Security</h3>
-                  <button className="w-full flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-primary dark:hover:border-primary bg-slate-50 dark:bg-slate-800/50 hover:bg-primary/5 dark:hover:bg-primary/10 transition-all group">
-                    <div className="flex items-center gap-3">
-                      <div className="size-10 rounded-lg bg-white dark:bg-slate-900 flex items-center justify-center text-slate-500 group-hover:text-primary transition-colors shadow-sm">
-                        <span className="material-symbols-outlined">password</span>
+                  
+                  {isChangingPassword ? (
+                    <form onSubmit={handleChangePassword} className="space-y-4 bg-slate-50 dark:bg-slate-800/50 p-6 rounded-xl border border-slate-100 dark:border-slate-700 animate-fade-in text-slate-800 dark:text-slate-100">
+                      <div className="space-y-2">
+                        <label className="block text-xs font-bold text-slate-500 uppercase">Current Password</label>
+                        <input 
+                          type="password"
+                          value={passwordForm.currentPassword}
+                          onChange={(e) => setPasswordForm({...passwordForm, currentPassword: e.target.value})}
+                          className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm"
+                          required
+                        />
                       </div>
-                      <div className="text-left">
-                        <span className="block text-sm font-bold text-slate-900 dark:text-slate-100">Change Password</span>
-                        <span className="block text-xs text-slate-500">Update your security credentials</span>
+                      <div className="space-y-2">
+                        <label className="block text-xs font-bold text-slate-500 uppercase">New Password</label>
+                        <input 
+                          type="password"
+                          value={passwordForm.newPassword}
+                          onChange={(e) => setPasswordForm({...passwordForm, newPassword: e.target.value})}
+                          className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm"
+                          required
+                        />
                       </div>
-                    </div>
-                    <span className="material-symbols-outlined text-slate-400 group-hover:text-primary transition-transform group-hover:translate-x-1">chevron_right</span>
-                  </button>
+                      <div className="space-y-2">
+                        <label className="block text-xs font-bold text-slate-500 uppercase">Confirm New Password</label>
+                        <input 
+                          type="password"
+                          value={passwordForm.confirmPassword}
+                          onChange={(e) => setPasswordForm({...passwordForm, confirmPassword: e.target.value})}
+                          className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm"
+                          required
+                        />
+                      </div>
+                      <div className="flex gap-2 pt-2">
+                        <button 
+                          type="submit"
+                          className="flex-1 px-4 py-2 bg-primary text-white rounded-lg font-bold text-sm shadow-sm"
+                        >
+                          Update Password
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => {
+                            setIsChangingPassword(false);
+                            setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                          }}
+                          className="px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg font-bold text-sm"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button 
+                      onClick={() => setIsChangingPassword(true)}
+                      className="w-full flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-primary dark:hover:border-primary bg-slate-50 dark:bg-slate-800/50 hover:bg-primary/5 dark:hover:bg-primary/10 transition-all group"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="size-10 rounded-lg bg-white dark:bg-slate-900 flex items-center justify-center text-slate-500 group-hover:text-primary transition-colors shadow-sm">
+                          <span className="material-symbols-outlined">password</span>
+                        </div>
+                        <div className="text-left">
+                          <span className="block text-sm font-bold text-slate-900 dark:text-slate-100">Change Password</span>
+                          <span className="block text-xs text-slate-500">Update your security credentials</span>
+                        </div>
+                      </div>
+                      <span className="material-symbols-outlined text-slate-400 group-hover:text-primary transition-transform group-hover:translate-x-1">chevron_right</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
