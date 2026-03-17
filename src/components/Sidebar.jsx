@@ -6,6 +6,7 @@ const Sidebar = ({ isOpen }) => {
     { path: '/dashboard', icon: 'dashboard', label: 'Overview' },
     { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery' },
     { path: '/scans', icon: 'security', label: 'Vulnerability Scans' },
+    { path: '/scans-history', icon: 'history', label: 'Scans History' },
     { path: '/policies', icon: 'gpp_maybe', label: 'Policy Management' },
     { path: '/users', icon: 'group', label: 'User Management' },
     { path: '/reports', icon: 'description', label: 'Shift Reports' },

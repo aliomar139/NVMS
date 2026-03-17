@@ -180,10 +180,14 @@ const DeviceDetails = () => {
     if (fullScanIntervalRef.current) clearInterval(fullScanIntervalRef.current);
     setFullScanState({ status: 'Scanning', error: null });
     try {
+      const userStr = localStorage.getItem('user');
+      const userObj = userStr ? JSON.parse(userStr) : null;
+      const userId = userObj ? (userObj._id || userObj.id) : null;
+
       const res = await fetch('http://localhost:5000/api/data/scans/portscan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: device.ip, deviceId: device.id })
+        body: JSON.stringify({ target: device.ip, deviceId: device.id, triggeredBy: userId })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to start scan');
@@ -219,10 +223,14 @@ const DeviceDetails = () => {
     setPortScanState({ status: 'Scanning', error: null });
 
     try {
+      const userStr = localStorage.getItem('user');
+      const userObj = userStr ? JSON.parse(userStr) : null;
+      const userId = userObj ? (userObj._id || userObj.id) : null;
+
       const res = await fetch('http://localhost:5000/api/data/scans/portscan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: device.ip, deviceId: device.id })
+        body: JSON.stringify({ target: device.ip, deviceId: device.id, triggeredBy: userId })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to start port scan');

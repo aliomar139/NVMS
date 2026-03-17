@@ -8,6 +8,13 @@ const User = require('../models/User');
 const Policy = require('../models/Policy');
 const { spawn } = require('child_process');
 const xml2js = require('xml2js');
+const fs = require('fs');
+const path = require('path');
+
+function debugLog(msg) {
+  const logMsg = `[${new Date().toISOString()}] ${msg}\n`;
+  fs.appendFileSync(path.join(__dirname, '../api_debug.log'), logMsg);
+}
 
 // Map to track active scan processes: scanId -> child_process
 const activeProcesses = new Map();
@@ -33,7 +40,7 @@ router.delete('/devices/:id', async (req, res) => {
 
 router.get('/scans', async (req, res) => {
   try {
-    const scans = await Scan.find().populate('devices').populate('triggered_by', 'name email');
+    const scans = await Scan.find().populate('devices').populate('triggered_by', 'name email role');
     res.json(scans);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -271,7 +278,8 @@ router.delete('/devices', async (req, res) => {
 // 1. Start a scan asynchronously
 router.post('/scans/start', async (req, res) => {
   try {
-    const { target, scanType } = req.body;
+    debugLog(`POST /scans/start body: ${JSON.stringify(req.body)}`);
+    const { target, scanType, triggeredBy } = req.body;
     if (!target) {
       return res.status(400).json({ error: 'Target is required.' });
     }
@@ -291,6 +299,7 @@ router.post('/scans/start', async (req, res) => {
       scan_type:    config.type,
       target:       target,
       scan_profile: config.profile,
+      triggered_by: triggeredBy || null,
       status:       'Pending',
       progress:     0,
       started_at:   new Date()
@@ -962,13 +971,15 @@ async function runFullDiscoveryScan(scanId, target) {
 // 1. Start a port scan on a single device IP
 router.post('/scans/portscan', async (req, res) => {
   try {
-    const { target, deviceId } = req.body;
+    debugLog(`POST /scans/portscan body: ${JSON.stringify(req.body)}`);
+    const { target, deviceId, triggeredBy } = req.body;
     if (!target) return res.status(400).json({ error: 'Target IP is required.' });
 
     const newScan = new Scan({
       scan_type: 'Port Scan',
       target: target,
       scan_profile: 'Service Version',
+      triggered_by: triggeredBy || null,
       status: 'Pending',
       progress: 0,
       started_at: new Date()
