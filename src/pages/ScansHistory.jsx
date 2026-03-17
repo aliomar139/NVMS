@@ -34,6 +34,31 @@ const ScansHistory = () => {
     fetchScans();
   }, []);
 
+  const handleDeleteAll = async () => {
+    if (!window.confirm('Are you sure you want to delete all scan history? This action cannot be undone.')) {
+      return;
+    }
+
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch('http://localhost:5000/api/data/scans', {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to delete scans');
+      }
+
+      // Clear the local state
+      setScans([]);
+    } catch (err) {
+      alert(`Error deleting scans: ${err.message}`);
+    }
+  };
+
   const getStatusColor = (status) => {
     switch (status?.toLowerCase()) {
       case 'completed': return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20';
@@ -80,13 +105,25 @@ const ScansHistory = () => {
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-slate-900 dark:text-slate-100 text-3xl font-black tracking-tight">
-          Scans History
-        </h1>
-        <p className="text-slate-500 dark:text-slate-400 text-base">
-          Review the results and status of all previous vulnerability and discovery scans.
-        </p>
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-slate-900 dark:text-slate-100 text-3xl font-black tracking-tight">
+            Scans History
+          </h1>
+          <p className="text-slate-500 dark:text-slate-400 text-base">
+            Review the results and status of all previous vulnerability and discovery scans.
+          </p>
+        </div>
+
+        {scans.length > 0 && (
+          <button
+            onClick={handleDeleteAll}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20 border border-red-200 dark:border-red-500/20 rounded-lg font-semibold transition-all duration-200 ease-in-out text-sm"
+          >
+            <span className="material-symbols-outlined text-lg">delete_sweep</span>
+            Delete All History
+          </button>
+        )}
       </div>
 
       <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden">

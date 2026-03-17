@@ -320,7 +320,17 @@ router.post('/scans/start', async (req, res) => {
 });
 
 
-// 2. Poll the status of the scan
+// 2. Bulk delete all scans
+router.delete('/scans', async (req, res) => {
+  try {
+    await Scan.deleteMany({});
+    res.json({ message: 'All scans deleted successfully.' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 3. Poll the status of the scan
 router.get('/scans/:id/status', async (req, res) => {
   try {
     const scan = await Scan.findById(req.params.id);
