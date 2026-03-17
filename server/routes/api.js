@@ -271,23 +271,29 @@ router.post('/scans/start', async (req, res) => {
       return res.status(400).json({ error: 'Target is required.' });
     }
 
+    const isFullScan = scanType === 'Full Discovery Scan';
+
     const newScan = new Scan({
-      scan_type: 'Quick Scan',
+      scan_type: isFullScan ? 'Full Discovery Scan' : 'Quick Scan',
       target: target,
-      scan_profile: 'Ping Sweep',
+      scan_profile: isFullScan ? 'Multi-Pass Enhanced' : 'Ping Sweep',
       status: 'Pending',
       progress: 0,
       started_at: new Date()
     });
-    
+
     await newScan.save();
 
-    // Start background operation without blocking response
-    runNmapScan(newScan._id, target);
+    // Branch to the appropriate scan runner — fire and forget
+    if (isFullScan) {
+      runFullDiscoveryScan(newScan._id, target);
+    } else {
+      runQuickScan(newScan._id, target);
+    }
 
-    res.status(201).json({ 
-      message: 'Scan started successfully', 
-      scanId: newScan._id 
+    res.status(201).json({
+      message: 'Scan started successfully',
+      scanId: newScan._id
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -307,48 +313,42 @@ router.get('/scans/:id/status', async (req, res) => {
   }
 });
 
-// 3. The actual asynchronous scanning function
-async function runNmapScan(scanId, target) {
+
+// ─── QUICK SCAN (single pass, plain ping sweep) ────────────────────────────────
+async function runQuickScan(scanId, target) {
   try {
     console.log('\n==============================================');
-    console.log('[NMAP] STARTING NMAP SCAN');
-    console.log('[NMAP] Target:', target);
-    console.log('[NMAP] Scan ID:', scanId.toString());
-    
-    // Set status to running
+    console.log('[QUICK SCAN] Starting single-pass ping sweep');
+    console.log('[QUICK SCAN] Target:', target, '| Scan ID:', scanId.toString());
+
     await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 10 });
 
-    console.log('[NMAP] Executing: nmap -sn -oX - ' + target);
-    // spawn nmap using ping sweep (-sn) and XML formatted output (-oX - stdout)
-    const nmapProcess = spawn('nmap', ['-sn', '-oX', '-', target]);
+    const args = ['-sn', '-oX', '-', target];
+    console.log('[QUICK SCAN] Executing: nmap', args.join(' '));
+    const nmapProcess = spawn('nmap', args);
     let xmlOutput = '';
     let errorOutput = '';
 
-    nmapProcess.stdout.on('data', (data) => {
-      xmlOutput += data.toString();
-    });
-
+    nmapProcess.stdout.on('data', (data) => { xmlOutput += data.toString(); });
     nmapProcess.stderr.on('data', (data) => {
       const line = data.toString().trim();
-      if (line) console.log('[NMAP progress]:', line);
+      if (line) console.log('[QUICK SCAN progress]:', line);
       errorOutput += data.toString();
     });
 
     nmapProcess.on('error', async (err) => {
-      console.error('[NMAP] FAILED to start nmap process:', err.message);
-      console.error('[NMAP] Is nmap installed and in your PATH?');
+      console.error('[QUICK SCAN] Failed to start nmap:', err.message);
       await Scan.findByIdAndUpdate(scanId, {
         status: 'Failed',
-        error_message: 'Failed to start Nmap. Is it installed and in your system PATH? Error: ' + err.message,
+        error_message: 'Failed to start Nmap. Is it installed and in your PATH? ' + err.message,
         ended_at: new Date()
       });
     });
 
     nmapProcess.on('close', async (code) => {
-      console.log('[NMAP] Process finished with exit code:', code);
+      console.log('[QUICK SCAN] Process exited with code:', code);
 
       if (code !== 0) {
-        console.error('[NMAP] Non-zero exit. stderr was:', errorOutput);
         await Scan.findByIdAndUpdate(scanId, {
           status: 'Failed',
           error_message: 'Nmap exited with code ' + code + '. Error: ' + errorOutput,
@@ -357,24 +357,20 @@ async function runNmapScan(scanId, target) {
         return;
       }
 
-      console.log('[NMAP] XML output length:', xmlOutput.length, 'chars');
       await Scan.findByIdAndUpdate(scanId, { progress: 50 });
 
       if (xmlOutput.length < 10) {
-        console.error('[NMAP] XML output is empty or too short — nmap may not be installed.');
         await Scan.findByIdAndUpdate(scanId, {
           status: 'Failed',
-          error_message: 'Nmap produced no output. Is it installed? Try running "nmap --version" in your terminal.',
+          error_message: 'Nmap produced no output. Is it installed? Run "nmap --version" to check.',
           ended_at: new Date()
         });
         return;
       }
 
-      console.log('[NMAP] Parsing XML...');
       const parser = new xml2js.Parser();
       parser.parseString(xmlOutput, async (err, result) => {
         if (err) {
-          console.error('[NMAP] XML parse error:', err.message);
           await Scan.findByIdAndUpdate(scanId, {
             status: 'Failed',
             error_message: 'XML parsing failed: ' + err.message,
@@ -384,8 +380,8 @@ async function runNmapScan(scanId, target) {
         }
 
         try {
-          const hosts = (result.nmaprun && result.nmaprun.host) ? result.nmaprun.host : [];
-          console.log('[NMAP] Total hosts found in XML:', hosts.length);
+          const hosts = (result && result.nmaprun && result.nmaprun.host) ? result.nmaprun.host : [];
+          console.log('[QUICK SCAN] Host entries in XML:', hosts.length);
 
           let discoveredCount = 0;
           const discoveredDeviceIds = [];
@@ -395,72 +391,285 @@ async function runNmapScan(scanId, target) {
             if (!statusNode || statusNode.$.state !== 'up') continue;
 
             const addressNodes = host.address || [];
-            const ipv4Node = addressNodes.find(addr => addr.$.addrtype === 'ipv4');
+            const ipv4Node = addressNodes.find(a => a.$.addrtype === 'ipv4');
             if (!ipv4Node) continue;
-            
-            const ipAddress = ipv4Node.$.addr;
-            const macNode = addressNodes.find(addr => addr.$.addrtype === 'mac');
+
+            const ipAddress  = ipv4Node.$.addr;
+            const macNode    = addressNodes.find(a => a.$.addrtype === 'mac');
             const macAddress = macNode ? macNode.$.addr : 'Unknown';
-            const vendor = (macNode && macNode.$.vendor) ? macNode.$.vendor : 'Unknown';
+            const vendor     = (macNode && macNode.$.vendor) ? macNode.$.vendor : 'Unknown';
 
             let hostname = 'Unknown';
             if (host.hostnames && host.hostnames[0] && host.hostnames[0].hostname) {
-              hostname = host.hostnames[0].hostname[0].$.name;
+              hostname = host.hostnames[0].hostname[0].$.name || 'Unknown';
             }
 
-            console.log('[NMAP] Found device:', ipAddress, '| MAC:', macAddress, '| Vendor:', vendor, '| Hostname:', hostname);
+            console.log('[QUICK SCAN] Device:', ipAddress, '| MAC:', macAddress, '| Vendor:', vendor);
             discoveredCount++;
 
-            // Upsert device into MongoDB
-            // device_type defaults to 'Phone' — ping sweep can't determine type,
-            // and most unknown home network devices are phones/mobiles.
             const device = await Device.findOneAndUpdate(
               { ip_address: ipAddress },
-              {
-                mac_address: macAddress,
-                hostname: hostname,
-                status: 'Online',
+              { mac_address: macAddress, hostname, status: 'Online',
                 operating_system: vendor !== 'Unknown' ? vendor : 'Unknown OS',
-                device_type: 'Phone',
-                last_seen: new Date()
-              },
+                device_type: 'Phone', last_seen: new Date() },
               { new: true, upsert: true }
             );
             discoveredDeviceIds.push(device._id);
           }
 
-          console.log('[NMAP] Scan complete. Discovered', discoveredCount, 'active devices.');
-
+          console.log('[QUICK SCAN] Done. Devices saved:', discoveredCount);
           await Scan.findByIdAndUpdate(scanId, {
-            status: 'Completed',
-            progress: 100,
-            result_summary: 'Discovered ' + discoveredCount + ' active devices.',
-            devices: discoveredDeviceIds,
-            ended_at: new Date()
+            status: 'Completed', progress: 100,
+            result_summary: `Discovered ${discoveredCount} active device(s).`,
+            devices: discoveredDeviceIds, ended_at: new Date()
           });
-
         } catch (dbError) {
-          console.error('[NMAP] Database error while saving devices:', dbError.message);
+          console.error('[QUICK SCAN] DB error:', dbError.message);
           await Scan.findByIdAndUpdate(scanId, {
-            status: 'Failed',
-            error_message: 'Database Error: ' + dbError.message,
-            ended_at: new Date()
+            status: 'Failed', error_message: 'Database Error: ' + dbError.message, ended_at: new Date()
           });
         }
       });
     });
+  } catch (error) {
+    console.error('[QUICK SCAN] Fatal error:', error.message);
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Failed', error_message: 'Runner Error: ' + error.message, ended_at: new Date()
+    });
+  }
+}
+
+// ─── FULL DISCOVERY SCAN helpers ──────────────────────────────────────────────
+
+/**
+ * executeNmapScan(target, flags) — runs ONE nmap discovery pass.
+ *
+ * Uses a Windows-safe flag set that works WITHOUT Administrator.
+ *   -sn           → host discovery only, no port scan
+ *   -PE           → ICMP echo request (standard ping)
+ *   -PP           → ICMP timestamp request (catches hosts that block echo)
+ *   -T4           → aggressive timing template
+ *   --max-retries 3  → retry each probe 3× before giving up
+ *   --host-timeout 8s → cap per-host wait so slow hosts don't stall the scan
+ *
+ * NOTE: -PR (ARP), -PS, -PA (TCP SYN/ACK probes) all require root/Administrator
+ * on Windows and are intentionally omitted to avoid silent failures.
+ */
+function executeNmapScan(target) {
+  return new Promise((resolve) => {
+    const args = [
+      '-sn',
+      '-PE', '-PP',
+      '-T4',
+      '--max-retries', '3',
+      '--host-timeout', '8s',
+      '-oX', '-',
+      target
+    ];
+
+    console.log('[FULL SCAN] Executing: nmap', args.join(' '));
+    const nmapProcess = spawn('nmap', args);
+    let xmlOutput = '';
+    let errorOutput = '';
+
+    nmapProcess.stdout.on('data', (data) => { xmlOutput += data.toString(); });
+    nmapProcess.stderr.on('data', (data) => {
+      const line = data.toString().trim();
+      if (line) console.log('[FULL SCAN progress]:', line);
+      errorOutput += data.toString();
+    });
+
+    // If nmap isn't found at all, reject so the caller can fail fast
+    nmapProcess.on('error', (err) => {
+      resolve({ hosts: [], fatalError: 'Failed to start Nmap: ' + err.message });
+    });
+
+    nmapProcess.on('close', (code) => {
+      console.log('[FULL SCAN] Pass exited with code:', code, '| XML length:', xmlOutput.length);
+
+      if (code !== 0) {
+        console.warn('[FULL SCAN] Non-zero exit (code ' + code + '). stderr:', errorOutput.trim().substring(0, 300));
+        // Try to parse whatever XML we may have collected before the error
+      }
+
+      if (xmlOutput.length < 10) {
+        console.warn('[FULL SCAN] No usable XML output from this pass — skipping.');
+        return resolve({ hosts: [], fatalError: null });
+      }
+
+      const parser = new xml2js.Parser();
+      parser.parseString(xmlOutput, (err, result) => {
+        if (err) {
+          console.warn('[FULL SCAN] XML parse error:', err.message);
+          return resolve({ hosts: [], fatalError: null });
+        }
+        const hosts = (result && result.nmaprun && result.nmaprun.host) ? result.nmaprun.host : [];
+        console.log('[FULL SCAN] Pass found', hosts.length, 'host(s) in XML.');
+        resolve({ hosts, fatalError: null });
+      });
+    });
+  });
+}
+
+/**
+ * mergeHosts(...arrays) — merges any number of raw nmap host arrays and
+ * deduplicates by IP address, keeping the richest value for each field.
+ */
+function mergeHosts(...arrays) {
+  const parse = (host) => {
+    const statusNode = host.status && host.status[0];
+    if (!statusNode || statusNode.$.state !== 'up') return null;
+
+    const addressNodes = host.address || [];
+    const ipv4Node = addressNodes.find(a => a.$.addrtype === 'ipv4');
+    if (!ipv4Node) return null;
+
+    const ipAddress  = ipv4Node.$.addr;
+    const macNode    = addressNodes.find(a => a.$.addrtype === 'mac');
+    const macAddress = macNode ? macNode.$.addr : 'Unknown';
+    const vendor     = macNode ? (macNode.$.vendor || 'Unknown') : 'Unknown';
+
+    let hostname = 'Unknown';
+    if (host.hostnames && host.hostnames[0] && host.hostnames[0].hostname) {
+      hostname = host.hostnames[0].hostname[0].$.name || 'Unknown';
+    }
+
+    return { ipAddress, macAddress, vendor, hostname };
+  };
+
+  const map = new Map();
+
+  for (const hostArray of arrays) {
+    for (const host of hostArray) {
+      const parsed = parse(host);
+      if (!parsed) continue;
+
+      const existing = map.get(parsed.ipAddress);
+      if (!existing) {
+        map.set(parsed.ipAddress, parsed);
+      } else {
+        // Prefer the richer value for every field
+        map.set(parsed.ipAddress, {
+          ipAddress:  parsed.ipAddress,
+          macAddress: existing.macAddress !== 'Unknown' ? existing.macAddress : parsed.macAddress,
+          vendor:     existing.vendor     !== 'Unknown' ? existing.vendor     : parsed.vendor,
+          hostname:   existing.hostname   !== 'Unknown' ? existing.hostname   : parsed.hostname,
+        });
+      }
+    }
+  }
+
+  return [...map.values()];
+}
+
+// ─── FULL DISCOVERY SCAN — 3-pass with deduplication ─────────────────────────
+async function runFullDiscoveryScan(scanId, target) {
+  try {
+    console.log('\n==============================================');
+    console.log('[FULL SCAN] STARTING 3-PASS DISCOVERY SCAN');
+    console.log('[FULL SCAN] Target:', target, '| Scan ID:', scanId.toString());
+
+    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 5 });
+
+    const passResults = [];
+
+    for (let pass = 1; pass <= 3; pass++) {
+      console.log(`\n[FULL SCAN] ── Pass ${pass} of 3 ${'─'.repeat(40)}`);
+
+      const { hosts, fatalError } = await executeNmapScan(target);
+
+      // If nmap isn't installed at all, fail immediately on pass 1
+      if (fatalError && pass === 1) {
+        console.error('[FULL SCAN] Fatal error on pass 1:', fatalError);
+        await Scan.findByIdAndUpdate(scanId, {
+          status: 'Failed',
+          error_message: fatalError,
+          ended_at: new Date()
+        });
+        return;
+      }
+
+      passResults.push(hosts);
+      console.log(`[FULL SCAN] Pass ${pass} done — ${hosts.length} host(s) found.`);
+
+      // Update progress: 5 → 30 → 55 → 75 across the 3 passes
+      const progressAfterPass = [30, 55, 75][pass - 1];
+      await Scan.findByIdAndUpdate(scanId, { progress: progressAfterPass });
+
+      // Wait between passes (skip delay after the last pass)
+      if (pass < 3) {
+        const delay = 2500;
+        console.log(`[FULL SCAN] Waiting ${delay}ms before pass ${pass + 1}…`);
+        await new Promise(r => setTimeout(r, delay));
+      }
+    }
+
+    // ── Merge all 3 passes & deduplicate ────────────────────────────────────
+    const mergedDevices = mergeHosts(...passResults);
+    console.log(
+      `\n[FULL SCAN] Merge complete: ${mergedDevices.length} unique device(s)` +
+      ` (Pass1: ${passResults[0].length} | Pass2: ${passResults[1].length} | Pass3: ${passResults[2].length})`
+    );
+
+    if (mergedDevices.length === 0) {
+      const totalRaw = passResults.reduce((s, p) => s + p.length, 0);
+      if (totalRaw === 0) {
+        await Scan.findByIdAndUpdate(scanId, {
+          status: 'Failed',
+          error_message: 'No devices found across all 3 passes. Check the target range and ensure nmap is installed.',
+          ended_at: new Date()
+        });
+        return;
+      }
+    }
+
+    // ── Write to MongoDB (single batch) ─────────────────────────────────────
+    await Scan.findByIdAndUpdate(scanId, { progress: 85 });
+
+    let discoveredCount = 0;
+    const discoveredDeviceIds = [];
+
+    for (const d of mergedDevices) {
+      console.log('[FULL SCAN] Upserting:', d.ipAddress, '| MAC:', d.macAddress, '| Vendor:', d.vendor, '| Host:', d.hostname);
+      discoveredCount++;
+
+      const device = await Device.findOneAndUpdate(
+        { ip_address: d.ipAddress },
+        {
+          mac_address:      d.macAddress,
+          hostname:         d.hostname,
+          status:           'Online',
+          operating_system: d.vendor !== 'Unknown' ? d.vendor : 'Unknown OS',
+          device_type:      'Phone',
+          last_seen:        new Date()
+        },
+        { new: true, upsert: true }
+      );
+      discoveredDeviceIds.push(device._id);
+    }
+
+    console.log('[FULL SCAN] Complete. Total unique devices saved:', discoveredCount);
+
+    await Scan.findByIdAndUpdate(scanId, {
+      status:         'Completed',
+      progress:       100,
+      result_summary: `Full Discovery: found ${discoveredCount} unique device(s) across 3 passes.`,
+      devices:        discoveredDeviceIds,
+      ended_at:       new Date()
+    });
 
   } catch (error) {
-    console.error('[NMAP] Fatal runner error:', error.message);
+    console.error('[FULL SCAN] Fatal runner error:', error.message);
     await Scan.findByIdAndUpdate(scanId, {
-      status: 'Failed',
+      status:        'Failed',
       error_message: 'Runner Error: ' + error.message,
-      ended_at: new Date()
+      ended_at:      new Date()
     });
   }
 }
 
 // ─── PORT SCAN ROUTES ──────────────────────────────────────────────────────────
+
 
 // 1. Start a port scan on a single device IP
 router.post('/scans/portscan', async (req, res) => {
