@@ -6,6 +6,8 @@ const PolicyManagement = () => {
   const [policies, setPolicies] = useState([]);
   const [editingPolicy, setEditingPolicy] = useState(null);
   const [policyToDelete, setPolicyToDelete] = useState(null);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
   const formRef = useRef(null);
 
   const handleEditClick = (policy) => {
@@ -115,6 +117,20 @@ const PolicyManagement = () => {
     .catch(console.error);
   };
 
+  const handleDeleteAllPolicies = async () => {
+    setIsDeletingAll(true);
+    try {
+      const res = await fetch('http://localhost:5000/api/data/policies', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete all policies');
+      setPolicies([]);
+      setShowDeleteAllModal(false);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsDeletingAll(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-8 animate-fade-in relative pb-10">
       <div className="flex flex-wrap justify-between items-start gap-4">
@@ -132,9 +148,19 @@ const PolicyManagement = () => {
             Ensure all traffic aligns with security standards.
           </p>
         </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/50">
-          <span className="material-symbols-outlined text-sm">lock</span>
-          <span className="text-xs font-bold uppercase tracking-wider">Admin Only</span>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/50">
+            <span className="material-symbols-outlined text-sm">lock</span>
+            <span className="text-xs font-bold uppercase tracking-wider">Admin Only</span>
+          </div>
+          <button
+            onClick={() => setShowDeleteAllModal(true)}
+            disabled={policies.length === 0}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-red-500 hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-all shadow-sm hover:shadow-md focus:ring-4 focus:ring-red-500/20"
+          >
+            <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
+            Delete All Policies
+          </button>
         </div>
       </div>
 
@@ -189,6 +215,44 @@ const PolicyManagement = () => {
                   className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold bg-red-500 hover:bg-red-600 text-white transition-colors focus:ring-4 focus:ring-red-500/20"
                 >
                   Yes, Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete All Policies Modal */}
+      {showDeleteAllModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-slate-200 dark:border-slate-700">
+            <div className="flex flex-col items-center text-center gap-4">
+              <div className="size-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center text-red-500 mb-2">
+                <span className="material-symbols-outlined text-3xl">delete_forever</span>
+              </div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Delete All Policies?</h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                This will permanently remove <strong className="text-slate-900 dark:text-white">all {policies.length} policies</strong> and their associated policy-violation alerts from the database. This action <strong className="text-red-500">cannot be undone</strong>.
+              </p>
+
+              <div className="flex gap-3 w-full mt-4">
+                <button
+                  onClick={() => setShowDeleteAllModal(false)}
+                  disabled={isDeletingAll}
+                  className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleDeleteAllPolicies}
+                  disabled={isDeletingAll}
+                  className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold bg-red-500 hover:bg-red-600 text-white transition-colors focus:ring-4 focus:ring-red-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isDeletingAll ? (
+                    <><span className="material-symbols-outlined text-[16px] animate-spin">autorenew</span> Deleting...</>
+                  ) : (
+                    'Yes, Delete All'
+                  )}
                 </button>
               </div>
             </div>

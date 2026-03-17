@@ -238,6 +238,29 @@ router.delete('/policies/:id', async (req, res) => {
   }
 });
 
+// Bulk delete all policies (also removes all policy-violation vulnerabilities)
+router.delete('/policies', async (req, res) => {
+  try {
+    await Policy.deleteMany({});
+    await Vulnerability.deleteMany({ cve_id: { $regex: /^POLICY-/ } });
+    res.json({ message: 'All policies deleted successfully.' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Bulk delete all devices (also removes all vulnerabilities and scans)
+router.delete('/devices', async (req, res) => {
+  try {
+    await Device.deleteMany({});
+    await Vulnerability.deleteMany({});
+    await Scan.deleteMany({});
+    res.json({ message: 'All devices deleted successfully.' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // ========== NMAP SCAN ROUTES ========== //
 
 // 1. Start a scan asynchronously

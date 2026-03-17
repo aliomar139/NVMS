@@ -9,6 +9,8 @@ const DeviceDiscovery = () => {
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterRisk, setFilterRisk] = useState('All');
   const [sortConfig, setSortConfig] = useState({ key: 'lastSeen', direction: 'asc' });
+  const [showDeleteAllDevicesModal, setShowDeleteAllDevicesModal] = useState(false);
+  const [isDeletingAllDevices, setIsDeletingAllDevices] = useState(false);
   
   const [scanState, setScanState] = useState({
     status: 'Idle',
@@ -182,6 +184,21 @@ const DeviceDiscovery = () => {
     } catch (err) {
       console.error('Delete error:', err);
       alert('Failed to delete device: ' + err.message);
+    }
+  };
+
+  const handleDeleteAllDevices = async () => {
+    setIsDeletingAllDevices(true);
+    try {
+      const res = await fetch('http://localhost:5000/api/data/devices', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete all devices');
+      setDiscoveredDevices([]);
+      setKpiStats({ total: 0, new: 0, unknown: 0, offline: 0 });
+      setShowDeleteAllDevicesModal(false);
+    } catch (err) {
+      console.error('Delete all error:', err);
+    } finally {
+      setIsDeletingAllDevices(false);
     }
   };
 
@@ -541,6 +558,14 @@ const DeviceDiscovery = () => {
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export
             </button>
+            <button
+              onClick={() => setShowDeleteAllDevicesModal(true)}
+              disabled={discoveredDevices.length === 0}
+              className="flex items-center gap-2 px-4 py-2 bg-red-500 hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed border border-red-500 rounded-lg text-sm font-semibold text-white transition-all shadow-sm hover:shadow-md focus:ring-4 focus:ring-red-500/20"
+            >
+              <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
+              Delete All
+            </button>
           </div>
         </div>
 
@@ -628,6 +653,44 @@ const DeviceDiscovery = () => {
           </table>
         </div>
       </div>
+
+      {/* Delete All Devices Modal */}
+      {showDeleteAllDevicesModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-slate-200 dark:border-slate-700">
+            <div className="flex flex-col items-center text-center gap-4">
+              <div className="size-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center text-red-500 mb-2">
+                <span className="material-symbols-outlined text-3xl">delete_forever</span>
+              </div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Delete All Devices?</h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                This will permanently remove <strong className="text-slate-900 dark:text-white">all {discoveredDevices.length} devices</strong> along with all associated vulnerabilities and scan records from the database. This action <strong className="text-red-500">cannot be undone</strong>.
+              </p>
+
+              <div className="flex gap-3 w-full mt-4">
+                <button
+                  onClick={() => setShowDeleteAllDevicesModal(false)}
+                  disabled={isDeletingAllDevices}
+                  className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleDeleteAllDevices}
+                  disabled={isDeletingAllDevices}
+                  className="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold bg-red-500 hover:bg-red-600 text-white transition-colors focus:ring-4 focus:ring-red-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isDeletingAllDevices ? (
+                    <><span className="material-symbols-outlined text-[16px] animate-spin">autorenew</span> Deleting...</>
+                  ) : (
+                    'Yes, Delete All'
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
