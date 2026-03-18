@@ -1,8 +1,23 @@
 import React, { useState } from 'react';
 
-const ScanSummary = ({ scanType, networkCount, sensitivity, selectedNetwork }) => {
+const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevicesCount, totalDevicesCount }) => {
   const [triggering, setTriggering] = useState(false);
-  const typeLabel = scanType === 'network' ? 'network' : scanType === 'single' ? 'single device' : 'multiple devices';
+  
+  const typeMap = {
+    'quick': 'Quick Nuclei Scan',
+    'cve': 'CVE Specific Scan',
+    'exposures': 'Exposures Assessment',
+    'misconfig': 'Misconfiguration Audit',
+    'fingerprint': 'Technology Fingerprinting',
+    'full': 'Full Comprehensive Scan'
+  };
+
+  const typeDisplay = typeMap[scanType] || 'Custom Scan';
+
+  // Determine current targeting label
+  const targetLabel = selectedDevicesCount > 0 
+    ? `${selectedDevicesCount} ${selectedDevicesCount === 1 ? 'device' : 'devices'} selected`
+    : 'Whole network selected';
 
   const handleTriggerScan = async () => {
     setTriggering(true);
@@ -11,16 +26,16 @@ const ScanSummary = ({ scanType, networkCount, sensitivity, selectedNetwork }) =
       const userObj = userStr ? JSON.parse(userStr) : null;
       const userId = userObj ? (userObj._id || userObj.id) : null;
       
-      const target = scanType === 'network' ? '192.168.1.0/24' : '192.168.1.1'; // Placeholder logic
-
       const res = await fetch('http://localhost:5000/api/data/scans/start', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          target: target,
-          scanType: 'Full Discovery Scan',
+          target: selectedNetwork,
+          scanType: typeDisplay,
+          intensity: intensity,
+          deviceCount: selectedDevicesCount,
           triggeredBy: userId
         })
       });
@@ -29,7 +44,6 @@ const ScanSummary = ({ scanType, networkCount, sensitivity, selectedNetwork }) =
         throw new Error('Failed to start scan');
       }
       
-      // Could show a toast or alert here
     } catch (err) {
       console.error(err);
     } finally {
@@ -40,10 +54,20 @@ const ScanSummary = ({ scanType, networkCount, sensitivity, selectedNetwork }) =
   return (
     <div className="bg-primary p-6 rounded-xl text-white shadow-xl shadow-primary/20 flex flex-col gap-6">
       <div>
-        <h3 className="text-xl font-bold mb-2">Ready to Scan</h3>
-        <p className="text-primary-100 text-sm opacity-90">
-          Scanning {typeLabel}. Target networks: {networkCount}. Sensitivity: {sensitivity}. Estimated time: 14 minutes.
+        <h3 className="text-xl font-bold mb-2">Ready to Launch</h3>
+        <p className="text-primary-100 text-sm opacity-90 leading-relaxed">
+          Executing <span className="font-bold border-b border-white/30">{typeDisplay}</span> on <span className="font-bold underlineDecoration-white">{targetLabel}</span>.
         </p>
+        <div className="mt-3 grid grid-cols-2 gap-4">
+          <div className="flex flex-col">
+            <span className="text-[10px] uppercase font-bold opacity-60">Intensity</span>
+            <span className="text-sm font-bold capitalize">{intensity}</span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-[10px] uppercase font-bold opacity-60">Base Subnet</span>
+            <span className="text-sm font-bold">{selectedNetwork}</span>
+          </div>
+        </div>
       </div>
       <button 
         onClick={handleTriggerScan}
@@ -53,7 +77,7 @@ const ScanSummary = ({ scanType, networkCount, sensitivity, selectedNetwork }) =
         <span className={`material-symbols-outlined ${triggering ? 'animate-spin' : ''}`}>
           {triggering ? 'refresh' : 'rocket_launch'}
         </span>
-        {triggering ? 'Starting...' : 'Trigger Scan'}
+        {triggering ? 'Initializing...' : 'Launch Assessment'}
       </button>
     </div>
   );

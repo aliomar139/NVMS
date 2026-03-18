@@ -388,7 +388,6 @@ const DeviceDetails = () => {
           </div>
         </div>
         
-        {/* Actions */}
         <div className="flex flex-wrap md:flex-nowrap md:justify-end gap-2 w-full md:w-auto mt-2 md:mt-0 md:ml-auto">
           <button
             onClick={handleFullScan}
@@ -410,16 +409,8 @@ const DeviceDetails = () => {
           )}
 
           <button className="px-5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap">
-            <span className="material-symbols-outlined text-[18px]">add_alert</span>
-            Monitor
-          </button>
-          <button className="px-5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap">
             <span className="material-symbols-outlined text-[18px]">download</span>
             Export
-          </button>
-          <button className="px-5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-900/10 dark:hover:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800/30 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 whitespace-nowrap">
-            <span className="material-symbols-outlined text-[18px]">block</span>
-            Isolate
           </button>
         </div>
       </div>
@@ -537,6 +528,7 @@ const DeviceDetails = () => {
                   Cancel
                 </button>
               )}
+
 
             </div>
 

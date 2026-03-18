@@ -5,12 +5,12 @@ import ScanSummary from '../components/scans/ScanSummary';
 import OngoingActivity from '../components/scans/OngoingActivity';
 
 const ScanConfiguration = () => {
-  const [scanType, setScanType] = useState('network');
-  const [selectedNetwork, setSelectedNetwork] = useState('corporate');
-  const [sensitivity, setSensitivity] = useState('standard');
+  const [scanType, setScanType] = useState('quick');
+  const [intensity, setIntensity] = useState('standard');
   const [selectedDevices, setSelectedDevices] = useState([]);
-
   const [devices, setDevices] = useState([]);
+
+  const defaultNetwork = '192.168.0.0/24';
 
   useEffect(() => {
     fetch('http://localhost:5000/api/data/devices')
@@ -32,10 +32,10 @@ const ScanConfiguration = () => {
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-2">
         <h1 className="text-slate-900 dark:text-slate-100 text-3xl font-black tracking-tight">
-          Scan Configuration & Actions
+          Vulnerability Scan Configuration
         </h1>
         <p className="text-slate-500 dark:text-slate-400 text-base">
-          Configure parameters and initiate real-time vulnerability assessments across your infrastructure.
+          Configure Nuclei engine parameters and initiate automated vulnerability assessments across your testing environment.
         </p>
       </div>
 
@@ -44,10 +44,9 @@ const ScanConfiguration = () => {
           <ScanTypeSelector scanType={scanType} onScanTypeChange={setScanType} />
           <TargetSelection
             devices={devices}
-            selectedNetwork={selectedNetwork}
-            onNetworkChange={setSelectedNetwork}
-            sensitivity={sensitivity}
-            onSensitivityChange={setSensitivity}
+            defaultNetwork={defaultNetwork}
+            intensity={intensity}
+            onIntensityChange={setIntensity}
             selectedDevices={selectedDevices}
             onDeviceSelection={setSelectedDevices}
           />
@@ -56,8 +55,10 @@ const ScanConfiguration = () => {
         <div className="flex flex-col gap-6">
           <ScanSummary
             scanType={scanType}
-            networkCount={selectedNetwork ? 1 : 0}
-            sensitivity={sensitivity}
+            intensity={intensity}
+            selectedNetwork={defaultNetwork}
+            selectedDevicesCount={selectedDevices.length}
+            totalDevicesCount={devices.length}
           />
           <OngoingActivity />
         </div>
