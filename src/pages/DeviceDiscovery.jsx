@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom';
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
   const [ipRange, setIpRange] = useState('192.168.0.0/24');
-  const [scanType, setScanType] = useState('Quick Scan (Ping Sweep)'); // Default matching option
+  const [scanType, setScanType] = useState('Full Discovery Scan'); // Default matching option
+  const [scheduledTime, setScheduledTime] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterRisk, setFilterRisk] = useState('All');
@@ -113,11 +114,16 @@ const DeviceDiscovery = () => {
   }, []);
 
   const handleScan = async () => {
+    if (scanType === 'Scheduled Scan' && !scheduledTime) {
+      alert('Please select a valid date and time for the scan.');
+      return;
+    }
+
     if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
 
     setScanState(prev => ({
       ...prev,
-      status: 'Pending',
+      status: scanType === 'Scheduled Scan' ? 'Scheduled' : 'Pending',
       progress: 0,
       method: scanType,
       startTime: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
@@ -129,7 +135,7 @@ const DeviceDiscovery = () => {
       const startRes = await fetch('http://localhost:5000/api/data/scans/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: ipRange, scanType })
+        body: JSON.stringify({ target: ipRange, scanType, scheduledTime })
       });
       
       const startData = await startRes.json();
@@ -432,15 +438,28 @@ const DeviceDiscovery = () => {
                 onChange={(e) => setScanType(e.target.value)}
                 className="w-full pl-4 pr-10 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white sm:text-sm appearance-none transition-shadow"
               >
-                <option>Quick Scan (Ping Sweep)</option>
                 <option>Full Discovery Scan</option>
                 <option>Full Scan (Ports & OS)</option>
                 <option>Deep Discovery (Aggressive)</option>
+                <option>Quick Scan (Ping Sweep)</option>
                 <option>Scheduled Scan</option>
               </select>
               <span className="absolute right-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 pointer-events-none">expand_more</span>
             </div>
           </div>
+          {scanType === 'Scheduled Scan' && (
+            <div className="flex flex-col gap-2 w-full md:w-56 animate-fade-in">
+              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Date & Time</label>
+              <div className="relative">
+                <input 
+                  type="datetime-local" 
+                  value={scheduledTime}
+                  onChange={(e) => setScheduledTime(e.target.value)}
+                  className="w-full pl-4 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white sm:text-sm transition-shadow"
+                />
+              </div>
+            </div>
+          )}
         </div>
         <button 
           onClick={handleScan}
@@ -450,9 +469,9 @@ const DeviceDiscovery = () => {
           }`}
         >
           <span className={`material-symbols-outlined ${isScanning ? 'animate-spin' : ''}`}>
-            {isScanning ? 'autorenew' : 'radar'}
+             {isScanning ? 'autorenew' : (scanType === 'Scheduled Scan' ? 'calendar_clock' : 'radar')}
           </span>
-          {isScanning ? 'Scanning...' : 'Start Discovery'}
+          {isScanning ? (scanType === 'Scheduled Scan' ? 'Scheduling...' : 'Scanning...') : (scanType === 'Scheduled Scan' ? 'Scheduel Scan' : 'Start Discovery')}
         </button>
       </div>
 
