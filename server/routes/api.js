@@ -16,8 +16,21 @@ function debugLog(msg) {
   fs.appendFileSync(path.join(__dirname, '../api_debug.log'), logMsg);
 }
 
-// Map to track active scan processes: scanId -> child_process
+// Map to track active scan processes: scanId -> Set<child_process>
 const activeProcesses = new Map();
+
+function trackProcess(scanId, proc) {
+  const sid = scanId.toString();
+  if (!activeProcesses.has(sid)) activeProcesses.set(sid, new Set());
+  activeProcesses.get(sid).add(proc);
+}
+function untrackProcess(scanId, proc) {
+  const sid = scanId.toString();
+  if (activeProcesses.has(sid)) {
+    activeProcesses.get(sid).delete(proc);
+    if (activeProcesses.get(sid).size === 0) activeProcesses.delete(sid);
+  }
+}
 
 router.get('/devices', async (req, res) => {
   try {
@@ -299,7 +312,7 @@ router.post('/scans/start', async (req, res) => {
     const initialStatus = isScheduled ? 'Scheduled' : 'Pending';
 
     const newScan = new Scan({
-      scan_type:    config.type,
+      scan_type:    'discovery',
       target:       target,
       scan_profile: config.profile,
       triggered_by: triggeredBy || null,
@@ -325,6 +338,51 @@ router.post('/scans/start', async (req, res) => {
   }
 });
 
+
+// 1b. Start a Vulnerability Target scan asynchronously
+router.post('/scans/nuclei/start', async (req, res) => {
+  try {
+    debugLog(`POST /scans/nuclei/start body: ${JSON.stringify(req.body)}`);
+    const { target, scanType, intensity, triggeredBy, selectedDeviceIds } = req.body;
+    
+    if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
+      return res.status(400).json({ error: 'Selected devices are required for targeted vulnerability scans.' });
+    }
+
+    const NUCLEI_SCAN_MAP = {
+      'Smart Quick Scan': 'Targeted Web & Network',
+      'Web Validation': 'Web Only',
+      'Network Services': 'Network Only',
+      'Exposure Review': 'Exposures Only',
+      'CVE Detection': 'CVEs Only',
+      'DVWA Vulnerability Scan': 'DVWA Lab Context',
+      'Deep Validation': 'Full Depth'
+    };
+
+    const newScan = new Scan({
+      scan_type:    'vulnerability',
+      target:       target || 'Targeted Context',
+      scan_profile: NUCLEI_SCAN_MAP[scanType] || 'Targeted Context',
+      triggered_by: triggeredBy || null,
+      status:       'Pending',
+      progress:     0,
+      started_at:   new Date(),
+      live_logs:    ['[SYS] Initializing templates and resolving targets...']
+    });
+
+    await newScan.save();
+    
+    // Process async natively under process bounds
+    runNucleiTargetedScan(newScan._id, req.body);
+
+    res.status(201).json({
+      message: 'Nuclei Scan started successfully',
+      scanId: newScan._id
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
 // 2. Bulk delete all scans
 router.delete('/scans', async (req, res) => {
@@ -353,10 +411,16 @@ router.get('/scans/:id/status', async (req, res) => {
 router.post('/scans/:id/cancel', async (req, res) => {
   try {
     const scanId = req.params.id;
-    const process = activeProcesses.get(scanId);
+    const procSet = activeProcesses.get(scanId);
 
-    if (process) {
-      process.kill();
+    if (procSet) {
+      if (procSet instanceof Set) {
+        procSet.forEach(p => {
+          try { p.kill(); } catch (e) {}
+        });
+      } else {
+        try { procSet.kill(); } catch (e) {}
+      }
       activeProcesses.delete(scanId);
     }
 
@@ -386,7 +450,7 @@ async function runQuickScan(scanId, target) {
     const args = ['-sn', '-oX', '-', target];
     console.log('[QUICK SCAN] Executing: nmap', args.join(' '));
     const nmapProcess = spawn('nmap', args);
-    activeProcesses.set(scanId.toString(), nmapProcess);
+    trackProcess(scanId, nmapProcess);
 
     let xmlOutput = '';
     let errorOutput = '';
@@ -399,7 +463,7 @@ async function runQuickScan(scanId, target) {
     });
 
     nmapProcess.on('error', async (err) => {
-      activeProcesses.delete(scanId.toString());
+      untrackProcess(scanId, nmapProcess);
       console.error('[QUICK SCAN] Failed to start nmap:', err.message);
 
       await Scan.findByIdAndUpdate(scanId, {
@@ -410,7 +474,7 @@ async function runQuickScan(scanId, target) {
     });
 
     nmapProcess.on('close', async (code) => {
-      activeProcesses.delete(scanId.toString());
+      untrackProcess(scanId, nmapProcess);
       console.log('[QUICK SCAN] Process exited with code:', code);
 
 
@@ -585,7 +649,7 @@ async function runDeepDiscoveryScan(scanId, target) {
         
         const { code, xmlOutput, errorOutput, aborted } = await new Promise((resolve) => {
              const nmapProcess = spawn('nmap', command);
-             activeProcesses.set(scanId.toString(), nmapProcess);
+             trackProcess(scanId, nmapProcess);
 
              let xml = '';
              let errStr = '';
@@ -605,13 +669,13 @@ async function runDeepDiscoveryScan(scanId, target) {
 
              nmapProcess.on('error', (err) => {
                  clearInterval(checkCancel);
-                 activeProcesses.delete(scanId.toString());
+                 untrackProcess(scanId, nmapProcess);
                  resolve({ code: -1, xmlOutput: '', errorOutput: err.message, aborted: false });
              });
 
              nmapProcess.on('close', (c) => {
                  clearInterval(checkCancel);
-                 activeProcesses.delete(scanId.toString());
+                 untrackProcess(scanId, nmapProcess);
                  resolve({ code: c, xmlOutput: xml, errorOutput: errStr, aborted: false });
              });
         });
@@ -815,7 +879,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
     // --- PHASE 2: TARGETED PORT SCAN --- //
     console.log(`[${label}] Executing targeted nmap scan: nmap ${command.join(' ')}`);
     const nmapProcess = spawn('nmap', command);
-    activeProcesses.set(scanId.toString(), nmapProcess);
+    trackProcess(scanId, nmapProcess);
 
     let xmlOutput = '';
     let errorOutput = '';
@@ -828,7 +892,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
     });
 
     nmapProcess.on('error', async (err) => {
-      activeProcesses.delete(scanId.toString());
+      untrackProcess(scanId, nmapProcess);
       if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
       console.error(`[${label}] Failed to start nmap:`, err.message);
       await Scan.findByIdAndUpdate(scanId, {
@@ -839,7 +903,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
     });
 
     nmapProcess.on('close', async (code) => {
-      activeProcesses.delete(scanId.toString());
+      untrackProcess(scanId, nmapProcess);
       if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
       console.log(`[${label}] Nmap exited with code:`, code);
 
@@ -1047,7 +1111,7 @@ function executeNmapScan(target, scanId) {
 
     console.log('[FULL SCAN] Executing: nmap', args.join(' '));
     const nmapProcess = spawn('nmap', args);
-    if (scanId) activeProcesses.set(scanId.toString(), nmapProcess);
+    if (scanId) trackProcess(scanId, nmapProcess);
 
     let xmlOutput = '';
     let errorOutput = '';
@@ -1476,6 +1540,305 @@ async function runPortScan(scanId, target, deviceId) {
     await Scan.findByIdAndUpdate(scanId, {
       status: 'Failed',
       error_message: 'Runner error: ' + error.message,
+      ended_at: new Date()
+    });
+  }
+}
+
+// ─── TARGETED NUCLEI SCAN ───────────────────────────────────────── //
+async function runNucleiTargetedScan(scanId, payload) {
+  const os = require('os');
+  const tempDir = os.tmpdir();
+  const path = require('path');
+  try {
+    console.log('\\n==============================================');
+    console.log(`[NUCLEI SCAN] Starting Targeted Nuclei Scan`);
+    console.log(`[NUCLEI SCAN] Mode: ${payload.scanType} | Intensity: ${payload.intensity}`);
+
+    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 5 });
+
+    const selectedIds = payload.selectedDeviceIds || [];
+    if (selectedIds.length === 0) {
+      throw new Error('No devices selected for targeted validation.');
+    }
+
+    // 1. Fetch devices STRICTLY for READ
+    const devices = await Device.find({ _id: { $in: selectedIds }, ip_address: { $exists: true, $ne: null } });
+    if (devices.length === 0) {
+      throw new Error('None of the selected devices have valid IP addresses.');
+    }
+
+    await Scan.findByIdAndUpdate(scanId, { devices: devices.map(d => d._id) });
+
+    // 2. Generate Contextual Targets
+    const webPorts = [80, 443, 8080, 8443, 8000, 8888, 3000, 5000];
+    const webTargetsMap = new Map();
+    const networkTargetsMap = new Map();
+
+    for (const device of devices) {
+      const openPorts = device.open_ports || [];
+      const devId = device._id.toString();
+      const ip = device.ip_address;
+      
+      for (const p of openPorts) {
+        let portNum = parseInt(p.port, 10);
+        if (isNaN(portNum)) continue;
+
+        // Specialized Filtering for DVWA Test Profile
+        if (payload.scanType === 'DVWA Vulnerability Scan') {
+           if (ip !== '192.168.0.116' || portNum !== 8080) continue;
+        }
+
+        if (webPorts.includes(portNum) || p.service === 'http' || p.service === 'https') {
+          const proto = (portNum === 443 || portNum === 8443 || p.service === 'https') ? 'https' : 'http';
+          const targetStr = `${proto}://${ip}:${portNum}`;
+          webTargetsMap.set(targetStr, { deviceId: devId, port: portNum, protocol: proto, service_name: p.service || proto });
+        } else {
+          const targetStr = `${ip}:${portNum}`;
+          networkTargetsMap.set(targetStr, { deviceId: devId, port: portNum, protocol: p.protocol || 'tcp', service_name: p.service || 'unknown' });
+        }
+      }
+    }
+
+    const webTargets = Array.from(webTargetsMap.keys());
+    const networkTargets = Array.from(networkTargetsMap.keys());
+    
+    console.log(`[NUCLEI SCAN] Generated ${webTargets.length} Web targets and ${networkTargets.length} Network targets.`);
+
+    if (webTargets.length === 0 && networkTargets.length === 0) {
+      throw new Error('Selected devices have no known open ports. Target generation failed. Bypassing scan intentionally to protect devices.');
+    }
+
+    // 3. Mode -> Templates Mapping
+    let selectedWebTemplates = [];
+    let selectedNetTemplates = [];
+
+    switch(payload.scanType) {
+      case 'Web Validation':
+        selectedWebTemplates = ['http', 'exposures', 'misconfiguration', 'technologies', 'vulnerabilities'];
+        break;
+      case 'Network Services':
+        selectedNetTemplates = ['network', 'default-logins'];
+        break;
+      case 'Exposure Review':
+        selectedWebTemplates = ['exposures', 'default-logins'];
+        selectedNetTemplates = ['exposures', 'default-logins'];
+        break;
+      case 'CVE Detection':
+        selectedWebTemplates = ['cves'];
+        selectedNetTemplates = ['cves'];
+        break;
+      case 'DVWA Vulnerability Scan':
+        selectedWebTemplates = ['cve', 'exposure', 'misconfig', 'default-login'];
+        break;
+      case 'Deep Validation':
+        selectedWebTemplates = ['http', 'exposures', 'misconfiguration', 'technologies', 'vulnerabilities', 'cves', 'default-logins'];
+        selectedNetTemplates = ['network', 'exposures', 'misconfiguration', 'technologies', 'vulnerabilities', 'cves', 'default-logins'];
+        break;
+      case 'Smart Quick Scan':
+      default:
+        selectedWebTemplates = ['technologies', 'exposures', 'misconfiguration', 'vulnerabilities'];
+        selectedNetTemplates = ['network', 'default-logins'];
+        break;
+    }
+
+    const finalWebTargets = selectedWebTemplates.length > 0 ? webTargets : [];
+    const finalNetTargets = selectedNetTemplates.length > 0 ? networkTargets : [];
+
+    // 4. Create local target files
+    const webTargetFile = path.join(tempDir, `web_targets_${scanId}.txt`);
+    const netTargetFile = path.join(tempDir, `net_targets_${scanId}.txt`);
+    
+    if (finalWebTargets.length > 0) fs.writeFileSync(webTargetFile, finalWebTargets.join('\n'));
+    if (finalNetTargets.length > 0) fs.writeFileSync(netTargetFile, finalNetTargets.join('\n'));
+
+    // 5. Intensity Tuning
+    let concurrency = '20';
+    let timeout = '5';
+    let retries = '1';
+
+    if (payload.scanType === 'DVWA Vulnerability Scan') {
+      concurrency = '50';
+      timeout = '5';
+      retries = '1';
+    } else if (payload.intensity === 'fast' || payload.intensity === 'light') {
+      concurrency = '30';
+      timeout = '3';
+      retries = '0';
+    } else if (payload.intensity === 'aggressive') {
+      concurrency = '100';
+      timeout = '10';
+      retries = '2';
+    }
+
+    const findingDocs = [];
+
+    // Run Nuclei Wrapper
+    const executeNuclei = (targetFile, templates, kind) => {
+      return new Promise((resolve, reject) => {
+        if (!fs.existsSync(targetFile) || templates.length === 0) {
+          return resolve(0); // Nothing to do
+        }
+
+        let tagsArg = templates.join(',');
+        const finalArgs = [
+          '-l', targetFile,
+          '-jsonl', '-nc',
+          '-c', concurrency, '-timeout', timeout, '-retries', retries,
+          '-tags', tagsArg
+        ];
+
+        console.log(`[NUCLEI SCAN] Executing on ${kind} targets: nuclei ${finalArgs.join(' ')}`);
+        const proc = spawn('nuclei', finalArgs);
+        
+        // Push this independent process to the universally tracked structure
+        trackProcess(scanId, proc);
+
+        let buffer = '';
+
+        // Capture raw Engine Info/Warnings directly to the live streaming logs
+        proc.stderr.on('data', (data) => {
+          const lines = data.toString().split('\n');
+          for (const line of lines) {
+            const chunk = line.trim();
+            if (chunk.startsWith('[INF]') || chunk.startsWith('[WRN]') || chunk.startsWith('[ERR]')) {
+              Scan.findByIdAndUpdate(scanId, { $push: { live_logs: chunk } }).catch(() => {});
+            }
+          }
+        });
+
+        proc.stdout.on('data', (data) => {
+          buffer += data.toString();
+          const lines = buffer.split('\\n');
+          buffer = lines.pop(); // Keep the last incomplete part in the buffer
+
+          for (const line of lines) {
+            const chunk = line.trim();
+            if (!chunk) continue;
+            try {
+              const finding = JSON.parse(chunk);
+              const matchedTarget = finding['matched-at'] || finding['host'] || '';
+              const findingIp = matchedTarget.replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+              
+              const metaMap = kind === 'web' ? webTargetsMap : networkTargetsMap;
+
+              let deviceContext = null;
+              const findingRealIp = finding.ip || '';
+              
+              for (const [key, ctx] of metaMap.entries()) {
+                const keyIp = key.replace(/^https?:\/\//, '').split(':')[0];
+                if (matchedTarget.includes(key) || finding.host === key || findingIp === keyIp || findingRealIp === keyIp) {
+                  deviceContext = ctx;
+                  break;
+                }
+              }
+
+              // Fallback for single-device isolated lab templates resolving anomalous internal hostnames (e.g. Docker localhost)
+              if (!deviceContext && metaMap.size === 1) {
+                deviceContext = Array.from(metaMap.values())[0];
+              }
+
+              if (deviceContext) {
+                const severityString = (finding.info && finding.info.severity) ? finding.info.severity.toLowerCase() : 'info';
+                const templateId = finding['template-id'] || 'unknown';
+                const titleStr = finding.info && finding.info.name ? finding.info.name : templateId;
+                const findingType = finding.type || 'http';
+                const findingHost = finding.host || matchedTarget;
+                const matchedStr = finding['extracted-results'] ? ` ["${finding['extracted-results'].join('","')}"]` : '';
+                
+                // Reconstruct exact CLI output syntax mapping for the frontend rendering engine
+                const logLine = `[${templateId}] [${findingType}] [${severityString}] ${findingHost}${matchedStr}`;
+
+                Scan.findByIdAndUpdate(scanId, { $push: { live_logs: logLine } }).catch(() => {});
+
+                const isVuln = ['info', 'low', 'medium', 'high', 'critical'].includes(severityString);
+                
+                if (isVuln || payload.scanType === 'Exposure Review') {
+                  
+                  let remediationStr = 'None provided.';
+                  if (finding.info && finding.info.remediation) {
+                    remediationStr = finding.info.remediation;
+                  }
+
+                  let cveStr = 'N/A';
+                  if (finding.info && finding.info.classification && finding.info.classification['cve-id']) {
+                    cveStr = finding.info.classification['cve-id'][0];
+                  }
+
+                  const cvssMap = { 'critical': 10.0, 'high': 7.5, 'medium': 5.0, 'low': 2.5 };
+                  const cvss = cvssMap[severityString] || 0;
+
+                  findingDocs.push({
+                    scan_id: scanId,
+                    device_id: deviceContext.deviceId,
+                    title: `Nuclei: ${titleStr}`,
+                    cve_id: cveStr,
+                    severity_level: severityString.charAt(0).toUpperCase() + severityString.slice(1),
+                    cvss_score: cvss,
+                    port: deviceContext.port,
+                    protocol: deviceContext.protocol,
+                    service_name: deviceContext.service_name,
+                    description: finding.info && finding.info.description ? finding.info.description : `Detected template ${finding['template-id']}`,
+                    evidence: `Matched at ${matchedTarget}. Extracted results: ${finding['extracted-results'] ? finding['extracted-results'].join(', ') : 'None'}`,
+                    remediation: remediationStr
+                  });
+                }
+              }
+            } catch (e) {
+              // Pipe orphaned stdout metrics bypassing the JSON parser natively backwards to MongoDB
+              if (chunk.startsWith('[INF]') || chunk.startsWith('[WRN]') || chunk.startsWith('[ERR]')) {
+                Scan.findByIdAndUpdate(scanId, { $push: { live_logs: chunk } }).catch(() => {});
+              }
+            }
+          }
+        });
+
+        proc.on('close', (code) => {
+          untrackProcess(scanId, proc);
+          resolve(code);
+        });
+
+        proc.on('error', (err) => {
+          untrackProcess(scanId, proc);
+          console.error(`[NUCLEI SCAN] Process execution error on ${kind} targets:`, err);
+          resolve(-1);
+        });
+      });
+    };
+
+    // 6. Execute Processes Wait
+    await Scan.findByIdAndUpdate(scanId, { progress: 30 });
+    
+    await Promise.all([
+      executeNuclei(webTargetFile, selectedWebTemplates, 'web'),
+      executeNuclei(netTargetFile, selectedNetTemplates, 'network')
+    ]);
+
+    // 7. Insert Findings Safely (Strictly Vulnerabilities isolation)
+    await Scan.findByIdAndUpdate(scanId, { progress: 85 });
+    
+    let insertedCount = 0;
+    if (findingDocs.length > 0) {
+      await Vulnerability.insertMany(findingDocs);
+      insertedCount = findingDocs.length;
+    }
+
+    if (fs.existsSync(webTargetFile)) fs.unlinkSync(webTargetFile);
+    if (fs.existsSync(netTargetFile)) fs.unlinkSync(netTargetFile);
+
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Completed',
+      progress: 100,
+      result_summary: `Targeted validation completed seamlessly against ${devices.length} selected assets. Discovered ${insertedCount} new vulnerabilities.`,
+      ended_at: new Date()
+    });
+    console.log(`[NUCLEI SCAN] Completed cleanly. Found ${insertedCount} items.`);
+
+  } catch (error) {
+    console.error('[NUCLEI SCAN] Fatal error:', error.message);
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Failed',
+      error_message: 'Targeted scanning logic failed: ' + error.message,
       ended_at: new Date()
     });
   }

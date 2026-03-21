@@ -13,7 +13,8 @@ const scanSchema = new mongoose.Schema({
   devices: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Device' }], // Replaces scan_devices junction table
   progress: { type: Number, default: 0 },
   result_summary: { type: String },
-  error_message: { type: String }
+  error_message: { type: String },
+  live_logs: [{ type: String }]
 });
 
 module.exports = mongoose.model('Scan', scanSchema);

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 
 const DeviceDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [device, setDevice] = useState(null);
   const [vulnerabilities, setVulnerabilities] = useState([]);
@@ -105,6 +106,17 @@ const DeviceDetails = () => {
       if (fullScanIntervalRef.current) clearInterval(fullScanIntervalRef.current);
     };
   }, [id]);
+
+  useEffect(() => {
+    if (!loading && !notFound && location.hash === '#vulnerabilities') {
+      setTimeout(() => {
+        const el = document.getElementById('vulnerabilities');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 500);
+    }
+  }, [loading, notFound, location.hash]);
 
   // Reload device data and vulnerabilities from DB and refresh component state (called after any scan)
   const reloadDevice = async () => {
@@ -599,7 +611,7 @@ const DeviceDetails = () => {
           </div>
 
           {/* Vulnerabilities */}
-          <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+          <div id="vulnerabilities" className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 flex justify-between items-center">
               <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <span className="material-symbols-outlined text-[20px] text-red-500">bug_report</span>

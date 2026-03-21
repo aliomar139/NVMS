@@ -53,6 +53,14 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
       bestFor: 'deeper validation when service context exists'
     },
     { 
+      id: 'dvwa', 
+      label: 'DVWA Vulnerability Scan', 
+      description: 'Tailored assessment for DVWA lab environment (port 8080).',
+      bestFor: '192.168.0.116:8080',
+      badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-200 dark:border-rose-500/30',
+      badge: 'Lab Env'
+    },
+    { 
       id: 'full', 
       label: 'Deep Validation', 
       description: 'Broadest and slowest profile combining multiple relevant checks.',

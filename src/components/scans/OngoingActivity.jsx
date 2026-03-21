@@ -45,12 +45,43 @@ const OngoingActivity = () => {
 
       <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
         <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Nuclei Output Stream</h4>
-        <div className="font-mono text-[11px] space-y-1 text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900 p-3 rounded-lg overflow-hidden">
-          <p><span className="text-blue-500">[INF]</span> Initializing 1,204 templates...</p>
-          <p><span className="text-emerald-500">[OK]</span> Target reachable: http://172.17.0.2 (DVWA)</p>
-          <p><span className="text-amber-500">[LOW]</span> X-Frame-Options header missing on DVWA</p>
-          <p><span className="text-rose-500">[CRI]</span> SQL injection detected on /vulnerabilities/sqli/</p>
-          <p><span className="text-primary">[INF]</span> Running misconfiguration templates...</p>
+        <div className="font-mono text-[11px] space-y-1 text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900 p-3 rounded-lg overflow-hidden h-40 overflow-y-auto flex flex-col justify-end">
+          {activeScans.length > 0 && activeScans[0].live_logs && activeScans[0].live_logs.length > 0 ? (
+            activeScans[0].live_logs.slice(-50).map((log, i) => {
+               let color = 'text-primary';
+               
+               // Default formatting for CLI Engine [INF] / [WRN] lines from stderr
+               const sysMatch = log.match(/^\[(INF|WRN|ERR|SYS)\]\s*(.*)/i);
+               if (sysMatch) {
+                 const tag = sysMatch[1].toUpperCase();
+                 const msg = sysMatch[2];
+                 if (tag === 'WRN') color = 'text-amber-500';
+                 if (tag === 'ERR') color = 'text-rose-500';
+                 if (tag === 'INF' || tag === 'SYS') color = 'text-blue-500';
+                 return <p key={i}><span className={color}>[{tag}]</span> {msg}</p>;
+               }
+               
+               // Formatting for CLI Vulnerability Findings from stdout
+               const sevMatch = log.match(/\[(critical|high|medium|low|info)\]/i);
+               if (sevMatch) {
+                 const sev = sevMatch[1].toUpperCase();
+                 if (sev === 'CRITICAL' || sev === 'HIGH') color = 'text-rose-500';
+                 else if (sev === 'MEDIUM') color = 'text-amber-500';
+                 else if (sev === 'LOW' || sev === 'INFO') color = 'text-emerald-500';
+
+                 const tagString = sevMatch[0]; // e.g. "[info]" (exact case match)
+                 const parts = log.split(tagString);
+                 
+                 return (
+                   <p key={i}>{parts[0]}<span className={color}>{tagString}</span>{parts.slice(1).join(tagString)}</p>
+                 );
+               }
+
+               return <p key={i}>{log}</p>;
+            })
+          ) : (
+            <p className="opacity-50 italic">Waiting for engine output...</p>
+          )}
         </div>
       </div>
 

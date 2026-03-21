@@ -4,7 +4,7 @@ import { useScan } from '../context/ScanContext';
 
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
-  const { addScan } = useScan();
+  const { addScan, activeScans } = useScan();
   const [ipRange, setIpRange] = useState(localStorage.getItem('discovery_ipRange') || '192.168.0.0/24');
   const [scanType, setScanType] = useState(localStorage.getItem('discovery_scanType') || 'Full Discovery Scan'); // Default matching option
   const [scheduledTime, setScheduledTime] = useState('');
@@ -29,7 +29,11 @@ const DeviceDiscovery = () => {
   });
 
   const pollIntervalRef = useRef(null);
-  const isScanning = scanState.status === 'Running' || scanState.status === 'Pending';
+  
+  const globalRunningScan = activeScans && activeScans.length > 0 
+    ? activeScans.find(s => s.status === 'Running' || s.status === 'Pending') 
+    : null;
+  const isScanning = !!globalRunningScan;
 
   // Cleanup interval on unmount
   useEffect(() => {
@@ -215,22 +219,24 @@ const DeviceDiscovery = () => {
     }
   };
 
-  const handleCancelScan = async () => {
-    if (!scanState.scanId) return;
+  const handleCancelGlobalScan = async () => {
+    if (!globalRunningScan) return;
 
     try {
-      const res = await fetch(`http://localhost:5000/api/data/scans/${scanState.scanId}/cancel`, {
+      const res = await fetch(`http://localhost:5000/api/data/scans/${globalRunningScan._id}/cancel`, {
         method: 'POST'
       });
       if (!res.ok) throw new Error('Failed to cancel scan');
       
-      setScanState(prev => ({
-        ...prev,
-        status: 'Cancelled',
-        summary: 'Scan was manually cancelled by user.'
-      }));
-      
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      if (scanState.scanId === globalRunningScan._id) {
+        setScanState(prev => ({
+          ...prev,
+          status: 'Cancelled',
+          summary: 'Scan was manually cancelled by user.'
+        }));
+        if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      }
+      addScan(globalRunningScan._id);
     } catch (err) {
       console.error(err);
       alert('Failed to cancel scan: ' + err.message);
@@ -494,18 +500,25 @@ const DeviceDiscovery = () => {
             </div>
           )}
         </div>
-        <button 
-          onClick={handleScan}
-          disabled={isScanning}
-          className={`flex items-center gap-2 px-6 py-2 rounded-lg font-medium text-white transition-all ${
-            isScanning ? 'bg-primary/70 cursor-wait' : 'bg-primary hover:bg-primary/90 shadow-md hover:shadow-lg'
-          }`}
-        >
-          <span className={`material-symbols-outlined ${isScanning ? 'animate-spin' : ''}`}>
-             {isScanning ? 'autorenew' : (scanType === 'Scheduled Scan' ? 'calendar_clock' : 'radar')}
-          </span>
-          {isScanning ? (scanType === 'Scheduled Scan' ? 'Scheduling...' : 'Scanning...') : (scanType === 'Scheduled Scan' ? 'Scheduel Scan' : 'Start Discovery')}
-        </button>
+        {isScanning ? (
+          <button 
+            onClick={handleCancelGlobalScan}
+            className="flex items-center gap-2 px-6 py-2 rounded-lg font-medium text-white transition-all bg-red-500 hover:bg-red-600 shadow-xl shadow-red-500/20"
+          >
+            <span className="material-symbols-outlined">cancel</span>
+            Cancel Active Scan
+          </button>
+        ) : (
+          <button 
+            onClick={handleScan}
+            className="flex items-center gap-2 px-6 py-2 rounded-lg font-medium text-white transition-all bg-primary hover:bg-primary/90 shadow-md hover:shadow-lg"
+          >
+            <span className="material-symbols-outlined">
+               {scanType === 'Scheduled Scan' ? 'calendar_clock' : 'radar'}
+            </span>
+            {scanType === 'Scheduled Scan' ? 'Schedule Scan' : 'Start Discovery'}
+          </button>
+        )}
       </div>
 
       {/* Discovery Scan Status Panel */}
@@ -515,15 +528,6 @@ const DeviceDiscovery = () => {
           <div className="flex justify-between items-center">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">Discovery Scan Status</h3>
             <div className="flex items-center gap-3">
-              {isScanning && (
-                <button 
-                  onClick={handleCancelScan}
-                  className="flex items-center gap-1.5 px-3 py-1 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 text-xs font-bold rounded-lg border border-red-100 dark:border-red-900/50 transition-all uppercase tracking-wider"
-                >
-                  <span className="material-symbols-outlined text-sm">cancel</span>
-                  Cancel Scan
-                </button>
-              )}
               <div className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 ${
                   scanState.status === 'Running' ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800' :
                   scanState.status === 'Completed' ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800' :

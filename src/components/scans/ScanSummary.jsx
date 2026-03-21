@@ -1,23 +1,34 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useScan } from '../../context/ScanContext';
 
 const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, devices, isSmartScan }) => {
   const [triggering, setTriggering] = useState(false);
-  const { addScan } = useScan();
+  const [launchedScanId, setLaunchedScanId] = useState(null);
+  const [showModal, setShowModal] = useState(false);
+  const [scanResults, setScanResults] = useState(null);
+  const navigate = useNavigate();
+  const { addScan, activeScans } = useScan();
   
+  const globalRunningScan = activeScans && activeScans.length > 0 
+    ? activeScans.find(s => s.status === 'Running' || s.status === 'Pending') 
+    : null;
+  const isGlobalScanRunning = !!globalRunningScan;
+
   const typeMap = {
     'quick': 'Smart Quick Scan',
     'web': 'Web Validation',
     'network': 'Network Services',
     'exposures': 'Exposure Review',
     'cve': 'CVE Detection',
+    'dvwa': 'DVWA Vulnerability Scan',
     'full': 'Deep Validation'
   };
 
   const typeDisplay = typeMap[scanType] || 'Custom Scan';
 
   const selectedCount = selectedDevices.length;
-  const isLaunchDisabled = selectedCount === 0 || triggering;
+  const isLaunchDisabled = (!isGlobalScanRunning) && (selectedCount === 0 || triggering);
 
   // Calculate target intelligence
   const selectedDevicesData = devices.filter(d => selectedDevices.includes(d.id));
@@ -63,7 +74,12 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
       const userObj = userStr ? JSON.parse(userStr) : null;
       const userId = userObj ? (userObj._id || userObj.id) : null;
       
-      const res = await fetch('http://localhost:5000/api/data/scans/start', {
+      const isNuclei = ['Smart Quick Scan', 'Web Validation', 'Network Services', 'Exposure Review', 'CVE Detection', 'Deep Validation'].includes(typeDisplay) || isSmartScan;
+      const url = isNuclei 
+        ? 'http://localhost:5000/api/data/scans/nuclei/start'
+        : 'http://localhost:5000/api/data/scans/start';
+
+      const res = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -86,6 +102,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
       const data = await res.json();
       if (data.scanId) {
         addScan(data.scanId);
+        setLaunchedScanId(data.scanId);
       }
       
     } catch (err) {
@@ -94,6 +111,70 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
       setTriggering(false);
     }
   };
+
+  const handleCancelScan = async () => {
+    if (!globalRunningScan) return;
+    setTriggering(true);
+    try {
+      const res = await fetch(`http://localhost:5000/api/data/scans/${globalRunningScan._id}/cancel`, {
+        method: 'POST'
+      });
+      if (!res.ok) throw new Error('Failed to cancel scan');
+      addScan(globalRunningScan._id);
+    } catch (err) {
+      console.error(err);
+      alert('Failed to cancel scan: ' + err.message);
+    } finally {
+      setTriggering(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!launchedScanId) return;
+    
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch(`http://localhost:5000/api/data/scans/${launchedScanId}/status`);
+        if (!res.ok) return;
+        const scanData = await res.json();
+        
+        if (scanData.status === 'Completed') {
+          clearInterval(interval);
+          setLaunchedScanId(null);
+          
+          try {
+            const vRes = await fetch('http://localhost:5000/api/data/vulnerabilities');
+            if (vRes.ok) {
+              const allVulns = await vRes.json();
+              const relevantId = selectedDevices[0];
+              const matchVulns = allVulns.filter(v => v.device_id && (v.device_id._id === relevantId || v.device_id === relevantId));
+              
+              setScanResults({
+                total: matchVulns.length,
+                critical: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'critical').length,
+                high: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'high').length,
+                medium: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'medium').length,
+                low: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'low').length,
+                info: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'info').length,
+                deviceId: relevantId,
+                items: matchVulns
+              });
+              setShowModal(true);
+            }
+          } catch (vErr) {
+            console.error('Failed to fetch results for modal', vErr);
+          }
+        } else if (scanData.status === 'Failed' || scanData.status === 'Cancelled') {
+          clearInterval(interval);
+          setLaunchedScanId(null);
+        }
+      } catch (err) {
+        console.error('Scan completion polling failed', err);
+      }
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, [launchedScanId, navigate, selectedDevices]);
 
   return (
     <div className="bg-primary p-6 rounded-xl text-white shadow-xl shadow-primary/20 flex flex-col gap-6">
@@ -140,16 +221,126 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
         </div>
       </div>
 
-      <button 
-        onClick={handleTriggerScan}
-        disabled={isLaunchDisabled}
-        className="w-full bg-white text-primary hover:bg-slate-100 font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
-      >
-        <span className={`material-symbols-outlined ${triggering ? 'animate-spin' : ''}`}>
-          {triggering ? 'refresh' : 'rocket_launch'}
-        </span>
-        {triggering ? 'Initializing...' : 'Launch Assessment'}
-      </button>
+      {isGlobalScanRunning ? (
+        <button 
+          onClick={handleCancelScan}
+          disabled={triggering}
+          className="w-full bg-red-500 text-white hover:bg-red-600 font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none shadow-xl shadow-red-500/20"
+        >
+          <span className={`material-symbols-outlined ${triggering ? 'animate-spin' : ''}`}>
+            {triggering ? 'refresh' : 'cancel'}
+          </span>
+          {triggering ? 'Cancelling...' : 'Cancel Active Assessment'}
+        </button>
+      ) : (
+        <button 
+          onClick={handleTriggerScan}
+          disabled={isLaunchDisabled}
+          className="w-full bg-white text-primary hover:bg-slate-100 font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+        >
+          <span className={`material-symbols-outlined ${triggering ? 'animate-spin' : ''}`}>
+            {triggering ? 'refresh' : 'rocket_launch'}
+          </span>
+          {triggering ? 'Initializing...' : 'Launch Assessment'}
+        </button>
+      )}
+      
+      {/* Result Modal */}
+      {showModal && scanResults && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-700 animate-in zoom-in-95 duration-200">
+            <div className="bg-primary p-6 text-white relative">
+              <button 
+                onClick={() => setShowModal(false)}
+                className="absolute top-4 right-4 text-white/60 hover:text-white transition-colors"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+              <div className="flex items-center gap-3 mb-2">
+                <span className="material-symbols-outlined text-4xl">verified_user</span>
+                <div>
+                  <h3 className="text-xl font-bold leading-tight">Assessment Complete</h3>
+                  <p className="text-primary-100/80 text-xs">Vulnerability scan finished successfully</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-6">
+              <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl mb-6">
+                <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Findings Summary</span>
+                  <span className="text-xs text-slate-400">{scanResults.total} total items</span>
+                </div>
+                
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="flex flex-col items-center bg-rose-500/10 p-2 rounded-lg border border-rose-500/20">
+                    <span className="text-rose-600 dark:text-rose-400 font-black text-lg">{scanResults.critical + scanResults.high}</span>
+                    <span className="text-[9px] font-bold uppercase text-rose-500">Critical/High</span>
+                  </div>
+                  <div className="flex flex-col items-center bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
+                    <span className="text-amber-600 dark:text-amber-400 font-black text-lg">{scanResults.medium}</span>
+                    <span className="text-[9px] font-bold uppercase text-amber-500">Medium</span>
+                  </div>
+                  <div className="flex flex-col items-center bg-blue-500/10 p-2 rounded-lg border border-blue-500/20">
+                    <span className="text-blue-600 dark:text-blue-400 font-black text-lg">{scanResults.low + scanResults.info}</span>
+                    <span className="text-[9px] font-bold uppercase text-blue-500">Low/Info</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Finding Details List */}
+              <div className="mb-6">
+                <p className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 mb-2 tracking-widest leading-none">Detected Findings</p>
+                <div className="max-h-48 overflow-y-auto pr-2 space-y-2 custom-scrollbar">
+                  {scanResults.items.length > 0 ? (
+                    scanResults.items.map((v, i) => {
+                      const sev = (v.severity_level || v.severity || 'info').toLowerCase();
+                      let sevColor = 'bg-blue-500/10 text-blue-600 border-blue-200';
+                      if (sev === 'critical' || sev === 'high') sevColor = 'bg-rose-500/10 text-rose-600 border-rose-200';
+                      else if (sev === 'medium') sevColor = 'bg-amber-500/10 text-amber-600 border-amber-200';
+                      
+                      return (
+                        <div key={i} className="flex items-start justify-between p-3 bg-slate-50 dark:bg-slate-900/40 rounded-lg border border-slate-100 dark:border-slate-800/50 hover:border-slate-200 transition-colors">
+                          <div className="flex-grow pr-3">
+                            <h4 className="text-[11px] font-bold text-slate-900 dark:text-slate-100 line-clamp-1">{v.title}</h4>
+                            <p className="text-[9px] text-slate-500 dark:text-slate-400 truncate">{v.description || 'No additional details.'}</p>
+                          </div>
+                          <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase border shrink-0 ${sevColor}`}>
+                            {sev}
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="text-center py-6 bg-slate-50 dark:bg-slate-900/40 rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
+                      <p className="text-[10px] text-slate-400 font-medium italic">No vulnerabilities found in this scan pass.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <button 
+                  onClick={() => {
+                    setShowModal(false);
+                    navigate(`/discovery/${scanResults.deviceId}#vulnerabilities`);
+                  }}
+                  className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-xl">visibility</span>
+                  View Full Device Details
+                </button>
+                <button 
+                  onClick={() => setShowModal(false)}
+                  className="w-full text-slate-500 dark:text-slate-400 font-bold py-3 text-sm hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                >
+                  Stay on this page
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
