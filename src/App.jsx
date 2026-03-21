@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
+import { ScanProvider } from './context/ScanContext';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import PolicyManagement from './pages/PolicyManagement';
@@ -32,7 +33,8 @@ function AdminOnlyRoute({ children }) {
 function App() {
   return (
     <ThemeProvider>
-      <Router>
+      <ScanProvider>
+        <Router>
         <Routes>
           <Route path="/login" element={
             <PublicOnlyRoute>
@@ -71,7 +73,8 @@ function App() {
           <Route path="*" element={<Navigate to="/login" replace />} />
 
         </Routes>
-      </Router>
+        </Router>
+      </ScanProvider>
     </ThemeProvider>
   );
 }

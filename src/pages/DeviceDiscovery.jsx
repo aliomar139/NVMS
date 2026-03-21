@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useScan } from '../context/ScanContext';
 
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
-  const [ipRange, setIpRange] = useState('192.168.0.0/24');
-  const [scanType, setScanType] = useState('Full Discovery Scan'); // Default matching option
+  const { addScan } = useScan();
+  const [ipRange, setIpRange] = useState(localStorage.getItem('discovery_ipRange') || '192.168.0.0/24');
+  const [scanType, setScanType] = useState(localStorage.getItem('discovery_scanType') || 'Full Discovery Scan'); // Default matching option
   const [scheduledTime, setScheduledTime] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
@@ -45,6 +47,11 @@ const DeviceDiscovery = () => {
     unknown: 0,
     offline: 0
   });
+
+  useEffect(() => {
+    localStorage.setItem('discovery_ipRange', ipRange);
+    localStorage.setItem('discovery_scanType', scanType);
+  }, [ipRange, scanType]);
 
   const fetchData = () => {
     Promise.all([
@@ -93,6 +100,7 @@ const DeviceDiscovery = () => {
             status: statStr === 'Online' ? 'Active' : 'Offline',
             risk: riskLevel,
             lastSeen: d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Unknown',
+            openPortsCount: (d.open_ports || []).length,
             fromDb: true
           };
         });
@@ -111,7 +119,56 @@ const DeviceDiscovery = () => {
 
   useEffect(() => {
     fetchData();
+    // Check for running discovery scans on mount to "resume" tracking
+    fetch('http://localhost:5000/api/data/scans')
+      .then(res => res.json())
+      .then(data => {
+        const running = data.find(s => s.status === 'Running' || s.status === 'Pending');
+        if (running) {
+          setScanState(prev => ({
+            ...prev,
+            status: running.status,
+            progress: running.progress || 0,
+            method: running.scan_type,
+            scanId: running._id,
+            startTime: running.started_at ? new Date(running.started_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '-',
+            summary: running.result_summary
+          }));
+          startPolling(running._id);
+        }
+      })
+      .catch(console.error);
   }, []);
+
+  const startPolling = (scanId) => {
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    pollIntervalRef.current = setInterval(async () => {
+      try {
+        const statusRes = await fetch(`http://localhost:5000/api/data/scans/${scanId}/status`);
+        if (!statusRes.ok) return;
+        const scanData = await statusRes.json();
+
+        setScanState(prev => ({
+          ...prev,
+          status: scanData.status,
+          progress: scanData.progress || 0,
+          method: scanData.scan_type || prev.method,
+          summary: scanData.result_summary,
+          error: scanData.error_message
+        }));
+
+        if (scanData.status === 'Completed' || scanData.status === 'Failed' || scanData.status === 'Cancelled') {
+          clearInterval(pollIntervalRef.current);
+          if (scanData.status === 'Completed') {
+            setScanState(prev => ({ ...prev, lastCompleted: 'Just now' }));
+            fetchData(); 
+          }
+        }
+      } catch (pollErr) {
+        console.error("Polling error", pollErr);
+      }
+    }, 2000);
+  };
 
   const handleScan = async () => {
     if (scanType === 'Scheduled Scan' && !scheduledTime) {
@@ -143,34 +200,10 @@ const DeviceDiscovery = () => {
 
       const scanId = startData.scanId;
       setScanState(prev => ({ ...prev, status: 'Running', scanId: scanId }));
+      addScan(scanId);
 
-      // Poll every 2 seconds
-      pollIntervalRef.current = setInterval(async () => {
-        try {
-          const statusRes = await fetch(`http://localhost:5000/api/data/scans/${scanId}/status`);
-          if (!statusRes.ok) return;
-          const scanData = await statusRes.json();
-
-          setScanState(prev => ({
-            ...prev,
-            status: scanData.status,
-            progress: scanData.progress || 0,
-            method: scanData.scan_type || prev.method,
-            summary: scanData.result_summary,
-            error: scanData.error_message
-          }));
-
-          if (scanData.status === 'Completed' || scanData.status === 'Failed' || scanData.status === 'Cancelled') {
-            clearInterval(pollIntervalRef.current);
-            if (scanData.status === 'Completed') {
-              setScanState(prev => ({ ...prev, lastCompleted: 'Just now' }));
-              fetchData(); // Refresh table!
-            }
-          }
-        } catch (pollErr) {
-          console.error("Polling error", pollErr);
-        }
-      }, 2000);
+      // Start polling
+      startPolling(scanId);
       
     } catch (err) {
       console.error(err);
@@ -645,6 +678,9 @@ const DeviceDiscovery = () => {
                 <th className="px-2 py-2 w-[18%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('os')}>
                   <div className="flex items-center">OS & Type {renderSortIcon('os')}</div>
                 </th>
+                <th className="px-2 py-2 w-[8%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('openPortsCount')}>
+                  <div className="flex items-center">Ports {renderSortIcon('openPortsCount')}</div>
+                </th>
                 <th className="px-2 py-2 w-[10%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('status')}>
                   <div className="flex items-center">Status {renderSortIcon('status')}</div>
                 </th>
@@ -684,6 +720,11 @@ const DeviceDiscovery = () => {
                       <span className={`text-[13px] font-semibold text-slate-700 dark:text-slate-300 leading-tight truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.os}</span>
                       <span className={`text-[10px] text-slate-500 dark:text-slate-500 mt-0.5 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.type}</span>
                     </div>
+                  </td>
+                  <td className="px-2 py-2">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {device.openPortsCount}
+                    </span>
                   </td>
                   <td className="px-2 py-2">{getStatusBadge(device.status)}</td>
                   <td className="px-2 py-2">{getRiskBadge(device.risk)}</td>

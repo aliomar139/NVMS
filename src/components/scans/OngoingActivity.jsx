@@ -1,21 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
+import { useScan } from '../../context/ScanContext';
 
 const OngoingActivity = () => {
-  const [scans, setScans] = useState([]);
+  const { activeScans } = useScan();
 
-  useEffect(() => {
-    fetch('http://localhost:5000/api/data/scans')
-      .then(res => res.json())
-      .then(data => {
-        setScans(data.filter(s => s.status === 'Running').map(s => ({
-          ...s,
-          fromDb: true
-        })));
-      })
-      .catch(console.error);
-  }, []);
-
-  if (scans.length === 0) {
+  if (activeScans.length === 0) {
     return (
       <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-4">
         <div className="flex items-center justify-between">
@@ -33,16 +22,19 @@ const OngoingActivity = () => {
         <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse"></span>
       </div>
 
-      {scans.map((scan, idx) => (
+      {activeScans.map((scan, idx) => (
         <div key={idx} className="flex flex-col gap-3 pb-4 border-b border-slate-100 dark:border-slate-800 last:border-0">
           <div className="flex justify-between text-sm">
             <span className={`text-slate-700 dark:text-slate-300 font-medium ${scan.fromDb ? 'underline decoration-primary' : ''}`}>
               {scan.scan_type} | {scan.target}
             </span>
-            <span className="text-primary font-bold">Scanning...</span>
+            <span className="text-primary font-bold">{scan.progress}%</span>
           </div>
           <div className="w-full bg-slate-100 dark:bg-slate-900 rounded-full h-2 overflow-hidden">
-            <div className="bg-primary h-full rounded-full w-2/3 animate-pulse"></div>
+            <div 
+              className="bg-primary h-full rounded-full transition-all duration-500 ease-in-out" 
+              style={{ width: `${scan.progress}%` }}
+            ></div>
           </div>
           <p className={`text-[11px] text-slate-500 flex items-center gap-1 ${scan.fromDb ? 'underline decoration-primary' : ''}`}>
             <span className="material-symbols-outlined text-sm">timer</span>

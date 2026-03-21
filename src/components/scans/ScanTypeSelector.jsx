@@ -1,37 +1,135 @@
 import React from 'react';
 
-const ScanTypeSelector = ({ scanType, onScanTypeChange }) => {
-  const types = [
-    { value: 'quick', label: 'Quick Templates' },
-    { value: 'cve', label: 'CVE Specific' },
-    { value: 'exposures', label: 'Exposures' },
-    { value: 'misconfig', label: 'Misconfig' },
-    { value: 'fingerprint', label: 'Tech Detect' },
-    { value: 'full', label: 'Full Nuclei Scan' }
+const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDevices = [] }) => {
+  // Analyze current selection for smart hints
+  const selectedDevicesData = devices.filter(d => selectedDevices.includes(d.id));
+  
+  const webPorts = [80, 443, 8080, 8443, 3000, 5000];
+  const dbPorts = [3306, 5432, 27017, 1433, 6379, 1521];
+  const sshPorts = [22, 2222];
+  
+  let hasWebTargets = false;
+  let hasNetworkTargets = false;
+  
+  selectedDevicesData.forEach(d => {
+    const ports = d.openPorts || [];
+    if (ports.some(p => webPorts.includes(p))) hasWebTargets = true;
+    if (ports.some(p => dbPorts.includes(p) || sshPorts.includes(p))) hasNetworkTargets = true;
+  });
+
+  const profiles = [
+    { 
+      id: 'quick', 
+      label: 'Smart Quick Scan', 
+      description: 'Fast validation of the most relevant checks based on known open ports.',
+      bestFor: 'normal day-to-day scans',
+      
+      badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+    },
+    { 
+      id: 'web', 
+      label: 'Web Validation', 
+      description: 'Runs web-focused checks only against generated HTTP/HTTPS targets.',
+      bestFor: 'hosts with ports like 80, 443, 8080',
+      hint: hasWebTargets ? 'Highly Relevant' : null
+    },
+    { 
+      id: 'network', 
+      label: 'Network Services', 
+      description: 'Runs network/service checks against non-web services (SSH, SMB, databases).',
+      bestFor: 'infrastructure and service validation',
+      hint: hasNetworkTargets ? 'Highly Relevant' : null
+    },
+    { 
+      id: 'exposures', 
+      label: 'Exposure Review', 
+      description: 'Looks for exposed panels, default services, and public dashboards.',
+      bestFor: 'quick exposure hunting'
+    },
+    { 
+      id: 'cve', 
+      label: 'CVE Detection', 
+      description: 'Focuses on version/signature-based CVE-oriented checks.',
+      bestFor: 'deeper validation when service context exists'
+    },
+    { 
+      id: 'full', 
+      label: 'Deep Validation', 
+      description: 'Broadest and slowest profile combining multiple relevant checks.',
+      bestFor: 'thorough assessment of a small selected set'
+    }
   ];
 
   return (
-    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-800">
-      <h3 className="text-slate-900 dark:text-slate-100 text-lg font-bold mb-4 flex items-center gap-2">
-        <span className="material-symbols-outlined text-primary">psychology</span>
-        Nuclei Scan Mode
-      </h3>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-2 bg-slate-100 dark:bg-slate-900 p-2 rounded-lg">
-        {types.map((type) => (
-          <label key={type.value} className="flex">
-            <input
-              type="radio"
-              name="scan-type"
-              value={type.value}
-              checked={scanType === type.value}
-              onChange={(e) => onScanTypeChange(e.target.value)}
-              className="peer sr-only"
-            />
-            <div className="w-full cursor-pointer text-center py-2.5 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 peer-checked:bg-white dark:peer-checked:bg-slate-800 peer-checked:text-primary peer-checked:shadow-sm transition-all border border-transparent peer-checked:border-slate-200 dark:peer-checked:border-slate-700">
-              {type.label}
-            </div>
-          </label>
-        ))}
+    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-6">
+      <div>
+        <h3 className="text-slate-900 dark:text-slate-100 text-lg font-bold flex items-center gap-2 mb-1">
+          <span className="material-symbols-outlined text-primary">psychology</span>
+          Nuclei Scan Mode
+        </h3>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Profiles use selected devices and known open ports to generate relevant Nuclei targets.
+        </p>
+      </div>
+      
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {profiles.map((profile) => {
+          const isSelected = scanType === profile.id;
+          return (
+            <label 
+              key={profile.id} 
+              className={`relative flex flex-col p-4 rounded-xl cursor-pointer border transition-all duration-200 ${
+                isSelected 
+                  ? 'bg-blue-50/50 dark:bg-slate-800 border-primary shadow-sm ring-1 ring-primary/20' 
+                  : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-sm'
+              }`}
+            >
+              <input
+                type="radio"
+                name="scan-type"
+                value={profile.id}
+                checked={isSelected}
+                onChange={(e) => onScanTypeChange(e.target.value)}
+                className="sr-only"
+              />
+              
+              <div className="flex items-start justify-between mb-2">
+                <span className={`font-bold text-sm ${isSelected ? 'text-primary' : 'text-slate-900 dark:text-slate-100'}`}>
+                  {profile.label}
+                </span>
+                
+                <div className="flex gap-2">
+                  {profile.hint && !profile.badge && (
+                    <span className="px-2 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase bg-amber-100 text-amber-700 border border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30">
+                      {profile.hint}
+                    </span>
+                  )}
+                  {profile.badge && (
+                    <span className={`px-2 py-0.5 rounded text-[9px] font-bold tracking-wider uppercase border ${profile.badgeColor}`}>
+                      {profile.badge}
+                    </span>
+                  )}
+                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                    isSelected ? 'border-primary bg-primary text-white' : 'border-slate-300 dark:border-slate-600'
+                  }`}>
+                    {isSelected && <span className="material-symbols-outlined text-[12px] font-bold">check</span>}
+                  </div>
+                </div>
+              </div>
+              
+              <p className={`text-xs mb-3 flex-grow leading-relaxed ${isSelected ? 'text-slate-700 dark:text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                {profile.description}
+              </p>
+              
+              <div className="mt-auto pt-3 border-t border-slate-200 dark:border-slate-700/50 flex align-center">
+                <span className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500 mr-2">Best For:</span>
+                <span className={`text-[10px] font-medium ${isSelected ? 'text-slate-600 dark:text-slate-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                  {profile.bestFor}
+                </span>
+              </div>
+            </label>
+          );
+        })}
       </div>
     </div>
   );

@@ -286,10 +286,10 @@ router.post('/scans/start', async (req, res) => {
 
     // Map each UI option to its metadata and runner
     const SCAN_MAP = {
-      'Quick Scan (Ping Sweep)':     { type: 'Quick Scan',          profile: 'Ping Sweep (-sn)',          runner: runQuickScan },
-      'Full Discovery Scan':         { type: 'Full Discovery Scan',  profile: 'Multi-Pass Enhanced',       runner: runFullDiscoveryScan },
-      'Full Scan (Ports & OS)':      { type: 'Full Scan',            profile: 'Service Version + OS (-sV -O)', runner: runFullPortScan },
-      'Deep Discovery (Aggressive)': { type: 'Deep Discovery',       profile: 'Aggressive (-A)',           runner: runDeepDiscoveryScan },
+      'Quick Scan (Ping Sweep)':     { type: 'Quick Scan (Ping Sweep)',          profile: 'Ping Sweep (-sn)',          runner: runQuickScan },
+      'Full Discovery Scan':         { type: 'Full Discovery Scan',              profile: 'Multi-Pass Enhanced',       runner: runFullDiscoveryScan },
+      'Full Scan (Ports & OS)':      { type: 'Full Scan (Ports & OS)',           profile: 'Service Version + OS (-sV -O)', runner: runFullPortScan },
+      'Deep Discovery (Aggressive)': { type: 'Deep Discovery (Aggressive)',      profile: 'Aggressive (-A)',           runner: runDeepDiscoveryScan },
     };
 
     const isScheduled = scanType === 'Scheduled Scan';
@@ -999,7 +999,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
           await Scan.findByIdAndUpdate(scanId, {
             status:         'Completed',
             progress:       100,
-            result_summary: `${profile}: discovered ${discoveredCount} device(s) with ${totalViolations} policy violation(s).`,
+            result_summary: `Discovered ${discoveredCount} device(s) with ${totalViolations} policy violation(s).`,
             devices:        discoveredDeviceIds,
             ended_at:       new Date()
           });
@@ -1498,10 +1498,10 @@ setInterval(async () => {
       await scan.save();
 
       const SCAN_RUNNERS = {
-        'Quick Scan': runQuickScan,
+        'Quick Scan (Ping Sweep)': runQuickScan,
         'Full Discovery Scan': runFullDiscoveryScan,
-        'Full Scan': runFullPortScan,
-        'Deep Discovery': runDeepDiscoveryScan
+        'Full Scan (Ports & OS)': runFullPortScan,
+        'Deep Discovery (Aggressive)': runDeepDiscoveryScan
       };
 
       const runner = SCAN_RUNNERS[scan.scan_type] || runQuickScan;

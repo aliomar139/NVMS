@@ -5,25 +5,40 @@ import ScanSummary from '../components/scans/ScanSummary';
 import OngoingActivity from '../components/scans/OngoingActivity';
 
 const ScanConfiguration = () => {
-  const [scanType, setScanType] = useState('quick');
-  const [intensity, setIntensity] = useState('standard');
+  const [scanType, setScanType] = useState(localStorage.getItem('vscan_type') || 'quick');
+  const [intensity, setIntensity] = useState(localStorage.getItem('vscan_intensity') || 'standard');
+  const [isSmartScan, setIsSmartScan] = useState(true);
   const [selectedDevices, setSelectedDevices] = useState([]);
   const [devices, setDevices] = useState([]);
 
   const defaultNetwork = '192.168.0.0/24';
 
   useEffect(() => {
+    localStorage.setItem('vscan_type', scanType);
+    localStorage.setItem('vscan_intensity', intensity);
+  }, [scanType, intensity]);
+
+  useEffect(() => {
     fetch('http://localhost:5000/api/data/devices')
       .then(res => res.json())
       .then(data => {
-        setDevices(data.map(d => ({
-          id: d._id,
-          name: d.hostname || 'Unknown',
-          ip: d.ip_address,
-          os: d.operating_system || 'Unknown',
-          status: d.status,
-          fromDb: true
-        })));
+        const mappedDevices = data.map(d => {
+          const openPorts = d.open_ports || [];
+          return {
+            id: d._id,
+            name: d.hostname || 'Unknown',
+            ip: d.ip_address,
+            os: d.operating_system || 'Unknown',
+            status: d.status,
+            openPorts: openPorts.map(p => p.port),
+            openPortsCount: openPorts.length,
+            fromDb: true
+          };
+        });
+        
+        // Sort by decreasing order of ports
+        mappedDevices.sort((a, b) => b.openPortsCount - a.openPortsCount);
+        setDevices(mappedDevices);
       })
       .catch(console.error);
   }, []);
@@ -41,7 +56,12 @@ const ScanConfiguration = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 flex flex-col gap-6">
-          <ScanTypeSelector scanType={scanType} onScanTypeChange={setScanType} />
+          <ScanTypeSelector 
+            scanType={scanType} 
+            onScanTypeChange={setScanType} 
+            devices={devices}
+            selectedDevices={selectedDevices}
+          />
           <TargetSelection
             devices={devices}
             defaultNetwork={defaultNetwork}
@@ -49,6 +69,8 @@ const ScanConfiguration = () => {
             onIntensityChange={setIntensity}
             selectedDevices={selectedDevices}
             onDeviceSelection={setSelectedDevices}
+            isSmartScan={isSmartScan}
+            onSmartScanChange={setIsSmartScan}
           />
         </div>
 
@@ -57,8 +79,9 @@ const ScanConfiguration = () => {
             scanType={scanType}
             intensity={intensity}
             selectedNetwork={defaultNetwork}
-            selectedDevicesCount={selectedDevices.length}
-            totalDevicesCount={devices.length}
+            selectedDevices={selectedDevices}
+            devices={devices}
+            isSmartScan={isSmartScan}
           />
           <OngoingActivity />
         </div>
