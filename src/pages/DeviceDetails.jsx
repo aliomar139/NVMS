@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 
 const DeviceDetails = () => {
   const { id } = useParams();
@@ -16,6 +17,7 @@ const DeviceDetails = () => {
   const fullScanIntervalRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
 
   useEffect(() => {
     // Fetch device by ID and its vulnerabilities in parallel
@@ -300,13 +302,16 @@ const DeviceDetails = () => {
 
   // Returns the policy-based risk level for a single open port, or null if no violation
 
-  const getRiskForPort = (port) => {
+  const getRiskForPort = (portInfo) => {
     const DENIED_RE = /^(Denied|Closed|Block|Blocked)$/i;
-    const match = policies.find(
-      p => DENIED_RE.test(p.status) &&
-           p.port === port.port &&
-           p.protocol?.toLowerCase() === port.protocol?.toLowerCase()
-    );
+    const match = policies.find(p => {
+      if (!DENIED_RE.test(p.status)) return false;
+      if (p.port !== portInfo.port) return false;
+      const pl = (p.protocol || '').toLowerCase();
+      const pr = (portInfo.protocol || '').toLowerCase();
+      const sv = (portInfo.service || '').toLowerCase();
+      return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+    });
     return match ? (match.violation_risk_level || 'High') : null;
   };
 
@@ -360,6 +365,77 @@ const DeviceDetails = () => {
       </div>
     );
   }
+
+  const handleExportExcel = () => {
+    if (!device) return;
+    const targetData = [];
+    if (openPorts.length > 0) {
+      openPorts.forEach(port => {
+        targetData.push({
+          'Host Name': device.name,
+          'IP Address': device.ip,
+          'Device OS': device.os,
+          'Port Number': port.port,
+          'Protocol': port.protocol,
+          'Service': port.service,
+          'Version': port.version || '—',
+          'Port Risk': getRiskForPort(port) || 'Low'
+        });
+      });
+    } else {
+       targetData.push({
+          'Host Name': device.name,
+          'IP Address': device.ip,
+          'Device OS': device.os,
+          'Port Number': 'None',
+          'Protocol': '—',
+          'Service': '—',
+          'Version': '—',
+          'Port Risk': '—'
+       });
+    }
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(targetData);
+    XLSX.utils.book_append_sheet(wb, ws, "Device Details");
+    XLSX.writeFile(wb, `cyberguard_${device.ip.replace(/\\./g, '_')}_details.xlsx`);
+  };
+
+  const handleExportLog = () => {
+    if (!device) return;
+    let reportContent = `=== CYBERGUARD DEVICE REPORT: ${device.name || device.ip} ===\n`;
+    reportContent += `Generated: ${new Date().toLocaleString()}\n`;
+    reportContent += `-------------------------------------------------\n`;
+    reportContent += `IP Address: ${device.ip}\n`;
+    reportContent += `MAC Address: ${device.mac}\n`;
+    reportContent += `OS: ${device.os}\n`;
+    reportContent += `Status: ${device.status}\n`;
+    reportContent += `Risk Level: ${device.risk}\n`;
+    reportContent += `-------------------------------------------------\n`;
+    reportContent += `OPEN PORTS & SERVICES\n`;
+    reportContent += `Port\tProtocol\tService\tVersion\tRisk\n`;
+    if (openPorts.length > 0) {
+      openPorts.forEach(port => {
+        reportContent += `${port.port}\t${port.protocol}\t${port.service}\t${port.version || '-'}\t${getRiskForPort(port) || 'Low'}\n`;
+      });
+    } else {
+      reportContent += `No open ports detected.\n`;
+    }
+    reportContent += `-------------------------------------------------\n`;
+    reportContent += `VULNERABILITIES (${vulnerabilities.length})\n`;
+    vulnerabilities.forEach(v => {
+        reportContent += `${v.id} | ${v.severity} | ${v.description.replace(/\\n/g, ' ').substring(0, 80)}\n`;
+    });
+
+    const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `cyberguard_${device.ip.replace(/\\./g, '_')}_log.txt`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   return (
     <div className="flex flex-col gap-6 animate-fade-in relative pb-10">
@@ -420,10 +496,37 @@ const DeviceDetails = () => {
             </button>
           )}
 
-          <button className="px-5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap">
-            <span className="material-symbols-outlined text-[18px]">download</span>
-            Export
-          </button>
+          <div className="relative">
+            <button 
+              onClick={() => setShowExportMenu(!showExportMenu)}
+              className="px-5 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
+            >
+              <span className="material-symbols-outlined text-[18px]">download</span>
+              Export
+              <span className={`material-symbols-outlined text-[18px] transition-transform ${showExportMenu ? 'rotate-180' : ''}`}>expand_more</span>
+            </button>
+            
+            {showExportMenu && (
+              <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden z-20 animate-fade-in">
+                <div className="flex flex-col p-1">
+                  <button
+                    onClick={() => { setShowExportMenu(false); handleExportExcel(); }}
+                    className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400 rounded-lg transition-colors text-left"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">table_chart</span>
+                    Excel (.xlsx)
+                  </button>
+                  <button
+                    onClick={() => { setShowExportMenu(false); handleExportLog(); }}
+                    className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 rounded-lg transition-colors text-left"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">description</span>
+                    Log (.txt)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -577,33 +680,43 @@ const DeviceDetails = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                    {openPorts.map((p, idx) => (
-                      <tr key={idx} className="even:bg-slate-50/30 dark:even:bg-slate-800/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-4 py-2.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">{p.port}</td>
-                        <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 uppercase">{p.protocol}</td>
-                        <td className="px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 truncate">{p.service}</td>
-                        <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 truncate" title={p.version}>{p.version || '—'}</td>
-                        <td className="px-4 py-2.5">
-                          {(() => {
-                            const risk = getRiskForPort(p);
-                            const riskColors = {
-                              Critical: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-                              High:     'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-                              Medium:   'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-500',
-                              Low:      'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-                            };
-                            return risk
-                              ? <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase ${riskColors[risk]}`}>{risk}</span>
-                              : <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">Safe</span>;
-                          })()}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
-                            {p.state}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {openPorts.map((p, idx) => {
+                      const risk = getRiskForPort(p);
+                      let rowBg = "even:bg-slate-50/30 dark:even:bg-slate-800/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/40";
+                      
+                      if (risk === 'High' || risk === 'Critical') {
+                        rowBg = "bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40";
+                      } else if (risk === 'Medium') {
+                        rowBg = "bg-yellow-50 dark:bg-yellow-900/20 hover:bg-yellow-100 dark:hover:bg-yellow-900/40";
+                      }
+
+                      return (
+                        <tr key={idx} className={`${rowBg} transition-colors`}>
+                          <td className="px-4 py-2.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">{p.port}</td>
+                          <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 uppercase">{p.protocol}</td>
+                          <td className="px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 truncate">{p.service}</td>
+                          <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 truncate" title={p.version}>{p.version || '—'}</td>
+                          <td className="px-4 py-2.5">
+                            {(() => {
+                              const riskColors = {
+                                Critical: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+                                High:     'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+                                Medium:   'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-500',
+                                Low:      'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+                              };
+                              return risk
+                                ? <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase ${riskColors[risk]}`}>{risk}</span>
+                                : <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">Safe</span>;
+                            })()}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
+                              {p.state}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

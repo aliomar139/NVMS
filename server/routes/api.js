@@ -765,10 +765,13 @@ async function runDeepDiscoveryScan(scanId, target) {
 
         const newVulns = [];
         for (const portInfo of openPorts) {
-             const matched = blockedPolicies.find(
-                  p => p.port === portInfo.port &&
-                       p.protocol.toLowerCase() === portInfo.protocol.toLowerCase()
-             );
+             const matched = blockedPolicies.find(p => {
+                  if (p.port !== portInfo.port) return false;
+                  const pl = (p.protocol || '').toLowerCase();
+                  const pr = (portInfo.protocol || '').toLowerCase();
+                  const sv = (portInfo.service || '').toLowerCase();
+                  return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+             });
              if (matched) {
                   newVulns.push({
                        scan_id:        scanId,
@@ -1029,10 +1032,13 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
 
             const newVulns = [];
             for (const portInfo of openPorts) {
-              const matched = blockedPolicies.find(
-                p => p.port === portInfo.port &&
-                     p.protocol.toLowerCase() === portInfo.protocol.toLowerCase()
-              );
+              const matched = blockedPolicies.find(p => {
+                if (p.port !== portInfo.port) return false;
+                const pl = (p.protocol || '').toLowerCase();
+                const pr = (portInfo.protocol || '').toLowerCase();
+                const sv = (portInfo.service || '').toLowerCase();
+                return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+              });
               if (matched) {
                 newVulns.push({
                   scan_id:        scanId,
@@ -1487,7 +1493,13 @@ async function runPortScan(scanId, target, deviceId) {
 
             const newVulns = [];
             for (const portInfo of openPorts) {
-              const matchedPolicy = policies.find(p => p.port === portInfo.port && p.protocol.toLowerCase() === portInfo.protocol.toLowerCase());
+              const matchedPolicy = policies.find(p => {
+                if (p.port !== portInfo.port) return false;
+                const pl = (p.protocol || '').toLowerCase();
+                const pr = (portInfo.protocol || '').toLowerCase();
+                const sv = (portInfo.service || '').toLowerCase();
+                return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+              });
               if (matchedPolicy) {
                 newVulns.push({
                   scan_id: scanId,
