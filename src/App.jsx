@@ -14,6 +14,8 @@ import DeviceDetails from './pages/DeviceDetails';
 import Account from './pages/Account';
 import ScansHistory from './pages/ScansHistory';
 import Settings from './pages/Settings';
+import NetworkMap from './pages/NetworkMap';
+import AuditLogs from './pages/AuditLogs';
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token');
@@ -65,8 +67,8 @@ function App() {
             <Route path="scans-history" element={<ScansHistory />} />
             <Route path="reports" element={<ShiftReports />} />
             <Route path="settings" element={<Settings />} />
-            <Route path="network" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Network Map Page</div>} />
-            <Route path="logs" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Audit Logs Page</div>} />
+            <Route path="network" element={<NetworkMap />} />
+            <Route path="logs" element={<AuditLogs />} />
             <Route path="account" element={<Account />} />
           </Route>
 
