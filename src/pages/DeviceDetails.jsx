@@ -89,7 +89,8 @@ const DeviceDetails = () => {
         setVulnerabilities(deviceVulns.map(v => ({
           id: v.cve_id || v.title || 'Unknown',
           severity: v.severity_level || 'Unknown',
-          description: v.description || 'No description available.',
+          policy: v.policy_id || null,
+          description: v.title && !v.title.includes('Policy Violation') ? `${v.title} — ${v.description || ''}` : (v.description || 'No description available.'),
           status: 'Open',
           fromDb: true
         })));
@@ -178,7 +179,8 @@ const DeviceDetails = () => {
       setVulnerabilities(deviceVulns.map(v => ({
         id: v.cve_id || v.title || 'Unknown',
         severity: v.severity_level || 'Unknown',
-        description: v.description || 'No description available.',
+        policy: v.policy_id || null,
+        description: v.title && !v.title.includes('Policy Violation') ? `${v.title} — ${v.description || ''}` : (v.description || 'No description available.'),
         status: 'Open',
         fromDb: true
       })));
@@ -748,10 +750,11 @@ const DeviceDetails = () => {
                 <table className="w-full text-left border-collapse table-fixed min-w-[700px]">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-800/30 border-b border-slate-200 dark:border-slate-800">
-                      <th className="w-[20%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Vulnerability ID</th>
+                      <th className="w-[15%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Vulnerability ID</th>
                       <th className="w-[15%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Severity</th>
-                      <th className="w-[50%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Description</th>
-                      <th className="w-[15%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Status</th>
+                      <th className="w-[20%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Source Policy</th>
+                      <th className="w-[40%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Description</th>
+                      <th className="w-[10%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -764,6 +767,19 @@ const DeviceDetails = () => {
                       <tr key={idx} className="even:bg-slate-50/50 dark:even:bg-slate-800/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="px-5 py-4 font-mono text-sm font-medium text-primary">{vuln.id}</td>
                         <td className="px-5 py-4">{getRiskBadge(vuln.severity)}</td>
+                        <td className="px-5 py-4">
+                          {vuln.policy ? (
+                            <button
+                              onClick={() => navigate(`/policies#policy-${(vuln.policy.policy_id || '').replace('#', '')}`)}
+                              className="font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 hover:underline transition-colors flex items-center gap-1 bg-indigo-50 dark:bg-indigo-900/20 px-2.5 py-1 rounded w-fit"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">policy</span>
+                              {vuln.policy.policy_id || 'View Policy'}
+                            </button>
+                          ) : (
+                            <span className="text-sm font-medium text-slate-400">—</span>
+                          )}
+                        </td>
                         <td className="px-5 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate" title={vuln.description}>{vuln.description}</td>
                         <td className="px-5 py-4">
                           <span className="px-2 py-0.5 rounded text-[11px] font-bold tracking-wide uppercase bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">

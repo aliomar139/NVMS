@@ -62,7 +62,7 @@ router.get('/scans', async (req, res) => {
 
 router.get('/vulnerabilities', async (req, res) => {
   try {
-    const vulns = await Vulnerability.find().populate('device_id').populate('scan_id');
+    const vulns = await Vulnerability.find().populate('device_id').populate('scan_id').populate('policy_id');
     res.json(vulns);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -776,8 +776,9 @@ async function runDeepDiscoveryScan(scanId, target) {
                   newVulns.push({
                        scan_id:        scanId,
                        device_id:      device._id,
-                       title:          `Policy Violation: Port ${portInfo.port} Open`,
-                       cve_id:         `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                       policy_id:      matched._id,
+                       title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
+                       cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                        severity_level: matched.violation_risk_level || 'High',
                        cvss_score:     matched.violation_risk_level === 'Critical' ? 10.0
                                       : matched.violation_risk_level === 'High'     ? 7.5
@@ -1043,8 +1044,9 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
                 newVulns.push({
                   scan_id:        scanId,
                   device_id:      device._id,
-                  title:          `Policy Violation: Port ${portInfo.port} Open`,
-                  cve_id:         `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                  policy_id:      matched._id,
+                  title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
+                  cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                   severity_level: matched.violation_risk_level || 'High',
                   cvss_score:     matched.violation_risk_level === 'Critical' ? 10.0
                                 : matched.violation_risk_level === 'High'     ? 7.5
@@ -1504,8 +1506,9 @@ async function runPortScan(scanId, target, deviceId) {
                 newVulns.push({
                   scan_id: scanId,
                   device_id: targetDevice._id,
-                  title: `Policy Violation: Port ${portInfo.port} Open`,
-                  cve_id: `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                  policy_id: matchedPolicy._id,
+                  title: `[${matchedPolicy.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
+                  cve_id: `POLICY-${(matchedPolicy.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                   severity_level: matchedPolicy.violation_risk_level || 'High',
                   cvss_score: matchedPolicy.violation_risk_level === 'Critical' ? 10.0
                             : matchedPolicy.violation_risk_level === 'High'     ? 7.5

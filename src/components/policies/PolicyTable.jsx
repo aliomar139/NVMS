@@ -1,7 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 
 const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const location = useLocation();
+
+  useEffect(() => {
+    if (location.hash && policies.length > 0) {
+      const targetId = location.hash.replace('#', '');
+      const el = document.getElementById(targetId);
+      if (el) {
+        setTimeout(() => {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.classList.add('bg-indigo-50', 'dark:bg-indigo-900/30', 'transition-all', 'duration-500');
+          setTimeout(() => {
+            if (el) el.classList.remove('bg-indigo-50', 'dark:bg-indigo-900/30', 'transition-all', 'duration-500');
+          }, 3000);
+        }, 100);
+      }
+    }
+  }, [location.hash, policies]);
 
   const getStatusBadge = (status) => {
     const statusClasses = {
@@ -66,7 +84,7 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {filteredPolicies.map((policy) => (
-              <tr key={policy.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+              <tr id={`policy-${(policy.policyId || '').replace('#', '')}`} key={policy.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
                 <td className={`px-6 py-4 text-sm font-medium text-slate-400 ${policy.fromDb ? 'underline decoration-primary' : ''}`}>
                   {policy.policyId}
                 </td>
