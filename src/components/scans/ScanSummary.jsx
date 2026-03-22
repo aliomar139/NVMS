@@ -74,7 +74,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
       const userObj = userStr ? JSON.parse(userStr) : null;
       const userId = userObj ? (userObj._id || userObj.id) : null;
       
-      const isNuclei = ['Smart Quick Scan', 'Web Validation', 'Network Services', 'Exposure Review', 'CVE Detection', 'Deep Validation'].includes(typeDisplay) || isSmartScan;
+      const isNuclei = Object.values(typeMap).includes(typeDisplay) || isSmartScan;
       const url = isNuclei 
         ? 'http://localhost:5000/api/data/scans/nuclei/start'
         : 'http://localhost:5000/api/data/scans/start';
@@ -147,7 +147,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
             if (vRes.ok) {
               const allVulns = await vRes.json();
               const relevantId = selectedDevices[0];
-              const matchVulns = allVulns.filter(v => v.device_id && (v.device_id._id === relevantId || v.device_id === relevantId));
+              const matchVulns = allVulns.filter(v => v.device_id && selectedDevices.includes(v.device_id._id || v.device_id));
               
               setScanResults({
                 total: matchVulns.length,
@@ -156,7 +156,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                 medium: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'medium').length,
                 low: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'low').length,
                 info: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'info').length,
-                deviceId: relevantId,
+                deviceId: relevantId, // Kept for single-device fallback
                 items: matchVulns
               });
               setShowModal(true);
@@ -320,16 +320,29 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
               </div>
 
               <div className="flex flex-col gap-3">
-                <button 
-                  onClick={() => {
-                    setShowModal(false);
-                    navigate(`/discovery/${scanResults.deviceId}#vulnerabilities`);
-                  }}
-                  className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
-                >
-                  <span className="material-symbols-outlined text-xl">visibility</span>
-                  View Full Device Details
-                </button>
+                {selectedDevices.length === 1 ? (
+                  <button 
+                    onClick={() => {
+                      setShowModal(false);
+                      navigate(`/discovery/${scanResults.deviceId}#vulnerabilities`);
+                    }}
+                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-xl">visibility</span>
+                    View Full Device Details
+                  </button>
+                ) : (
+                  <button 
+                    onClick={() => {
+                      setShowModal(false);
+                      navigate(`/vulnerabilities`);
+                    }}
+                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-xl">visibility</span>
+                    View All Vulnerabilities
+                  </button>
+                )}
                 <button 
                   onClick={() => setShowModal(false)}
                   className="w-full text-slate-500 dark:text-slate-400 font-bold py-3 text-sm hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
