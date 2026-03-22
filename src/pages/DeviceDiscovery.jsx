@@ -12,7 +12,7 @@ const DeviceDiscovery = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterRisk, setFilterRisk] = useState('All');
-  const [sortConfig, setSortConfig] = useState({ key: 'lastSeen', direction: 'asc' });
+  const [sortConfig, setSortConfig] = useState({ key: 'risk', direction: 'desc' });
   const [showDeleteAllDevicesModal, setShowDeleteAllDevicesModal] = useState(false);
   const [isDeletingAllDevices, setIsDeletingAllDevices] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);

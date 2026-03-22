@@ -79,13 +79,69 @@ const PolicyForm = ({ onAddPolicy, onUpdatePolicy, editingPolicy, onCancelEdit }
               onChange={(e) => setFormData({ ...formData, protocol: e.target.value })}
               className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-primary focus:ring-2 focus:ring-primary h-11 px-4 transition-all"
             >
-              <option>TCP</option>
-              <option>UDP</option>
-              <option>HTTP</option>
-              <option>HTTPS / TLS</option>
-              <option>SSH</option>
-              <option>FTP</option>
-              <option>RDP</option>
+              <optgroup label="Transport Protocols">
+                <option>TCP</option>
+                <option>UDP</option>
+                <option>ICMP</option>
+                <option>SCTP</option>
+              </optgroup>
+              <optgroup label="Web & App Services">
+                <option>HTTP</option>
+                <option>HTTPS</option>
+                <option>HTTPS / TLS</option>
+                <option>WebSocket</option>
+              </optgroup>
+              <optgroup label="Remote Management">
+                <option>SSH</option>
+                <option>RDP</option>
+                <option>Telnet</option>
+                <option>VNC</option>
+                <option>WinRM</option>
+              </optgroup>
+              <optgroup label="File Transfer">
+                <option>FTP</option>
+                <option>FTPS</option>
+                <option>SFTP</option>
+                <option>TFTP</option>
+                <option>SMB</option>
+                <option>NFS</option>
+                <option>AFP</option>
+              </optgroup>
+              <optgroup label="Email Services">
+                <option>SMTP</option>
+                <option>SMTPS</option>
+                <option>IMAP</option>
+                <option>IMAPS</option>
+                <option>POP3</option>
+                <option>POP3S</option>
+              </optgroup>
+              <optgroup label="Databases">
+                <option>MySQL</option>
+                <option>PostgreSQL</option>
+                <option>MongoDB</option>
+                <option>Redis</option>
+                <option>Oracle DB</option>
+                <option>MS SQL</option>
+                <option>Elasticsearch</option>
+              </optgroup>
+              <optgroup label="Infrastructure Services">
+                <option>DNS</option>
+                <option>DHCP</option>
+                <option>LDAP</option>
+                <option>LDAPS</option>
+                <option>NTP</option>
+                <option>SNMP</option>
+                <option>BGP</option>
+                <option>Kerberos</option>
+              </optgroup>
+              <optgroup label="Other / Specialized">
+                <option>MQTT</option>
+                <option>AMQP</option>
+                <option>SIP</option>
+                <option>Docker</option>
+                <option>Kubernetes API</option>
+                <option>Other</option>
+              </optgroup>
             </select>
           </div>
           <div className="space-y-2">

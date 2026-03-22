@@ -680,7 +680,12 @@ const DeviceDetails = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                    {openPorts.map((p, idx) => {
+                    {[...openPorts].sort((a, b) => {
+                      const riskMap = { 'Critical': 4, 'High': 3, 'Medium': 2, 'Low': 1 };
+                      const riskA = riskMap[getRiskForPort(a) || 'Low'] || 0;
+                      const riskB = riskMap[getRiskForPort(b) || 'Low'] || 0;
+                      return riskB - riskA;
+                    }).map((p, idx) => {
                       const risk = getRiskForPort(p);
                       let rowBg = "even:bg-slate-50/30 dark:even:bg-slate-800/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/40";
                       
@@ -750,7 +755,12 @@ const DeviceDetails = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                    {vulnerabilities.map((vuln, idx) => (
+                    {[...vulnerabilities].sort((a, b) => {
+                      const riskMap = { 'Critical': 4, 'High': 3, 'Medium': 2, 'Low': 1 };
+                      const riskA = riskMap[a.severity] || 0;
+                      const riskB = riskMap[b.severity] || 0;
+                      return riskB - riskA;
+                    }).map((vuln, idx) => (
                       <tr key={idx} className="even:bg-slate-50/50 dark:even:bg-slate-800/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="px-5 py-4 font-mono text-sm font-medium text-primary">{vuln.id}</td>
                         <td className="px-5 py-4">{getRiskBadge(vuln.severity)}</td>
