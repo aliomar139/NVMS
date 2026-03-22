@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { useNotifications } from './NotificationContext';
 
 const ScanContext = createContext();
 
@@ -6,7 +7,9 @@ export const useScan = () => useContext(ScanContext);
 
 export const ScanProvider = ({ children }) => {
   const [activeScans, setActiveScans] = useState([]);
+  const { addNotification } = useNotifications();
   const pollIntervalRef = useRef(null);
+  const notifiedScansRef = useRef(new Set());
 
   const fetchActiveScans = async () => {
     try {
@@ -14,6 +17,35 @@ export const ScanProvider = ({ children }) => {
       if (!res.ok) return;
       const data = await res.json();
       
+      // Check for completed/failed scans that we haven't notified yet
+      data.forEach(scan => {
+        if ((scan.status === 'Completed' || scan.status === 'Failed' || scan.status === 'Cancelled') && 
+            !notifiedScansRef.current.has(scan._id)) {
+          
+          let title = 'Scan Update';
+          let message = `Scan on ${scan.target_ip} has ${scan.status.toLowerCase()}.`;
+          let type = scan.status === 'Completed' ? 'success' : scan.status === 'Failed' ? 'error' : 'info';
+
+          if (scan.status === 'Completed') {
+            title = 'Scan Completed';
+            message = `Discovery scan for ${scan.target_ip} is finished.`;
+          } else if (scan.status === 'Failed') {
+            title = 'Scan Failed';
+            message = `Scan for ${scan.target_ip} failed: ${scan.error_message || 'Unknown error'}`;
+          }
+
+          addNotification({
+            title,
+            message,
+            type,
+            link: '/scans-history',
+            scanId: scan._id
+          });
+
+          notifiedScansRef.current.add(scan._id);
+        }
+      });
+
       const running = data.filter(s => s.status === 'Running' || s.status === 'Pending');
       setActiveScans(running);
 
