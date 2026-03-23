@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 /**
  * Settings Component for CyberGuard Dashboard
@@ -30,6 +30,9 @@ const Settings = () => {
 
   const [notification, setNotification] = useState(null);
   const [user, setUser] = useState({});
+  const [isExporting, setIsExporting] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
@@ -64,6 +67,69 @@ const Settings = () => {
   const handleClearDatabase = () => {
     if (window.confirm('CRITICAL: Are you sure you want to clear the entire database? This action cannot be undone.')) {
       showNotification('Database cleared successfully (Demo)', 'success');
+    }
+  };
+
+  const handleExportData = async () => {
+    setIsExporting(true);
+    try {
+      const response = await fetch('http://localhost:5000/api/data/system/export');
+      if (!response.ok) throw new Error('Failed to export data');
+      const data = await response.json();
+      
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `cyberguard-backup-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      
+      showNotification('Data exported successfully!', 'success');
+    } catch (error) {
+      console.error(error);
+      showNotification('Error exporting data', 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleImportData = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (!window.confirm('WARNING: Importing data will OVERWRITE the current database completely. Are you sure you want to continue?')) {
+      e.target.value = null;
+      return;
+    }
+
+    setIsImporting(true);
+    try {
+      const text = await file.text();
+      const parsedData = JSON.parse(text);
+
+      const response = await fetch('http://localhost:5000/api/data/system/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(parsedData),
+      });
+
+      if (!response.ok) throw new Error('Failed to import data');
+      
+      showNotification('Data imported successfully! The page will now reload.', 'success');
+      setTimeout(() => {
+        window.location.reload();
+      }, 2000);
+    } catch (error) {
+      console.error(error);
+      showNotification('Error importing data. Please ensure it is a valid backup file.', 'error');
+    } finally {
+      setIsImporting(false);
+      e.target.value = null;
     }
   };
 
@@ -266,13 +332,30 @@ const Settings = () => {
             <div className="flex flex-col gap-2">
               <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">Export / Import</h3>
               <div className="grid grid-cols-2 gap-4">
-                <button className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-3 rounded-xl font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
-                  <span className="material-symbols-outlined">download</span>
-                  Export Data
+                <button 
+                  onClick={handleExportData}
+                  disabled={isExporting || isImporting}
+                  className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-3 rounded-xl font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <span className="material-symbols-outlined">{isExporting ? 'hourglass_empty' : 'download'}</span>
+                  {isExporting ? 'Exporting...' : 'Export Data'}
                 </button>
-                <button className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-3 rounded-xl font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
-                  <span className="material-symbols-outlined">upload_file</span>
-                  Import Data
+                
+                <input 
+                  type="file" 
+                  accept=".json" 
+                  ref={fileInputRef} 
+                  onChange={handleImportData} 
+                  className="hidden" 
+                />
+                
+                <button 
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isExporting || isImporting}
+                  className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-3 rounded-xl font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <span className="material-symbols-outlined">{isImporting ? 'hourglass_empty' : 'upload_file'}</span>
+                  {isImporting ? 'Importing...' : 'Import Data'}
                 </button>
               </div>
             </div>

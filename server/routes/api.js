@@ -2121,6 +2121,47 @@ async function runNucleiTargetedScan(scanId, payload) {
   }
 }
 
+// ========== SYSTEM IMPORT / EXPORT ========== //
+
+router.get('/system/export', async (req, res) => {
+  try {
+    const data = {
+      users: await User.find({}),
+      devices: await Device.find({}),
+      scans: await Scan.find({}),
+      vulnerabilities: await Vulnerability.find({}),
+      policies: await Policy.find({})
+    };
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/system/import', async (req, res) => {
+  try {
+    const data = req.body;
+    
+    // Clear existing local data to cleanly overwrite
+    await User.deleteMany({});
+    await Device.deleteMany({});
+    await Scan.deleteMany({});
+    await Vulnerability.deleteMany({});
+    await Policy.deleteMany({});
+    
+    // Re-insert exact data mappings exported
+    if (data.users && data.users.length > 0) await User.insertMany(data.users);
+    if (data.devices && data.devices.length > 0) await Device.insertMany(data.devices);
+    if (data.scans && data.scans.length > 0) await Scan.insertMany(data.scans);
+    if (data.vulnerabilities && data.vulnerabilities.length > 0) await Vulnerability.insertMany(data.vulnerabilities);
+    if (data.policies && data.policies.length > 0) await Policy.insertMany(data.policies);
+    
+    res.json({ message: 'Database imported successfully.' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 module.exports = router;
 
 // --- BACKGROUND SCHEDULER ---
