@@ -2159,6 +2159,69 @@ router.put('/system/config', async (req, res) => {
   }
 });
 
+// ========== DASHBOARD WIDGETS ========== //
+
+router.get('/dashboard/compliance', async (req, res) => {
+  try {
+    const devices = await Device.find();
+    const policies = await Policy.find();
+    
+    let compliantDevices = 0;
+    let nonCompliantDevices = 0;
+    
+    devices.forEach(device => {
+      let isCompliant = true;
+      
+      // A device is non-compliant if it violates ANY policy
+      for (const policy of policies) {
+        if (policy.status === 'Closed') {
+          // Policy says: PORT MUST BE CLOSED
+          // If the device has it OPEN -> Violation
+          const hasOpenPort = device.open_ports.some(p => 
+            parseInt(p.port) === parseInt(policy.port) && 
+            p.protocol?.toLowerCase() === policy.protocol?.toLowerCase()
+          );
+          
+          if (hasOpenPort) {
+            isCompliant = false;
+            break;
+          }
+        } else if (policy.status === 'Open') {
+          // Policy says: PORT MUST BE OPEN 
+          // If the device DOES NOT have it OPEN -> Violation
+          const hasOpenPort = device.open_ports.some(p => 
+            parseInt(p.port) === parseInt(policy.port) && 
+            p.protocol?.toLowerCase() === policy.protocol?.toLowerCase()
+          );
+          
+          if (!hasOpenPort && device.open_ports.length > 0) { // Only penalize if we actually scanned it
+            isCompliant = false;
+            break;
+          }
+        }
+      }
+      
+      if (isCompliant) compliantDevices++;
+      else nonCompliantDevices++;
+    });
+    
+    const totalDevices = devices.length;
+    let complianceScore = 100;
+    if (totalDevices > 0) {
+       complianceScore = Math.round((compliantDevices / totalDevices) * 100);
+    }
+    
+    res.json({
+      score: complianceScore,
+      totalDevices,
+      compliantDevices,
+      nonCompliantDevices
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // ========== SYSTEM IMPORT / EXPORT ========== //
 
 router.get('/system/export', async (req, res) => {

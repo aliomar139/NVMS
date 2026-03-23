@@ -4,6 +4,7 @@ import KPICard from '../components/dashboard/KPICard';
 import ActivityChart from '../components/dashboard/ActivityChart';
 import ThreatHeatmap from '../components/dashboard/ThreatHeatmap';
 import DeviceTable from '../components/dashboard/DeviceTable';
+import ComplianceWidget from '../components/dashboard/ComplianceWidget';
 
 const Dashboard = () => {
   const [stats, setStats] = useState({
@@ -137,8 +138,14 @@ const Dashboard = () => {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <ActivityChart />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <ComplianceWidget />
+        <div className="lg:col-span-2">
+          <ActivityChart />
+        </div>
+      </div>
+
+      <div className="mt-6">
         <ThreatHeatmap />
       </div>
 
