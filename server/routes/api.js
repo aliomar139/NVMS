@@ -39,7 +39,9 @@ function untrackProcess(scanId, proc) {
 async function notifyScanUser(scanId) {
   try {
     const scan = await Scan.findById(scanId).populate('triggered_by');
-    if (scan && scan.triggered_by && scan.triggered_by.email) {
+    const recipientEmail = scan.triggered_by_email || (scan.triggered_by && scan.triggered_by.email);
+    
+    if (recipientEmail) {
       const details = {
         scanType: scan.scan_type,
         status: scan.status,
@@ -48,7 +50,9 @@ async function notifyScanUser(scanId) {
         errorMessage: scan.error_message,
         scanId: scan._id
       };
-      await sendScanNotification(scan.triggered_by.email, details);
+      await sendScanNotification(recipientEmail, details);
+    } else {
+      console.warn(`[notifyScanUser] Skipping notification for scan ${scanId}: No recipient email found.`);
     }
   } catch (err) {
     console.error('[notifyScanUser] Error:', err.message);
@@ -315,7 +319,7 @@ router.delete('/devices', async (req, res) => {
 router.post('/scans/start', async (req, res) => {
   try {
     debugLog(`POST /scans/start body: ${JSON.stringify(req.body)}`);
-    const { target, scanType, triggeredBy, scheduledTime } = req.body;
+    const { target, scanType, triggeredBy, triggeredByEmail, scheduledTime } = req.body;
     if (!target) {
       return res.status(400).json({ error: 'Target is required.' });
     }
@@ -339,6 +343,7 @@ router.post('/scans/start', async (req, res) => {
       target:       target,
       scan_profile: config.profile,
       triggered_by: triggeredBy || null,
+      triggered_by_email: triggeredByEmail || null,
       status:       initialStatus,
       progress:     0,
       scheduled_at: isScheduled && scheduledTime ? new Date(scheduledTime) : null,
@@ -366,7 +371,7 @@ router.post('/scans/start', async (req, res) => {
 router.post('/scans/nuclei/start', async (req, res) => {
   try {
     debugLog(`POST /scans/nuclei/start body: ${JSON.stringify(req.body)}`);
-    const { target, scanType, intensity, triggeredBy, selectedDeviceIds } = req.body;
+    const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds } = req.body;
     
     if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
       return res.status(400).json({ error: 'Selected devices are required for targeted vulnerability scans.' });
@@ -387,6 +392,7 @@ router.post('/scans/nuclei/start', async (req, res) => {
       target:       target || 'Targeted Context',
       scan_profile: NUCLEI_SCAN_MAP[scanType] || 'Targeted Context',
       triggered_by: triggeredBy || null,
+      triggered_by_email: triggeredByEmail || null,
       status:       'Pending',
       progress:     0,
       started_at:   new Date(),

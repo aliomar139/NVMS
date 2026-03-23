@@ -207,7 +207,8 @@ const DeviceDiscovery = () => {
           target: ipRange, 
           scanType, 
           scheduledTime,
-          triggeredBy: userId 
+          triggeredBy: userId,
+          triggeredByEmail: userObj ? userObj.email : null
         })
       });
       

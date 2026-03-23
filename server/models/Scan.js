@@ -5,6 +5,7 @@ const scanSchema = new mongoose.Schema({
   target: { type: String, required: true },
   scan_profile: { type: String, required: true },
   triggered_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  triggered_by_email: { type: String },
   started_at: { type: Date },
   ended_at: { type: Date },
   duration_seconds: { type: Number },

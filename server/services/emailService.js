@@ -77,7 +77,7 @@ const sendScanNotification = async (toEmail, scanDetails) => {
     // If SMTP credentials aren't set, log to console for development
     if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
       console.log('--- EMAIL NOTIFICATION [DEV MODE] ---');
-      console.log(`To: ${toEmail}`);
+      console.log(`the email was sent to "${toEmail}"`);
       console.log(`Subject: ${subject}`);
       console.log(`Summary: ${resultSummary || errorMessage}`);
       console.log('------------------------------------');
@@ -91,7 +91,7 @@ const sendScanNotification = async (toEmail, scanDetails) => {
       html: htmlContent,
     });
 
-    console.log('[EmailService] Message sent: %s', info.messageId);
+    console.log(`the email was sent to "${toEmail}"`);
   } catch (error) {
     console.error('[EmailService] Failed to send email:', error);
   }

@@ -90,6 +90,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
           intensity: intensity,
           deviceCount: selectedCount,
           triggeredBy: userId,
+          triggeredByEmail: userObj ? userObj.email : null,
           smartMode: isSmartScan,
           selectedDeviceIds: selectedDevices
         })
