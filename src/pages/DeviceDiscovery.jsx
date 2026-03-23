@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
+import * as XLSX from 'xlsx';
 
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
@@ -11,9 +12,10 @@ const DeviceDiscovery = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterRisk, setFilterRisk] = useState('All');
-  const [sortConfig, setSortConfig] = useState({ key: 'lastSeen', direction: 'asc' });
+  const [sortConfig, setSortConfig] = useState({ key: 'risk', direction: 'desc' });
   const [showDeleteAllDevicesModal, setShowDeleteAllDevicesModal] = useState(false);
   const [isDeletingAllDevices, setIsDeletingAllDevices] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   
   const [scanState, setScanState] = useState({
     status: 'Idle',
@@ -105,6 +107,7 @@ const DeviceDiscovery = () => {
             risk: riskLevel,
             lastSeen: d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Unknown',
             openPortsCount: (d.open_ports || []).length,
+            openPorts: d.open_ports || [],
             fromDb: true
           };
         });
@@ -193,10 +196,19 @@ const DeviceDiscovery = () => {
     }));
 
     try {
+      const userStr = localStorage.getItem('user');
+      const userObj = userStr ? JSON.parse(userStr) : null;
+      const userId = userObj ? (userObj._id || userObj.id) : null;
+
       const startRes = await fetch('http://localhost:5000/api/data/scans/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: ipRange, scanType, scheduledTime })
+        body: JSON.stringify({ 
+          target: ipRange, 
+          scanType, 
+          scheduledTime,
+          triggeredBy: userId 
+        })
       });
       
       const startData = await startRes.json();
@@ -364,13 +376,12 @@ const DeviceDiscovery = () => {
       : <span className="material-symbols-outlined text-[14px] text-primary ml-1">arrow_downward</span>;
   };
 
-  const handleExport = () => {
+  const handleExportLog = () => {
     let reportContent = "=== CYBERGUARD DEVICE DISCOVERY REPORT ===\n";
     reportContent += `Generated: ${new Date().toLocaleString()}\n`;
     reportContent += `Total Devices Exported: ${sortedDevices.length}\n\n`;
 
     sortedDevices.forEach((device, index) => {
-      // Find vulns for this device
       const deviceVulns = allVulnerabilities.filter(v => v.device_id && v.device_id._id === device.id);
       
       reportContent += `=================================================\n`;
@@ -404,19 +415,13 @@ const DeviceDiscovery = () => {
       reportContent += `Status: ${device.risk === 'Critical' || device.risk === 'High' ? 'Needs Attention' : device.risk === 'Medium' ? 'Monitor Closely' : 'Secure'}\n\n`;
 
       reportContent += `--- OPEN PORTS & SERVICES ---\n`;
-      reportContent += `Port\tProtocol\tService\tStatus\tRisk Level\n`;
-      if (device.os.includes('Windows')) {
-         reportContent += `80\tTCP\tHTTP\tOpen\tHigh\n`;
-         reportContent += `443\tTCP\tHTTPS\tOpen\tLow\n`;
-         reportContent += `445\tTCP\tSMB\tOpen\tCritical\n`;
-         reportContent += `3389\tTCP\tRDP\tFiltered\tMedium\n`;
-      } else if (device.os.includes('Cisco')) {
-         reportContent += `22\tTCP\tSSH\tOpen\tMedium\n`;
-         reportContent += `443\tTCP\tHTTPS\tOpen\tLow\n`;
+      if (device.openPorts && device.openPorts.length > 0) {
+        reportContent += `Port\tProtocol\tService\tVersion\tState\n`;
+        device.openPorts.forEach(port => {
+          reportContent += `${port.port}\t${port.protocol}\t${port.service}\t${port.version || '-'}\t${port.state}\n`;
+        });
       } else {
-         reportContent += `22\tTCP\tSSH\tOpen\tMedium\n`;
-         reportContent += `80\tTCP\tHTTP\tOpen\tHigh\n`;
-         reportContent += `443\tTCP\tHTTPS\tOpen\tLow\n`;
+        reportContent += `No open ports recorded.\n`;
       }
       reportContent += `\n`;
 
@@ -443,6 +448,50 @@ const DeviceDiscovery = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+  
+  const handleExportExcel = () => {
+    const devicesData = [];
+    const portsData = [];
+
+    sortedDevices.forEach(device => {
+      devicesData.push({
+        'Device Name': device.name,
+        'IP Address': device.ip,
+        'MAC Address': device.mac,
+        'Device Type': device.type,
+        'OS': device.os,
+        'Status': device.status,
+        'Risk Level': device.risk,
+        'Last Seen': device.lastSeen,
+        'Total Open Ports': device.openPortsCount
+      });
+
+      if (device.openPorts && device.openPorts.length > 0) {
+        device.openPorts.forEach(port => {
+          portsData.push({
+            'Device Name': device.name,
+            'IP Address': device.ip,
+            'Port': port.port,
+            'Protocol': port.protocol,
+            'Service': port.service,
+            'Version': port.version || '',
+            'State': port.state
+          });
+        });
+      }
+    });
+
+    const wb = XLSX.utils.book_new();
+    const wsDevices = XLSX.utils.json_to_sheet(devicesData);
+    XLSX.utils.book_append_sheet(wb, wsDevices, "Devices");
+
+    if (portsData.length > 0) {
+      const wsPorts = XLSX.utils.json_to_sheet(portsData);
+      XLSX.utils.book_append_sheet(wb, wsPorts, "Open Ports");
+    }
+
+    XLSX.writeFile(wb, `cyberguard_discovery_${new Date().getTime()}.xlsx`);
   };
 
   return (
@@ -647,13 +696,39 @@ const DeviceDiscovery = () => {
                 <option value="Low">Low</option>
               </select>
             </div>
-            <button 
-              onClick={handleExport}
-              className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Export
-            </button>
+            
+            <div className="relative">
+              <button 
+                onClick={() => setShowExportMenu(!showExportMenu)}
+                className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
+              >
+                <span className="material-symbols-outlined text-[18px]">download</span>
+                Export
+                <span className={`material-symbols-outlined text-[18px] transition-transform ${showExportMenu ? 'rotate-180' : ''}`}>expand_more</span>
+              </button>
+              
+              {showExportMenu && (
+                <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden z-20 animate-fade-in">
+                  <div className="flex flex-col p-1">
+                    <button
+                      onClick={() => { setShowExportMenu(false); handleExportExcel(); }}
+                      className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400 rounded-lg transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">table_chart</span>
+                      Excel (.xlsx)
+                    </button>
+                    <button
+                      onClick={() => { setShowExportMenu(false); handleExportLog(); }}
+                      className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 rounded-lg transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">description</span>
+                      Log (.txt)
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               onClick={() => setShowDeleteAllDevicesModal(true)}
               disabled={discoveredDevices.length === 0}
@@ -795,6 +870,7 @@ const DeviceDiscovery = () => {
           </div>
         </div>
       )}
+
     </div>
   );
 };

@@ -1,12 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
+import { useNotifications } from '../context/NotificationContext';
+import NotificationDropdown from './NotificationDropdown';
 
 const Header = ({ toggleSidebar }) => {
   const navigate = useNavigate();
   const { darkMode, toggleDarkMode } = useTheme();
+  const { unreadCount, requestPermission } = useNotifications();
   const [searchQuery, setSearchQuery] = useState('');
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
+  const [showNotifications, setShowNotifications] = useState(false);
+  const notificationRef = useRef(null);
 
   useEffect(() => {
     const handleUserUpdate = () => {
@@ -16,6 +21,23 @@ const Header = ({ toggleSidebar }) => {
     window.addEventListener('userUpdated', handleUserUpdate);
     return () => window.removeEventListener('userUpdated', handleUserUpdate);
   }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (notificationRef.current && !notificationRef.current.contains(event.target)) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleNotificationClick = () => {
+    setShowNotifications(!showNotifications);
+    if (!showNotifications) {
+      requestPermission(); // Request browser notification permission on first interaction
+    }
+  };
 
   return (
     <header className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 lg:px-10 py-3 bg-white dark:bg-background-dark sticky top-0 z-50">
@@ -64,12 +86,30 @@ const Header = ({ toggleSidebar }) => {
               {darkMode ? 'light_mode' : 'dark_mode'}
             </span>
           </button>
-          <button
-            className="flex items-center justify-center rounded-lg h-10 w-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-            aria-label="Notifications"
-          >
-            <span className="material-symbols-outlined">notifications</span>
-          </button>
+          
+          <div className="relative" ref={notificationRef}>
+            <button
+              onClick={handleNotificationClick}
+              className={`flex items-center justify-center rounded-lg h-10 w-10 transition-colors relative ${
+                showNotifications 
+                  ? 'bg-primary/10 text-primary' 
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+              aria-label="Notifications"
+            >
+              <span className="material-symbols-outlined">notifications</span>
+              {unreadCount > 0 && (
+                <span className="absolute top-2 right-2.5 flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 border-2 border-white dark:border-background-dark"></span>
+                </span>
+              )}
+            </button>
+            
+            {showNotifications && (
+              <NotificationDropdown onClose={() => setShowNotifications(false)} />
+            )}
+          </div>
         </div>
 
         <div className="relative group">

@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ScanProvider } from './context/ScanContext';
+import { NotificationProvider } from './context/NotificationContext';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import PolicyManagement from './pages/PolicyManagement';
@@ -14,6 +15,8 @@ import DeviceDetails from './pages/DeviceDetails';
 import Account from './pages/Account';
 import ScansHistory from './pages/ScansHistory';
 import Settings from './pages/Settings';
+import NetworkMap from './pages/NetworkMap';
+import AuditLogs from './pages/AuditLogs';
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token');
@@ -33,48 +36,50 @@ function AdminOnlyRoute({ children }) {
 function App() {
   return (
     <ThemeProvider>
-      <ScanProvider>
-        <Router>
-        <Routes>
-          <Route path="/login" element={
-            <PublicOnlyRoute>
-              <Login />
-            </PublicOnlyRoute>
-          } />
+      <NotificationProvider>
+        <ScanProvider>
+          <Router>
+            <Routes>
+              {/* ... routes ... */}
+              <Route path="/login" element={
+                <PublicOnlyRoute>
+                  <Login />
+                </PublicOnlyRoute>
+              } />
 
-          <Route path="/" element={
-            <ProtectedRoute>
-              <Layout />
-            </ProtectedRoute>
-          }>
-            <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="discovery" element={<DeviceDiscovery />} />
-            <Route path="discovery/:id" element={<DeviceDetails />} />
-            <Route path="policies" element={
-              <AdminOnlyRoute>
-                <PolicyManagement />
-              </AdminOnlyRoute>
-            } />
-            <Route path="users" element={
-              <AdminOnlyRoute>
-                <UserManagement />
-              </AdminOnlyRoute>
-            } />
-            <Route path="scans" element={<ScanConfiguration />} />
-            <Route path="scans-history" element={<ScansHistory />} />
-            <Route path="reports" element={<ShiftReports />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="network" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Network Map Page</div>} />
-            <Route path="logs" element={<div className="p-6 bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Audit Logs Page</div>} />
-            <Route path="account" element={<Account />} />
-          </Route>
+              <Route path="/" element={
+                <ProtectedRoute>
+                  <Layout />
+                </ProtectedRoute>
+              }>
+                <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route path="dashboard" element={<Dashboard />} />
+                <Route path="discovery" element={<DeviceDiscovery />} />
+                <Route path="discovery/:id" element={<DeviceDetails />} />
+                <Route path="policies" element={
+                  <AdminOnlyRoute>
+                    <PolicyManagement />
+                  </AdminOnlyRoute>
+                } />
+                <Route path="users" element={
+                  <AdminOnlyRoute>
+                    <UserManagement />
+                  </AdminOnlyRoute>
+                } />
+                <Route path="scans" element={<ScanConfiguration />} />
+                <Route path="scans-history" element={<ScansHistory />} />
+                <Route path="reports" element={<ShiftReports />} />
+                <Route path="settings" element={<Settings />} />
+                <Route path="network" element={<NetworkMap />} />
+                <Route path="logs" element={<AuditLogs />} />
+                <Route path="account" element={<Account />} />
+              </Route>
 
-          <Route path="*" element={<Navigate to="/login" replace />} />
-
-        </Routes>
-        </Router>
-      </ScanProvider>
+              <Route path="*" element={<Navigate to="/login" replace />} />
+            </Routes>
+          </Router>
+        </ScanProvider>
+      </NotificationProvider>
     </ThemeProvider>
   );
 }

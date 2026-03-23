@@ -10,6 +10,7 @@ const { spawn } = require('child_process');
 const xml2js = require('xml2js');
 const fs = require('fs');
 const path = require('path');
+const { sendScanNotification } = require('../services/emailService');
 
 function debugLog(msg) {
   const logMsg = `[${new Date().toISOString()}] ${msg}\n`;
@@ -29,6 +30,28 @@ function untrackProcess(scanId, proc) {
   if (activeProcesses.has(sid)) {
     activeProcesses.get(sid).delete(proc);
     if (activeProcesses.get(sid).size === 0) activeProcesses.delete(sid);
+  }
+}
+
+/**
+ * Helper to fetch the triggering user and send an email notification.
+ */
+async function notifyScanUser(scanId) {
+  try {
+    const scan = await Scan.findById(scanId).populate('triggered_by');
+    if (scan && scan.triggered_by && scan.triggered_by.email) {
+      const details = {
+        scanType: scan.scan_type,
+        status: scan.status,
+        target: scan.target_ip || scan.target,
+        resultSummary: scan.result_summary,
+        errorMessage: scan.error_message,
+        scanId: scan._id
+      };
+      await sendScanNotification(scan.triggered_by.email, details);
+    }
+  } catch (err) {
+    console.error('[notifyScanUser] Error:', err.message);
   }
 }
 
@@ -62,7 +85,7 @@ router.get('/scans', async (req, res) => {
 
 router.get('/vulnerabilities', async (req, res) => {
   try {
-    const vulns = await Vulnerability.find().populate('device_id').populate('scan_id');
+    const vulns = await Vulnerability.find().populate('device_id').populate('scan_id').populate('policy_id');
     res.json(vulns);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -506,6 +529,7 @@ async function runQuickScan(scanId, target) {
             error_message: 'XML parsing failed: ' + err.message,
             ended_at: new Date()
           });
+          notifyScanUser(scanId);
           return;
         }
 
@@ -553,11 +577,13 @@ async function runQuickScan(scanId, target) {
             result_summary: `Discovered ${discoveredCount} active device(s).`,
             devices: discoveredDeviceIds, ended_at: new Date()
           });
+          notifyScanUser(scanId);
         } catch (dbError) {
           console.error('[QUICK SCAN] DB error:', dbError.message);
           await Scan.findByIdAndUpdate(scanId, {
             status: 'Failed', error_message: 'Database Error: ' + dbError.message, ended_at: new Date()
           });
+          notifyScanUser(scanId);
         }
       });
     });
@@ -566,6 +592,7 @@ async function runQuickScan(scanId, target) {
     await Scan.findByIdAndUpdate(scanId, {
       status: 'Failed', error_message: 'Runner Error: ' + error.message, ended_at: new Date()
     });
+    notifyScanUser(scanId);
   }
 }
 
@@ -765,16 +792,20 @@ async function runDeepDiscoveryScan(scanId, target) {
 
         const newVulns = [];
         for (const portInfo of openPorts) {
-             const matched = blockedPolicies.find(
-                  p => p.port === portInfo.port &&
-                       p.protocol.toLowerCase() === portInfo.protocol.toLowerCase()
-             );
+             const matched = blockedPolicies.find(p => {
+                  if (p.port !== portInfo.port) return false;
+                  const pl = (p.protocol || '').toLowerCase();
+                  const pr = (portInfo.protocol || '').toLowerCase();
+                  const sv = (portInfo.service || '').toLowerCase();
+                  return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+             });
              if (matched) {
                   newVulns.push({
                        scan_id:        scanId,
                        device_id:      device._id,
-                       title:          `Policy Violation: Port ${portInfo.port} Open`,
-                       cve_id:         `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                       policy_id:      matched._id,
+                       title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
+                       cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                        severity_level: matched.violation_risk_level || 'High',
                        cvss_score:     matched.violation_risk_level === 'Critical' ? 10.0
                                       : matched.violation_risk_level === 'High'     ? 7.5
@@ -803,12 +834,14 @@ async function runDeepDiscoveryScan(scanId, target) {
       devices:        discoveredDeviceIds,
       ended_at:       new Date()
     });
+    notifyScanUser(scanId);
 
   } catch (error) {
     console.error('[DEEP DISCOVERY] Fatal error:', error.message);
     await Scan.findByIdAndUpdate(scanId, {
       status: 'Failed', error_message: 'Runner Error: ' + error.message, ended_at: new Date()
     });
+    notifyScanUser(scanId);
   }
 }
 
@@ -900,6 +933,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
         error_message: 'Failed to start Nmap. Is it installed? ' + err.message,
         ended_at: new Date()
       });
+      notifyScanUser(scanId);
     });
 
     nmapProcess.on('close', async (code) => {
@@ -913,6 +947,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
           error_message: `Nmap exited with code ${code}. This scan type (-sV/-A) may require Administrator/root. Error: ${errorOutput.trim().substring(0, 300)}`,
           ended_at: new Date()
         });
+        notifyScanUser(scanId);
         return;
       }
 
@@ -924,6 +959,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
           error_message: 'Nmap produced no output. Check that the target is reachable.',
           ended_at: new Date()
         });
+        notifyScanUser(scanId);
         return;
       }
 
@@ -933,6 +969,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
           await Scan.findByIdAndUpdate(scanId, {
             status: 'Failed', error_message: 'XML parse error: ' + err.message, ended_at: new Date()
           });
+          notifyScanUser(scanId);
           return;
         }
 
@@ -1029,16 +1066,20 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
 
             const newVulns = [];
             for (const portInfo of openPorts) {
-              const matched = blockedPolicies.find(
-                p => p.port === portInfo.port &&
-                     p.protocol.toLowerCase() === portInfo.protocol.toLowerCase()
-              );
+              const matched = blockedPolicies.find(p => {
+                if (p.port !== portInfo.port) return false;
+                const pl = (p.protocol || '').toLowerCase();
+                const pr = (portInfo.protocol || '').toLowerCase();
+                const sv = (portInfo.service || '').toLowerCase();
+                return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+              });
               if (matched) {
                 newVulns.push({
                   scan_id:        scanId,
                   device_id:      device._id,
-                  title:          `Policy Violation: Port ${portInfo.port} Open`,
-                  cve_id:         `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                  policy_id:      matched._id,
+                  title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
+                  cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                   severity_level: matched.violation_risk_level || 'High',
                   cvss_score:     matched.violation_risk_level === 'Critical' ? 10.0
                                 : matched.violation_risk_level === 'High'     ? 7.5
@@ -1067,12 +1108,14 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
             devices:        discoveredDeviceIds,
             ended_at:       new Date()
           });
+          notifyScanUser(scanId);
 
         } catch (dbErr) {
           console.error(`[${label}] DB error:`, dbErr.message);
           await Scan.findByIdAndUpdate(scanId, {
             status: 'Failed', error_message: 'DB Error: ' + dbErr.message, ended_at: new Date()
           });
+          notifyScanUser(scanId);
         }
       });
     });
@@ -1232,6 +1275,7 @@ async function runFullDiscoveryScan(scanId, target) {
           error_message: fatalError,
           ended_at: new Date()
         });
+        notifyScanUser(scanId);
         return;
       }
 
@@ -1264,6 +1308,7 @@ async function runFullDiscoveryScan(scanId, target) {
           error_message: 'No devices found across all 5 passes. Check the target range and ensure nmap is installed.',
           ended_at: new Date()
         });
+        notifyScanUser(scanId);
         return;
       }
     }
@@ -1302,6 +1347,7 @@ async function runFullDiscoveryScan(scanId, target) {
       devices:        discoveredDeviceIds,
       ended_at:       new Date()
     });
+    notifyScanUser(scanId);
 
   } catch (error) {
     console.error('[FULL SCAN] Fatal runner error:', error.message);
@@ -1310,6 +1356,7 @@ async function runFullDiscoveryScan(scanId, target) {
       error_message: 'Runner Error: ' + error.message,
       ended_at:      new Date()
     });
+    notifyScanUser(scanId);
   }
 }
 
@@ -1371,6 +1418,7 @@ async function runPortScan(scanId, target, deviceId) {
         error_message: 'Failed to start Nmap: ' + err.message,
         ended_at: new Date()
       });
+      notifyScanUser(scanId);
     });
 
     nmapProcess.on('close', async (code) => {
@@ -1383,6 +1431,7 @@ async function runPortScan(scanId, target, deviceId) {
           error_message: 'Nmap exited with code ' + code + ': ' + errorOutput,
           ended_at: new Date()
         });
+        notifyScanUser(scanId);
         return;
       }
 
@@ -1396,6 +1445,7 @@ async function runPortScan(scanId, target, deviceId) {
             error_message: 'XML parse error: ' + err.message,
             ended_at: new Date()
           });
+          notifyScanUser(scanId);
           return;
         }
 
@@ -1487,13 +1537,20 @@ async function runPortScan(scanId, target, deviceId) {
 
             const newVulns = [];
             for (const portInfo of openPorts) {
-              const matchedPolicy = policies.find(p => p.port === portInfo.port && p.protocol.toLowerCase() === portInfo.protocol.toLowerCase());
+              const matchedPolicy = policies.find(p => {
+                if (p.port !== portInfo.port) return false;
+                const pl = (p.protocol || '').toLowerCase();
+                const pr = (portInfo.protocol || '').toLowerCase();
+                const sv = (portInfo.service || '').toLowerCase();
+                return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+              });
               if (matchedPolicy) {
                 newVulns.push({
                   scan_id: scanId,
                   device_id: targetDevice._id,
-                  title: `Policy Violation: Port ${portInfo.port} Open`,
-                  cve_id: `POLICY-${portInfo.port}-${portInfo.protocol.toUpperCase()}`,
+                  policy_id: matchedPolicy._id,
+                  title: `[${matchedPolicy.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
+                  cve_id: `POLICY-${(matchedPolicy.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                   severity_level: matchedPolicy.violation_risk_level || 'High',
                   cvss_score: matchedPolicy.violation_risk_level === 'Critical' ? 10.0
                             : matchedPolicy.violation_risk_level === 'High'     ? 7.5
@@ -1522,6 +1579,7 @@ async function runPortScan(scanId, target, deviceId) {
             result_summary: `Found ${openPorts.length} open port(s)${detectedOS ? ` | OS: ${detectedOS}` : ''} on ${target}`,
             ended_at: new Date()
           });
+          notifyScanUser(scanId);
 
           console.log('[PORT SCAN] Complete. Device record enriched.');
         } catch (dbErr) {
@@ -1531,6 +1589,7 @@ async function runPortScan(scanId, target, deviceId) {
             error_message: 'DB error: ' + dbErr.message,
             ended_at: new Date()
           });
+          notifyScanUser(scanId);
         }
       });
     });
@@ -1542,6 +1601,7 @@ async function runPortScan(scanId, target, deviceId) {
       error_message: 'Runner error: ' + error.message,
       ended_at: new Date()
     });
+    notifyScanUser(scanId);
   }
 }
 
@@ -1645,6 +1705,12 @@ async function runNucleiTargetedScan(scanId, payload) {
     await Scan.findByIdAndUpdate(scanId, { $push: { live_logs: `[SYS] Resolved ${webTargets.length} web target(s) and ${networkTargets.length} network target(s).` } }).catch(() => {});
 
     if (webTargets.length === 0 && networkTargets.length === 0) {
+      await Scan.findByIdAndUpdate(scanId, {
+        status: 'Failed',
+        error_message: 'Selected devices have no known open ports. Target generation failed.',
+        ended_at: new Date()
+      });
+      notifyScanUser(scanId);
       throw new Error('Selected devices have no known open ports. Target generation failed. Bypassing scan intentionally to protect devices.');
     }
 
@@ -2032,6 +2098,7 @@ async function runNucleiTargetedScan(scanId, payload) {
       result_summary: `Targeted validation completed against ${devices.length} assets. Discovered ${insertedCount} new, updated ${upDatedCount} existing, and resolved ${reconciledSolvedCount} vulnerabilities. Found ${infoCount} informational findings.`,
       ended_at: new Date()
     });
+    notifyScanUser(scanId);
     console.log(`[NUCLEI SCAN] Completed cleanly. Found ${insertedCount} items.`);
 
   } catch (error) {
@@ -2041,6 +2108,7 @@ async function runNucleiTargetedScan(scanId, payload) {
       error_message: 'Targeted scanning logic failed: ' + error.message,
       ended_at: new Date()
     });
+    notifyScanUser(scanId);
   } finally {
     if (fs.existsSync(webTargetFile)) fs.unlinkSync(webTargetFile);
     if (fs.existsSync(netTargetFile)) fs.unlinkSync(netTargetFile);
@@ -2078,3 +2146,5 @@ setInterval(async () => {
     console.error('[SCHEDULER] Error checking due scans:', err.message);
   }
 }, 10000); // Poll every 10 seconds
+
+module.exports = router;
