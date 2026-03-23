@@ -11,7 +11,7 @@ const InputField = ({ label, helper, children }) => (
 
 const CustomToggle = ({ checked, onChange, label, description }) => (
   <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/50">
-    <div className="flex flex-col">
+    <div className="flex flex-col pr-4">
       <span className="text-sm font-bold text-slate-800 dark:text-slate-100">{label}</span>
       {description && <span className="text-xs text-slate-500 font-medium">{description}</span>}
     </div>
@@ -32,7 +32,7 @@ const Settings = () => {
   const { darkMode, toggleDarkMode } = useTheme();
   
   const [activeTab, setActiveTab] = useState('profile');
-  const [user, setUser] = useState({ name: 'Loading...', email: '', role: 'user' });
+  const [user, setUser] = useState({ id: '', name: 'Loading...', email: '', role: 'user', notificationPreferences: {} });
   const [notification, setNotification] = useState(null);
 
   // --- Form States ---
@@ -51,8 +51,18 @@ const Settings = () => {
 
   const [generalSettings, setGeneralSettings] = useState({
     systemName: 'CyberGuard Enterprise',
-    organizationName: 'Academic University',
-    timezone: 'UTC+2',
+    organizationName: 'Academic University'
+  });
+
+  const [notificationPrefs, setNotificationPrefs] = useState({
+    emailOnSuccess: true,
+    emailOnFailure: true,
+    emailOnCriticalVuln: true
+  });
+
+  const [systemConfig, setSystemConfig] = useState({
+    smtp: { host: '', port: 587, secure: false, user: '', password: '', enabled: false },
+    dataRetention: { scanHistoryDays: 0 }
   });
 
   const [isExporting, setIsExporting] = useState(false);
@@ -63,7 +73,32 @@ const Settings = () => {
     const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
     if (storedUser.email) {
       setUser(storedUser);
+      if (storedUser.notificationPreferences) {
+        setNotificationPrefs({
+          emailOnSuccess: storedUser.notificationPreferences.emailOnSuccess ?? true,
+          emailOnFailure: storedUser.notificationPreferences.emailOnFailure ?? true,
+          emailOnCriticalVuln: storedUser.notificationPreferences.emailOnCriticalVuln ?? true,
+        });
+      }
     }
+
+    const fetchSystemConfig = async () => {
+      try {
+        const res = await fetch('http://localhost:5000/api/data/system/config');
+        if (res.ok) {
+          const config = await res.json();
+          setSystemConfig({
+             smtp: config.smtp || { host: '', port: 587, secure: false, user: '', password: '', enabled: false },
+             dataRetention: config.dataRetention || { scanHistoryDays: 0 }
+          });
+        }
+      } catch (err) {
+        console.error('Failed to load system config', err);
+      }
+    };
+    
+    // Admins need global settings, but users don't necessarily. We fetch it anyway if permissions allow it.
+    fetchSystemConfig();
   }, []);
 
   // --- Helpers ---
@@ -101,6 +136,40 @@ const Settings = () => {
       setSecuritySettings({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (error) {
        showNotification(error.message, 'error');
+    }
+  };
+
+  const handleSaveNotificationPrefs = async () => {
+    if (!user.id) return;
+    try {
+      const res = await fetch(`http://localhost:5000/api/auth/users/${user.id}/preferences`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notificationPreferences: notificationPrefs })
+      });
+      if (!res.ok) throw new Error('Failed to update preferences');
+      
+      const updated = await res.json();
+      const updatedUser = { ...user, notificationPreferences: updated.notificationPreferences };
+      setUser(updatedUser);
+      localStorage.setItem('user', JSON.stringify(updatedUser)); // Persist locally
+      showNotification('Notification preferences saved successfully.', 'success');
+    } catch (err) {
+      showNotification('Error saving preferences.', 'error');
+    }
+  };
+
+  const handleSaveSystemConfig = async () => {
+    try {
+      const res = await fetch('http://localhost:5000/api/data/system/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(systemConfig)
+      });
+      if (!res.ok) throw new Error('Failed to save config');
+      showNotification('Global system configuration saved successfully.', 'success');
+    } catch (err) {
+      showNotification('Error saving configuration.', 'error');
     }
   };
 
@@ -161,7 +230,7 @@ const Settings = () => {
         window.location.reload();
       }, 2000);
     } catch (error) {
-      showNotification('Error importing data.', 'error');
+      showNotification('Error importing data. Please ensure it is a valid backup file.', 'error');
     } finally {
       setIsImporting(false);
       e.target.value = null;
@@ -187,11 +256,10 @@ const Settings = () => {
   const tabs = [
     { id: 'profile', label: 'Profile & Security', icon: 'shield_person' },
     { id: 'scan', label: 'Scan Preferences', icon: 'radar' },
+    { id: 'notifications', label: 'Notifications & Email', icon: 'mark_email_unread' },
     { id: 'system', label: 'System Config', icon: 'settings_suggest' },
     { id: 'data', label: 'Data Management', icon: 'database' }
   ];
-
-
 
   return (
     <div className="max-w-7xl mx-auto flex flex-col gap-6 animate-in fade-in duration-500">
@@ -225,7 +293,7 @@ const Settings = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-3 px-5 py-3.5 rounded-2xl font-bold transition-all duration-200 ${
+              className={`flex items-center justify-start gap-3 px-5 py-3.5 rounded-2xl font-bold transition-all duration-200 ${
                 activeTab === tab.id 
                   ? 'bg-primary text-white shadow-lg shadow-primary/20 scale-[1.02]' 
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -244,6 +312,7 @@ const Settings = () => {
           <div className="absolute -top-32 -right-32 w-96 h-96 bg-primary/5 rounded-full blur-3xl pointer-events-none"></div>
 
           <div className="p-8 relative z-10">
+            
             {/* --- TAB CONTENT: PROFILE --- */}
             {activeTab === 'profile' && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
@@ -369,6 +438,179 @@ const Settings = () => {
               </div>
             )}
 
+            {/* --- TAB CONTENT: NOTIFICATIONS & EMAIL --- */}
+            {activeTab === 'notifications' && (
+              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                  <span className="material-symbols-outlined text-primary text-[28px]">mark_email_unread</span>
+                  Notifications & Email
+                </h2>
+
+                <div className="flex flex-col gap-10">
+                  {/* User Personal Preferences */}
+                  <div className="max-w-md flex flex-col gap-4">
+                    <h3 className="font-bold text-slate-800 dark:text-slate-200 pb-2 border-b border-slate-200 dark:border-slate-800">My Alert Preferences</h3>
+                    
+                    <CustomToggle 
+                      label="Email on Scan Success" 
+                      description="Get notified when a scan finishes cleanly."
+                      checked={notificationPrefs.emailOnSuccess}
+                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnSuccess: !notificationPrefs.emailOnSuccess })}
+                    />
+                    <CustomToggle 
+                      label="Email on Scan Failure" 
+                      description="Get notified if a scan crashes or aborts."
+                      checked={notificationPrefs.emailOnFailure}
+                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnFailure: !notificationPrefs.emailOnFailure })}
+                    />
+                    <CustomToggle 
+                      label="Critical Vulnerability Alerts" 
+                      description="Instant dispatch if CVSS 9.0+ is detected."
+                      checked={notificationPrefs.emailOnCriticalVuln}
+                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnCriticalVuln: !notificationPrefs.emailOnCriticalVuln })}
+                    />
+
+                    <button 
+                      onClick={handleSaveNotificationPrefs}
+                      className="mt-2 bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary/20 w-fit"
+                    >
+                      <span className="material-symbols-outlined text-sm">save</span>
+                      Save Preferences
+                    </button>
+                  </div>
+
+                  {/* Admin SMTP Config */}
+                  {user.role === 'admin' && (
+                    <div className="max-w-xl flex flex-col gap-4 mt-6">
+                      <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                        <span className="material-symbols-outlined text-amber-500">admin_panel_settings</span>
+                        <h3 className="font-bold text-slate-800 dark:text-slate-200">Global SMTP Configuration (Admin)</h3>
+                      </div>
+                      
+                      <p className="text-sm text-slate-500 mb-2">Configure the backend email server allowing CyberGuard to dispatch alerts.</p>
+                      
+                      <CustomToggle 
+                        label="Enable Custom SMTP Server" 
+                        description="Overrides .env variables if turned on."
+                        checked={systemConfig.smtp.enabled}
+                        onChange={() => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, enabled: !systemConfig.smtp.enabled } })}
+                      />
+
+                      {systemConfig.smtp.enabled && (
+                        <div className="grid grid-cols-2 gap-4 mt-4 p-6 border border-slate-200 dark:border-slate-700/50 rounded-2xl bg-white/50 dark:bg-slate-900/30">
+                          <InputField label="SMTP Provider / Host">
+                            <div className="relative">
+                              <select 
+                                value={
+                                  ['smtp.gmail.com', 'smtp.office365.com', 'smtp.mail.yahoo.com', 'smtp.sendgrid.net', 'smtp.mailgun.org'].includes(systemConfig.smtp.host) 
+                                    ? systemConfig.smtp.host 
+                                    : 'custom'
+                                }
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  if (val !== 'custom') {
+                                    // Auto-fill common ports and secure flags
+                                    let newPort = systemConfig.smtp.port;
+                                    let newSecure = systemConfig.smtp.secure;
+                                    
+                                    if (val === 'smtp.gmail.com') { newPort = 465; newSecure = true; }
+                                    if (val === 'smtp.office365.com') { newPort = 587; newSecure = false; }
+                                    if (val === 'smtp.mail.yahoo.com') { newPort = 465; newSecure = true; }
+                                    if (val === 'smtp.sendgrid.net') { newPort = 587; newSecure = false; }
+                                    if (val === 'smtp.mailgun.org') { newPort = 587; newSecure = false; }
+                                    
+                                    setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: val, port: newPort, secure: newSecure } });
+                                  } else {
+                                    setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: '' } });
+                                  }
+                                }}
+                                className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none text-slate-700 dark:text-slate-200"
+                              >
+                                <option value="custom">Custom Server...</option>
+                                <option value="smtp.gmail.com">Google (Gmail / Workspace)</option>
+                                <option value="smtp.office365.com">Microsoft (Outlook / Office365)</option>
+                                <option value="smtp.mail.yahoo.com">Yahoo Mail</option>
+                                <option value="smtp.sendgrid.net">SendGrid</option>
+                                <option value="smtp.mailgun.org">Mailgun</option>
+                              </select>
+                              <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_content</span>
+                            </div>
+                            {!['smtp.gmail.com', 'smtp.office365.com', 'smtp.mail.yahoo.com', 'smtp.sendgrid.net', 'smtp.mailgun.org'].includes(systemConfig.smtp.host) && (
+                              <input 
+                                type="text" 
+                                placeholder="Enter custom SMTP host..."
+                                value={systemConfig.smtp.host}
+                                onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: e.target.value } })}
+                                className="w-full mt-3 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
+                              />
+                            )}
+                          </InputField>
+                          <InputField label="SMTP Port">
+                            <input 
+                              type="number" 
+                              placeholder="587"
+                              value={systemConfig.smtp.port}
+                              disabled={['smtp.gmail.com', 'smtp.office365.com', 'smtp.mail.yahoo.com', 'smtp.sendgrid.net', 'smtp.mailgun.org'].includes(systemConfig.smtp.host)}
+                              onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, port: parseInt(e.target.value) } })}
+                              className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-800"
+                            />
+                          </InputField>
+                          <div className="col-span-2">
+                            <InputField label="SMTP User (Email)">
+                              <input 
+                                type="text" 
+                                placeholder="alerts@mycompany.com"
+                                value={systemConfig.smtp.user}
+                                onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, user: e.target.value } })}
+                                className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                              />
+                            </InputField>
+                          </div>
+                          <div className="col-span-2">
+                            <InputField label="SMTP Password">
+                              <input 
+                                type="password" 
+                                placeholder="••••••••"
+                                value={systemConfig.smtp.password}
+                                onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, password: e.target.value } })}
+                                className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                              />
+                            </InputField>
+                          </div>
+                          <div className="col-span-2">
+                            <InputField label="SSL/TLS Encryption">
+                              <div className="flex items-center gap-3">
+                                <label className="flex items-center cursor-pointer gap-2 select-none">
+                                  <input 
+                                    type="checkbox" 
+                                    checked={systemConfig.smtp.secure}
+                                    onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, secure: e.target.checked } })}
+                                    className="w-5 h-5 text-primary rounded focus:ring-primary border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer"
+                                  />
+                                  <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                                    Use Secure Connection (Port 465 = TLS/SSL; Port 587 = STARTTLS)
+                                  </span>
+                                </label>
+                              </div>
+                            </InputField>
+                          </div>
+                          <div className="col-span-2 border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
+                            <button 
+                              onClick={handleSaveSystemConfig}
+                              className="bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-6 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
+                            >
+                              <span className="material-symbols-outlined text-sm">cloud_upload</span>
+                              Save SMTP Network Setup
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* --- TAB CONTENT: SYSTEM CONFIG --- */}
             {activeTab === 'system' && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
@@ -408,13 +650,40 @@ const Settings = () => {
                     />
                   </InputField>
 
-                  <button 
-                    onClick={() => handleSavePreferences('general')}
-                    className="mt-2 bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary/20 w-fit"
-                  >
-                    <span className="material-symbols-outlined text-sm">save</span>
-                    Save System Config
-                  </button>
+                  {user.role === 'admin' && (
+                    <>
+                      <hr className="border-slate-200 dark:border-slate-800 my-2" />
+                      <div className="flex items-center gap-2 mb-2">
+                        <span className="material-symbols-outlined text-amber-500">auto_delete</span>
+                        <h3 className="font-bold text-slate-800 dark:text-slate-200">Data Retention Policy (Admin)</h3>
+                      </div>
+                      <InputField label="Auto-delete Scan Logs Older Than" helper="0 = Never Delete. Cleanups happen in background crons.">
+                        <div className="relative">
+                          <select 
+                            value={systemConfig.dataRetention.scanHistoryDays}
+                            onChange={(e) => setSystemConfig({ ...systemConfig, dataRetention: { scanHistoryDays: parseInt(e.target.value) } })}
+                            className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none font-bold text-amber-600 dark:text-amber-500"
+                          >
+                            <option value={0}>Never Delete (Keep Forever)</option>
+                            <option value={30}>30 Days</option>
+                            <option value={60}>60 Days</option>
+                            <option value={90}>90 Days</option>
+                            <option value={365}>1 Year</option>
+                          </select>
+                          <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_content</span>
+                        </div>
+                      </InputField>
+
+                      <button 
+                        onClick={handleSaveSystemConfig}
+                        className="mt-2 bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 w-fit"
+                      >
+                        <span className="material-symbols-outlined text-sm">security_update_good</span>
+                        Save System Rules
+                      </button>
+                    </>
+                  )}
+                  
                 </div>
               </div>
             )}

@@ -80,4 +80,23 @@ router.post('/change-password', async (req, res) => {
   }
 });
 
+// Update Notification Preferences Route
+router.put('/users/:id/preferences', async (req, res) => {
+  try {
+    const { notificationPreferences } = req.body;
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    user.notificationPreferences = { 
+      ...user.notificationPreferences, 
+      ...notificationPreferences 
+    };
+    
+    await user.save();
+    res.json({ message: 'Preferences updated successfully', notificationPreferences: user.notificationPreferences });
+  } catch (error) {
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 module.exports = router;

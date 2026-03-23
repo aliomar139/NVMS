@@ -6,6 +6,7 @@ const Scan = require('../models/Scan');
 const Vulnerability = require('../models/Vulnerability');
 const User = require('../models/User');
 const Policy = require('../models/Policy');
+const SystemSettings = require('../models/SystemSettings');
 const { spawn } = require('child_process');
 const xml2js = require('xml2js');
 const fs = require('fs');
@@ -2121,6 +2122,43 @@ async function runNucleiTargetedScan(scanId, payload) {
   }
 }
 
+// ========== SYSTEM CONFIGURATION ========== //
+
+router.get('/system/config', async (req, res) => {
+  try {
+    let settings = await SystemSettings.findOne();
+    if (!settings) {
+      settings = new SystemSettings();
+      await settings.save();
+    }
+    res.json(settings);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.put('/system/config', async (req, res) => {
+  try {
+    let settings = await SystemSettings.findOne();
+    if (!settings) {
+      settings = new SystemSettings();
+    }
+    
+    // Update fields conditionally
+    if (req.body.smtp) {
+      settings.smtp = { ...settings.smtp, ...req.body.smtp };
+    }
+    if (req.body.dataRetention) {
+      settings.dataRetention = { ...settings.dataRetention, ...req.body.dataRetention };
+    }
+    
+    await settings.save();
+    res.json(settings);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // ========== SYSTEM IMPORT / EXPORT ========== //
 
 router.get('/system/export', async (req, res) => {
@@ -2165,6 +2203,23 @@ router.post('/system/import', async (req, res) => {
 module.exports = router;
 
 // --- BACKGROUND SCHEDULER ---
+// Data Retention Policy Cleanup
+setInterval(async () => {
+  try {
+    const settings = await SystemSettings.findOne();
+    if (settings && settings.dataRetention && settings.dataRetention.scanHistoryDays > 0) {
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - settings.dataRetention.scanHistoryDays);
+      
+      const result = await Scan.deleteMany({ started_at: { $lt: cutoffDate } });
+      if (result.deletedCount > 0) {
+        console.log(`[DATA RETENTION] Automatically pruned ${result.deletedCount} historical scans.`);
+      }
+    }
+  } catch (err) {
+    console.error('[DATA RETENTION] Error during cleanup:', err.message);
+  }
+}, 3600000); // Check every hour
 // Periodically checks the database for Scheduled scans that are due, and executes them.
 setInterval(async () => {
   try {

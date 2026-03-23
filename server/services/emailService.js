@@ -1,19 +1,10 @@
 const nodemailer = require('nodemailer');
+const SystemSettings = require('../models/SystemSettings');
 
 /**
  * Email service to handle sending notifications for scan results.
- * Uses SMTP configuration from environment variables.
+ * Uses SMTP configuration from database or environment variables.
  */
-
-const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST || 'smtp.ethereal.email',
-  port: process.env.SMTP_PORT || 587,
-  secure: process.env.SMTP_SECURE === 'true',
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
-});
 
 /**
  * Send a notification email when a scan is completed or failed.
@@ -74,8 +65,35 @@ const sendScanNotification = async (toEmail, scanDetails) => {
   `;
 
   try {
-    // If SMTP credentials aren't set, log to console for development
-    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    const settings = await SystemSettings.findOne();
+    let transporterConfig = null;
+    let fromAddress = `"NVMS Monitoring" <no-reply@nvms.local>`;
+
+    if (settings && settings.smtp && settings.smtp.enabled && settings.smtp.user && settings.smtp.password) {
+      transporterConfig = {
+        host: settings.smtp.host,
+        port: parseInt(settings.smtp.port),
+        secure: settings.smtp.secure ?? (parseInt(settings.smtp.port) === 465), // Fallback if undefined
+        auth: {
+          user: settings.smtp.user,
+          pass: settings.smtp.password
+        }
+      };
+      fromAddress = `"NVMS Monitoring" <${settings.smtp.user}>`;
+    } else if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+      transporterConfig = {
+        host: process.env.SMTP_HOST || 'smtp.ethereal.email',
+        port: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        }
+      };
+      fromAddress = `"NVMS Monitoring" <${process.env.SMTP_USER}>`;
+    }
+
+    if (!transporterConfig) {
       console.log('--- EMAIL NOTIFICATION [DEV MODE] ---');
       console.log(`the email was sent to "${toEmail}"`);
       console.log(`Subject: ${subject}`);
@@ -84,8 +102,10 @@ const sendScanNotification = async (toEmail, scanDetails) => {
       return;
     }
 
-    const info = await transporter.sendMail({
-      from: `"NVMS Monitoring" <${process.env.SMTP_USER}>`,
+    const transporter = nodemailer.createTransport(transporterConfig);
+
+    await transporter.sendMail({
+      from: fromAddress,
       to: toEmail,
       subject: subject,
       html: htmlContent,
