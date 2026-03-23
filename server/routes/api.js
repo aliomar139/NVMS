@@ -1554,6 +1554,19 @@ async function runNucleiTargetedScan(scanId, payload) {
   const webTargetFile = path.join(tempDir, `web_targets_${scanId}.txt`);
   const netTargetFile = path.join(tempDir, `net_targets_${scanId}.txt`);
 
+  const SERVICE_TAG_MAP = {
+    // Web Tech
+    'wordpress': 'wordpress', 'joomla': 'joomla', 'drupal': 'drupal', 'magento': 'magento',
+    'php': 'php', 'java': 'java', 'asp.net': 'aspnet', 'python': 'python',
+    // Databases
+    'mysql': 'mysql', 'postgresql': 'postgres', 'mssql': 'mssql', 'redis': 'redis', 'mongodb': 'mongodb',
+    // Network Services
+    'ssh': 'ssh', 'ftp': 'ftp', 'rdp': 'rdp', 'vnc': 'vnc', 'smb': 'smb', 'snmp': 'snmp',
+    'telnet': 'telnet', 'smtp': 'smtp', 'imap': 'imap', 'pop3': 'pop3', 'dns': 'dns',
+    // IoT/Industrial/Other
+    'mqtt': 'mqtt', 'modbus': 'modbus', 'docker': 'docker', 'kubernetes': 'k8s'
+  };
+
   try {
     console.log('\\n==============================================');
     console.log(`[NUCLEI SCAN] Starting Targeted Nuclei Scan`);
@@ -1578,6 +1591,8 @@ async function runNucleiTargetedScan(scanId, payload) {
     const webPorts = [80, 443, 8080, 8443, 8000, 8888, 3000, 5000];
     const webTargetsMap = new Map();
     const networkTargetsMap = new Map();
+    const discoveredWebTags = new Set();
+    const discoveredNetTags = new Set();
 
     for (const device of devices) {
       let openPorts = device.open_ports || [];
@@ -1606,9 +1621,19 @@ async function runNucleiTargetedScan(scanId, payload) {
           const proto = 'http'; // Force all URLs to be http per user request
           const webStr = `${proto}://${ip}:${portNum}`;
           webTargetsMap.set(webStr, { deviceId: devId, port: portNum, protocol: proto, service_name: p.service || proto });
+          
+          // Add service-specific web tags if known
+          if (p.service && SERVICE_TAG_MAP[p.service.toLowerCase()]) {
+            discoveredWebTags.add(SERVICE_TAG_MAP[p.service.toLowerCase()]);
+          }
         } else {
           const netStr = `${ip}:${portNum}`;
           networkTargetsMap.set(netStr, { deviceId: devId, port: portNum, protocol: p.protocol || 'tcp', service_name: p.service || 'unknown' });
+          
+          // Add service-specific network tags if known
+          if (p.service && SERVICE_TAG_MAP[p.service.toLowerCase()]) {
+            discoveredNetTags.add(SERVICE_TAG_MAP[p.service.toLowerCase()]);
+          }
         }
       }
     }
@@ -1629,30 +1654,30 @@ async function runNucleiTargetedScan(scanId, payload) {
 
     switch(payload.scanType) {
       case 'Web Validation':
-        selectedWebTemplates = ['http', 'exposure', 'misconfig', 'tech', 'vuln'];
+        selectedWebTemplates = ['http', 'exposure', 'misconfig', 'tech', 'vuln', ...discoveredWebTags];
         break;
       case 'Network Services':
-        selectedNetTemplates = ['network', 'default-login'];
+        selectedNetTemplates = ['network', 'default-login', ...discoveredNetTags];
         break;
       case 'Exposure Review':
-        selectedWebTemplates = ['exposure', 'default-login'];
-        selectedNetTemplates = ['exposure', 'default-login'];
+        selectedWebTemplates = ['exposure', 'default-login', ...discoveredWebTags];
+        selectedNetTemplates = ['exposure', 'default-login', ...discoveredNetTags];
         break;
       case 'CVE Detection':
-        selectedWebTemplates = ['cve'];
-        selectedNetTemplates = ['cve'];
+        selectedWebTemplates = ['cve', ...discoveredWebTags];
+        selectedNetTemplates = ['cve', ...discoveredNetTags];
         break;
       case 'DVWA Vulnerability Scan':
         selectedWebTemplates = ['cve', 'exposure', 'misconfig', 'default-login'];
         break;
       case 'Deep Validation':
-        selectedWebTemplates = ['http', 'exposure', 'misconfig', 'tech', 'vuln', 'cve', 'default-login'];
-        selectedNetTemplates = ['network', 'exposure', 'misconfig', 'tech', 'vuln', 'cve', 'default-login'];
+        selectedWebTemplates = ['http', 'exposure', 'misconfig', 'tech', 'vuln', 'cve', 'default-login', ...discoveredWebTags];
+        selectedNetTemplates = ['network', 'exposure', 'misconfig', 'tech', 'vuln', 'cve', 'default-login', ...discoveredNetTags];
         break;
       case 'Smart Quick Scan':
       default:
-        selectedWebTemplates = ['tech', 'exposure', 'misconfig', 'vuln'];
-        selectedNetTemplates = ['network', 'default-login'];
+        selectedWebTemplates = ['tech', 'exposure', 'misconfig', 'vuln', ...discoveredWebTags];
+        selectedNetTemplates = ['network', 'default-login', ...discoveredNetTags];
         break;
     }
 
