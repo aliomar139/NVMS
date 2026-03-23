@@ -196,10 +196,19 @@ const DeviceDiscovery = () => {
     }));
 
     try {
+      const userStr = localStorage.getItem('user');
+      const userObj = userStr ? JSON.parse(userStr) : null;
+      const userId = userObj ? (userObj._id || userObj.id) : null;
+
       const startRes = await fetch('http://localhost:5000/api/data/scans/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: ipRange, scanType, scheduledTime })
+        body: JSON.stringify({ 
+          target: ipRange, 
+          scanType, 
+          scheduledTime,
+          triggeredBy: userId 
+        })
       });
       
       const startData = await startRes.json();

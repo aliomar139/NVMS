@@ -18,10 +18,21 @@ export const ScanProvider = ({ children }) => {
       const data = await res.json();
       
       // Check for completed/failed scans that we haven't notified yet
+      const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+      const currentUserId = currentUser._id || currentUser.id;
+
       data.forEach(scan => {
         if ((scan.status === 'Completed' || scan.status === 'Failed' || scan.status === 'Cancelled') && 
             !notifiedScansRef.current.has(scan._id)) {
           
+          // ONLY notify if the scan was triggered by the current user
+          const triggerId = scan.triggered_by?._id || scan.triggered_by;
+          if (triggerId && triggerId !== currentUserId) {
+            // Not our scan, skip notification but mark as "seen" locally to avoid reprocessing
+            notifiedScansRef.current.add(scan._id);
+            return;
+          }
+
           let title = 'Scan Update';
           let message = `Scan on ${scan.target_ip} has ${scan.status.toLowerCase()}.`;
           let type = scan.status === 'Completed' ? 'success' : scan.status === 'Failed' ? 'error' : 'info';

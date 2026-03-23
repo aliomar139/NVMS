@@ -5,7 +5,6 @@ import { useNotifications } from '../context/NotificationContext';
 const NotificationDropdown = ({ onClose }) => {
   const { notifications, markAsRead, markAllAsRead, clearAll, deleteNotification } = useNotifications();
   const navigate = useNavigate();
-
   const handleNotificationClick = (notification) => {
     markAsRead(notification.id);
     if (notification.link) {
@@ -18,7 +17,7 @@ const NotificationDropdown = ({ onClose }) => {
     const date = new Date(isoString);
     const now = new Date();
     const diff = now - date;
-    
+
     if (diff < 60000) return 'Just now';
     if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
     if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
@@ -32,14 +31,14 @@ const NotificationDropdown = ({ onClose }) => {
         <h3 className="font-bold text-slate-900 dark:text-white">Notifications</h3>
         <div className="flex gap-3">
           {notifications.length > 0 && (
-            <button 
+            <button
               onClick={markAllAsRead}
               className="text-xs font-semibold text-primary hover:underline"
             >
               Mark all read
             </button>
           )}
-          <button 
+          <button
             onClick={clearAll}
             className="text-xs font-semibold text-red-500 hover:underline"
           >
@@ -58,28 +57,26 @@ const NotificationDropdown = ({ onClose }) => {
         ) : (
           <div className="flex flex-col">
             {notifications.map((n) => (
-              <div 
+              <div
                 key={n.id}
                 onClick={() => handleNotificationClick(n)}
-                className={`px-4 py-3 border-b border-slate-50 dark:border-slate-700/50 cursor-pointer transition-colors relative group ${
-                  n.read ? 'opacity-70 grayscale-[0.3]' : 'bg-primary/5 dark:bg-primary/10'
-                } hover:bg-slate-50 dark:hover:bg-slate-700/50`}
+                className={`px-4 py-3 border-b border-slate-50 dark:border-slate-700/50 cursor-pointer transition-colors relative group ${n.read ? 'opacity-70 grayscale-[0.3]' : 'bg-primary/5 dark:bg-primary/10'
+                  } hover:bg-slate-50 dark:hover:bg-slate-700/50`}
               >
                 {!n.read && (
                   <div className="absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 bg-primary rounded-full"></div>
                 )}
-                
+
                 <div className="flex gap-3 items-start">
-                  <div className={`mt-1 size-8 rounded-full flex items-center justify-center shrink-0 ${
-                    n.type === 'success' ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400' :
-                    n.type === 'error' ? 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400' :
-                    'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
-                  }`}>
+                  <div className={`mt-1 size-8 rounded-full flex items-center justify-center shrink-0 ${n.type === 'success' ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400' :
+                      n.type === 'error' ? 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400' :
+                        'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
+                    }`}>
                     <span className="material-symbols-outlined text-[18px]">
                       {n.type === 'success' ? 'check_circle' : n.type === 'error' ? 'warning' : 'info'}
                     </span>
                   </div>
-                  
+
                   <div className="flex-1 min-w-0">
                     <p className={`text-sm font-bold truncate ${n.read ? 'text-slate-600 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
                       {n.title}
@@ -92,7 +89,7 @@ const NotificationDropdown = ({ onClose }) => {
                     </p>
                   </div>
 
-                  <button 
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
                       deleteNotification(n.id);
@@ -109,7 +106,7 @@ const NotificationDropdown = ({ onClose }) => {
       </div>
 
       {notifications.length > 0 && (
-        <div 
+        <div
           onClick={() => { navigate('/scans-history'); onClose(); }}
           className="px-4 py-3 border-t border-slate-100 dark:border-slate-700 text-center text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-primary dark:hover:text-primary cursor-pointer transition-colors"
         >
