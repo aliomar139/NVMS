@@ -510,8 +510,8 @@ const Settings = () => {
                                   const val = e.target.value;
                                   if (val !== 'custom') {
                                     // Auto-fill common ports and secure flags
-                                    let newPort = systemConfig.smtp.port;
-                                    let newSecure = systemConfig.smtp.secure;
+                                    let newPort = 587;
+                                    let newSecure = false;
                                     
                                     if (val === 'smtp.gmail.com') { newPort = 465; newSecure = true; }
                                     if (val === 'smtp.office365.com') { newPort = 587; newSecure = false; }
@@ -521,7 +521,7 @@ const Settings = () => {
                                     
                                     setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: val, port: newPort, secure: newSecure } });
                                   } else {
-                                    setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: '' } });
+                                    setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: '', port: 587, secure: false } });
                                   }
                                 }}
                                 className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none text-slate-700 dark:text-slate-200"
