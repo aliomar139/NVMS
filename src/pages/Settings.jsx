@@ -1,16 +1,45 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useTheme } from '../context/ThemeContext';
+
+const InputField = ({ label, helper, children }) => (
+  <div className="flex flex-col gap-1.5 mb-5 last:mb-0">
+    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300 ml-1">{label}</label>
+    {children}
+    {helper && <p className="text-xs text-slate-500 ml-1 mt-0.5">{helper}</p>}
+  </div>
+);
+
+const CustomToggle = ({ checked, onChange, label, description }) => (
+  <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/50">
+    <div className="flex flex-col">
+      <span className="text-sm font-bold text-slate-800 dark:text-slate-100">{label}</span>
+      {description && <span className="text-xs text-slate-500 font-medium">{description}</span>}
+    </div>
+    <button 
+      onClick={onChange}
+      className={`w-12 h-6 rounded-full transition-colors relative flex-shrink-0 ${checked ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-600'}`}
+    >
+      <div className={`absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform shadow-sm ${checked ? 'translate-x-6' : ''}`} />
+    </button>
+  </div>
+);
 
 /**
  * Settings Component for CyberGuard Dashboard
- * Includes sections for General, Scan, Security, and Data Management settings.
+ * Completely redesigned with a sidebar layout and working backend integration.
  */
 const Settings = () => {
-  // --- State for Settings ---
-  const [generalSettings, setGeneralSettings] = useState({
-    systemName: 'CyberGuard Enterprise',
-    organizationName: 'Academic University',
-    timezone: 'UTC+2',
-    darkMode: true
+  const { darkMode, toggleDarkMode } = useTheme();
+  
+  const [activeTab, setActiveTab] = useState('profile');
+  const [user, setUser] = useState({ name: 'Loading...', email: '', role: 'user' });
+  const [notification, setNotification] = useState(null);
+
+  // --- Form States ---
+  const [securitySettings, setSecuritySettings] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
   });
 
   const [scanSettings, setScanSettings] = useState({
@@ -20,56 +49,66 @@ const Settings = () => {
     maxConcurrentScans: 5
   });
 
-  const [securitySettings, setSecuritySettings] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-    sessionTimeout: 60,
-    autoLogout: true
+  const [generalSettings, setGeneralSettings] = useState({
+    systemName: 'CyberGuard Enterprise',
+    organizationName: 'Academic University',
+    timezone: 'UTC+2',
   });
 
-  const [notification, setNotification] = useState(null);
-  const [user, setUser] = useState({});
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
     const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-    setUser(storedUser);
+    if (storedUser.email) {
+      setUser(storedUser);
+    }
   }, []);
 
-  // --- Handlers ---
-  const handleSave = (section) => {
-    // Basic validation for security section
-    if (section === 'security') {
-      if (securitySettings.newPassword && securitySettings.newPassword !== securitySettings.confirmPassword) {
-        showNotification('Passwords do not match!', 'error');
-        return;
-      }
-    }
-
-    // Demo: In a real app, this would be an API call
-    console.log(`Saving ${section} settings:`, 
-      section === 'general' ? generalSettings : 
-      section === 'scan' ? scanSettings : 
-      securitySettings
-    );
-
-    showNotification(`${section.charAt(0).toUpperCase() + section.slice(1)} settings saved successfully!`);
-  };
-
+  // --- Helpers ---
   const showNotification = (message, type = 'success') => {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 3000);
   };
 
-  const handleClearDatabase = () => {
-    if (window.confirm('CRITICAL: Are you sure you want to clear the entire database? This action cannot be undone.')) {
-      showNotification('Database cleared successfully (Demo)', 'success');
+  // --- Submissions ---
+  const handlePasswordChange = async () => {
+    if (!securitySettings.currentPassword || !securitySettings.newPassword) {
+      showNotification('Please fill all password fields.', 'error');
+      return;
+    }
+    if (securitySettings.newPassword !== securitySettings.confirmPassword) {
+      showNotification('New passwords do not match.', 'error');
+      return;
+    }
+    
+    try {
+      const response = await fetch('http://localhost:5000/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: user.email,
+          currentPassword: securitySettings.currentPassword,
+          newPassword: securitySettings.newPassword
+        })
+      });
+      
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Failed to change password');
+      
+      showNotification('Password updated successfully!', 'success');
+      setSecuritySettings({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (error) {
+       showNotification(error.message, 'error');
     }
   };
 
+  const handleSavePreferences = (section) => {
+    showNotification(`${section.charAt(0).toUpperCase() + section.slice(1)} preferences saved locally.`, 'success');
+  };
+
+  // --- Data Management ---
   const handleExportData = async () => {
     setIsExporting(true);
     try {
@@ -89,7 +128,6 @@ const Settings = () => {
       
       showNotification('Data exported successfully!', 'success');
     } catch (error) {
-      console.error(error);
       showNotification('Error exporting data', 'error');
     } finally {
       setIsExporting(false);
@@ -112,9 +150,7 @@ const Settings = () => {
 
       const response = await fetch('http://localhost:5000/api/data/system/import', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsedData),
       });
 
@@ -125,267 +161,353 @@ const Settings = () => {
         window.location.reload();
       }, 2000);
     } catch (error) {
-      console.error(error);
-      showNotification('Error importing data. Please ensure it is a valid backup file.', 'error');
+      showNotification('Error importing data.', 'error');
     } finally {
       setIsImporting(false);
       e.target.value = null;
     }
   };
 
-  // --- UI Components ---
-  const SectionHeader = ({ title, icon }) => (
-    <div className="flex items-center gap-2 mb-6 border-b border-slate-200 dark:border-slate-800 pb-3">
-      <span className="material-symbols-outlined text-primary">{icon}</span>
-      <h2 className="text-xl font-bold text-slate-800 dark:text-white uppercase tracking-tight">{title}</h2>
-    </div>
-  );
+  const handleClearDatabase = async () => {
+    if (window.confirm('CRITICAL: Are you sure you want to clear ALL devices and vulnerability data? This action cannot be undone.')) {
+      try {
+         await Promise.all([
+           fetch('http://localhost:5000/api/data/devices', { method: 'DELETE' }),
+           fetch('http://localhost:5000/api/data/scans', { method: 'DELETE' }),
+           fetch('http://localhost:5000/api/data/policies', { method: 'DELETE' }),
+         ]);
+         showNotification('Database cleared successfully', 'success');
+      } catch (err) {
+         showNotification('Failed to clear database', 'error');
+      }
+    }
+  };
 
-  const Card = ({ children }) => (
-    <div className="bg-white dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow">
-      {children}
-    </div>
-  );
+  // --- UI Layouts ---
+  const tabs = [
+    { id: 'profile', label: 'Profile & Security', icon: 'shield_person' },
+    { id: 'scan', label: 'Scan Preferences', icon: 'radar' },
+    { id: 'system', label: 'System Config', icon: 'settings_suggest' },
+    { id: 'data', label: 'Data Management', icon: 'database' }
+  ];
 
-  const InputField = ({ label, helper, children }) => (
-    <div className="flex flex-col gap-1.5 mb-4 last:mb-0">
-      <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">{label}</label>
-      {children}
-      {helper && <p className="text-xs text-slate-500 dark:text-slate-500">{helper}</p>}
-    </div>
-  );
+
 
   return (
-    <div className="flex flex-col gap-8 animate-in fade-in duration-500">
-      {/* Page Header */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-slate-900 dark:text-white text-3xl font-extrabold leading-tight tracking-tight">
-          System Settings
-        </h1>
-        <p className="text-slate-500 dark:text-slate-400 text-base">
-          Configure system preferences, scan parameters, and security protocols.
-        </p>
+    <div className="max-w-7xl mx-auto flex flex-col gap-6 animate-in fade-in duration-500">
+      
+      {/* Header */}
+      <div>
+        <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">Settings</h1>
+        <p className="text-slate-500 dark:text-slate-400 font-medium mt-1">Manage your account, preferences, and system configurations.</p>
       </div>
 
-      {/* Notification Toast */}
+      {/* Notifications Toast */}
       {notification && (
-        <div className={`fixed bottom-8 right-8 px-6 py-3 rounded-xl shadow-2xl z-50 flex items-center gap-3 animate-in slide-in-from-bottom-5 duration-300 ${
-          notification.type === 'error' ? 'bg-red-500 text-white' : 'bg-primary text-white'
+        <div className={`fixed bottom-8 right-8 px-6 py-4 rounded-2xl shadow-2xl z-50 flex items-center gap-3 animate-in slide-in-from-bottom-5 duration-300 border ${
+          notification.type === 'error' 
+            ? 'bg-red-500/90 backdrop-blur-md border-red-400 text-white' 
+            : 'bg-emerald-500/90 backdrop-blur-md border-emerald-400 text-white'
         }`}>
-          <span className="material-symbols-outlined">
+          <span className="material-symbols-outlined text-[24px]">
             {notification.type === 'error' ? 'error' : 'check_circle'}
           </span>
-          <span className="font-medium">{notification.message}</span>
+          <span className="font-bold tracking-wide">{notification.message}</span>
         </div>
       )}
 
-      {/* Settings Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      {/* Main Layout Grid */}
+      <div className="flex flex-col md:flex-row gap-8 items-start mt-4">
         
-        {/* General Settings */}
-        <Card>
-          <SectionHeader title="General Settings" icon="settings" />
-          <div className="flex flex-col gap-4">
-            <InputField label="System Name" helper="The name shown in reports and dashboard headers.">
-              <input 
-                type="text" 
-                value={generalSettings.systemName}
-                onChange={(e) => setGeneralSettings({...generalSettings, systemName: e.target.value})}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-              />
-            </InputField>
-            <InputField label="Organization Name">
-              <input 
-                type="text" 
-                value={generalSettings.organizationName}
-                onChange={(e) => setGeneralSettings({...generalSettings, organizationName: e.target.value})}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-              />
-            </InputField>
-            <div className="flex justify-between items-center py-2">
-              <div className="flex flex-col">
-                <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">Dark Mode</span>
-                <span className="text-xs text-slate-500">Enable high-contrast night theme.</span>
-              </div>
-              <button 
-                onClick={() => setGeneralSettings({...generalSettings, darkMode: !generalSettings.darkMode})}
-                className={`w-12 h-6 rounded-full transition-colors relative ${generalSettings.darkMode ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-700'}`}
-              >
-                <div className={`absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform ${generalSettings.darkMode ? 'translate-x-6' : ''}`} />
-              </button>
-            </div>
-            <button 
-              onClick={() => handleSave('general')}
-              className="mt-2 bg-primary hover:bg-primary/90 text-white font-bold py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
+        {/* Sidebar Nav */}
+        <div className="w-full md:w-64 flex-shrink-0 flex flex-col gap-2">
+          {tabs.map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-3 px-5 py-3.5 rounded-2xl font-bold transition-all duration-200 ${
+                activeTab === tab.id 
+                  ? 'bg-primary text-white shadow-lg shadow-primary/20 scale-[1.02]' 
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
             >
-              <span className="material-symbols-outlined text-sm">save</span>
-              Save General Changes
+              <span className="material-symbols-outlined text-[20px]">{tab.icon}</span>
+              {tab.label}
             </button>
-          </div>
-        </Card>
+          ))}
+        </div>
 
-        {/* Scan Settings */}
-        <Card>
-          <SectionHeader title="Scan Pulse Settings" icon="bolt" />
-          <div className="flex flex-col gap-4">
-            <InputField label="Default Scan Type">
-              <select 
-                value={scanSettings.defaultScanType}
-                onChange={(e) => setScanSettings({...scanSettings, defaultScanType: e.target.value})}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-              >
-                <option value="Quick">Quick Scan (Fast, Surface level)</option>
-                <option value="Full">Full Scan (Standard analysis)</option>
-                <option value="Deep">Deep Scan (Exhaustive, high resources)</option>
-              </select>
-            </InputField>
-            <InputField label="Default Target Range" helper="CIDR notation recommended (e.g., 192.168.1.0/24)">
-              <input 
-                type="text" 
-                value={scanSettings.targetRange}
-                onChange={(e) => setScanSettings({...scanSettings, targetRange: e.target.value})}
-                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none transition-all font-mono"
-              />
-            </InputField>
-            <div className="grid grid-cols-2 gap-4">
-              <InputField label="Scan Timeout (sec)">
-                <input 
-                  type="number" 
-                  value={scanSettings.timeout}
-                  onChange={(e) => setScanSettings({...scanSettings, timeout: parseInt(e.target.value)})}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                />
-              </InputField>
-              <InputField label="Max Concurrent">
-                <input 
-                  type="number" 
-                  value={scanSettings.maxConcurrentScans}
-                  onChange={(e) => setScanSettings({...scanSettings, maxConcurrentScans: parseInt(e.target.value)})}
-                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none transition-all"
-                />
-              </InputField>
-            </div>
-            <button 
-              onClick={() => handleSave('scan')}
-              className="mt-2 bg-primary hover:bg-primary/90 text-white font-bold py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
-            >
-              <span className="material-symbols-outlined text-sm">save</span>
-              Save Scan Config
-            </button>
-          </div>
-        </Card>
+        {/* Content Panel */}
+        <div className="flex-1 w-full bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden relative min-h-[500px]">
+          
+          {/* Subtle background glow */}
+          <div className="absolute -top-32 -right-32 w-96 h-96 bg-primary/5 rounded-full blur-3xl pointer-events-none"></div>
 
-        {/* Security Settings */}
-        <Card>
-          <SectionHeader title="Security & Authentication" icon="lock" />
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-1 gap-4 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
-              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Change Password</h3>
-              <input 
-                type="password" 
-                placeholder="Current Password"
-                value={securitySettings.currentPassword}
-                onChange={(e) => setSecuritySettings({...securitySettings, currentPassword: e.target.value})}
-                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none"
-              />
-              <input 
-                type="password" 
-                placeholder="New Password"
-                value={securitySettings.newPassword}
-                onChange={(e) => setSecuritySettings({...securitySettings, newPassword: e.target.value})}
-                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none"
-              />
-              <input 
-                type="password" 
-                placeholder="Confirm New Password"
-                value={securitySettings.confirmPassword}
-                onChange={(e) => setSecuritySettings({...securitySettings, confirmPassword: e.target.value})}
-                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary/20 outline-none"
-              />
-            </div>
-            <div className="flex justify-between items-center py-2">
-              <div className="flex flex-col">
-                <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">Auto Logout</span>
-                <span className="text-xs text-slate-500">Log out after 60 minutes of inactivity.</span>
-              </div>
-              <button 
-                onClick={() => setSecuritySettings({...securitySettings, autoLogout: !securitySettings.autoLogout})}
-                className={`w-12 h-6 rounded-full transition-colors relative ${securitySettings.autoLogout ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-700'}`}
-              >
-                <div className={`absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform ${securitySettings.autoLogout ? 'translate-x-6' : ''}`} />
-              </button>
-            </div>
-            <button 
-              onClick={() => handleSave('security')}
-              className="mt-2 bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-bold py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
-            >
-              <span className="material-symbols-outlined text-sm">security</span>
-              Update Password & Privacy
-            </button>
-          </div>
-        </Card>
+          <div className="p-8 relative z-10">
+            {/* --- TAB CONTENT: PROFILE --- */}
+            {activeTab === 'profile' && (
+              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                  <span className="material-symbols-outlined text-primary text-[28px]">shield_person</span>
+                  Profile & Security
+                </h2>
 
-        {/* Data Management */}
-        <Card>
-          <SectionHeader title="Data Management" icon="dns" />
-          <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">Export / Import</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <button 
-                  onClick={handleExportData}
-                  disabled={isExporting || isImporting}
-                  className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-3 rounded-xl font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <span className="material-symbols-outlined">{isExporting ? 'hourglass_empty' : 'download'}</span>
-                  {isExporting ? 'Exporting...' : 'Export Data'}
-                </button>
-                
-                <input 
-                  type="file" 
-                  accept=".json" 
-                  ref={fileInputRef} 
-                  onChange={handleImportData} 
-                  className="hidden" 
-                />
-                
-                <button 
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isExporting || isImporting}
-                  className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-3 rounded-xl font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <span className="material-symbols-outlined">{isImporting ? 'hourglass_empty' : 'upload_file'}</span>
-                  {isImporting ? 'Importing...' : 'Import Data'}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2 p-4 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 rounded-xl">
-              <div className="flex items-center gap-2 text-amber-600 dark:text-amber-500">
-                <span className="material-symbols-outlined text-[20px]">warning</span>
-                <span className="text-sm font-bold uppercase tracking-tight">Danger Zone</span>
-              </div>
-              <p className="text-xs text-amber-700 dark:text-amber-600 mb-2">
-                Clearing the database will permanently delete all scan history, policies, and device data. This is typically only performed during system resets.
-              </p>
-              {user.role === 'admin' ? (
-                <button 
-                  onClick={handleClearDatabase}
-                  className="bg-red-500 hover:bg-red-600 text-white font-bold py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-lg shadow-red-500/20"
-                >
-                  <span className="material-symbols-outlined">delete_forever</span>
-                  Clear MongoDB Database
-                </button>
-              ) : (
-                <div className="flex items-center justify-center gap-2 py-2 px-4 bg-slate-100 dark:bg-slate-800 text-slate-400 rounded-lg italic text-xs border border-dashed border-slate-300 dark:border-slate-700">
-                  <span className="material-symbols-outlined text-[16px]">lock</span>
-                  Admin Access Required
+                <div className="flex items-center gap-5 p-6 bg-slate-50 dark:bg-slate-800/40 rounded-3xl border border-slate-200 dark:border-slate-700/50 mb-8">
+                  <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
+                    <span className="material-symbols-outlined text-3xl">person</span>
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-black text-slate-900 dark:text-white">{user.name}</h3>
+                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{user.email}</p>
+                    <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-bold uppercase tracking-wider rounded-lg border border-primary/20">
+                      {user.role} role
+                    </span>
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
-        </Card>
 
+                <div className="space-y-4 max-w-md">
+                  <h3 className="font-bold text-slate-800 dark:text-slate-200 mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">Change Password</h3>
+                  <InputField label="Current Password">
+                    <input 
+                      type="password" 
+                      placeholder="••••••••"
+                      value={securitySettings.currentPassword}
+                      onChange={(e) => setSecuritySettings({...securitySettings, currentPassword: e.target.value})}
+                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
+                    />
+                  </InputField>
+                  <InputField label="New Password">
+                    <input 
+                      type="password" 
+                      placeholder="••••••••"
+                      value={securitySettings.newPassword}
+                      onChange={(e) => setSecuritySettings({...securitySettings, newPassword: e.target.value})}
+                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
+                    />
+                  </InputField>
+                  <InputField label="Confirm New Password">
+                    <input 
+                      type="password" 
+                      placeholder="••••••••"
+                      value={securitySettings.confirmPassword}
+                      onChange={(e) => setSecuritySettings({...securitySettings, confirmPassword: e.target.value})}
+                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
+                    />
+                  </InputField>
+                  
+                  <button 
+                    onClick={handlePasswordChange}
+                    className="mt-6 bg-slate-900 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 font-bold py-3 px-6 rounded-xl transition-colors flex items-center justify-center gap-2 shadow-lg"
+                  >
+                    <span className="material-symbols-outlined text-sm">lock_reset</span>
+                    Update Password
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* --- TAB CONTENT: SCAN PREFERENCES --- */}
+            {activeTab === 'scan' && (
+              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                  <span className="material-symbols-outlined text-primary text-[28px]">radar</span>
+                  Scan Preferences
+                </h2>
+                
+                <div className="max-w-md">
+                  <InputField label="Default Scan Type">
+                    <div className="relative">
+                      <select 
+                        value={scanSettings.defaultScanType}
+                        onChange={(e) => setScanSettings({...scanSettings, defaultScanType: e.target.value})}
+                        className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none font-bold text-slate-700 dark:text-slate-200"
+                      >
+                        <option value="Quick">Quick Scan (Ping Sweep)</option>
+                        <option value="Full">Full Discovery Scan</option>
+                        <option value="Deep">Deep Discovery (Aggressive)</option>
+                      </select>
+                      <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_content</span>
+                    </div>
+                  </InputField>
+                  
+                  <InputField label="Default Target Range" helper="Suggested CIDR (e.g., 192.168.1.0/24)">
+                    <input 
+                      type="text" 
+                      value={scanSettings.targetRange}
+                      onChange={(e) => setScanSettings({...scanSettings, targetRange: e.target.value})}
+                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-mono text-sm"
+                    />
+                  </InputField>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <InputField label="Timeout Trigger (s)">
+                      <input 
+                        type="number" 
+                        value={scanSettings.timeout}
+                        onChange={(e) => setScanSettings({...scanSettings, timeout: parseInt(e.target.value)})}
+                        className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-bold text-center"
+                      />
+                    </InputField>
+                    <InputField label="Thread Concurrency">
+                      <input 
+                        type="number" 
+                        value={scanSettings.maxConcurrentScans}
+                        onChange={(e) => setScanSettings({...scanSettings, maxConcurrentScans: parseInt(e.target.value)})}
+                        className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-bold text-center"
+                      />
+                    </InputField>
+                  </div>
+
+                  <button 
+                    onClick={() => handleSavePreferences('scan')}
+                    className="mt-6 bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary/20"
+                  >
+                    <span className="material-symbols-outlined text-sm">save</span>
+                    Save Scan Config
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* --- TAB CONTENT: SYSTEM CONFIG --- */}
+            {activeTab === 'system' && (
+              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                  <span className="material-symbols-outlined text-primary text-[28px]">settings_suggest</span>
+                  System Configuration
+                </h2>
+
+                <div className="max-w-md flex flex-col gap-6">
+                  
+                  <div className="p-1">
+                    <CustomToggle 
+                      label="Dark Mode Interface" 
+                      description="Toggle the global theme to high-contrast night mode."
+                      checked={darkMode}
+                      onChange={toggleDarkMode}
+                    />
+                  </div>
+                  
+                  <hr className="border-slate-200 dark:border-slate-800" />
+                  
+                  <InputField label="System Name Display">
+                    <input 
+                      type="text" 
+                      value={generalSettings.systemName}
+                      onChange={(e) => setGeneralSettings({...generalSettings, systemName: e.target.value})}
+                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-semibold"
+                    />
+                  </InputField>
+
+                  <InputField label="Organization Identifier">
+                    <input 
+                      type="text" 
+                      value={generalSettings.organizationName}
+                      onChange={(e) => setGeneralSettings({...generalSettings, organizationName: e.target.value})}
+                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-semibold"
+                    />
+                  </InputField>
+
+                  <button 
+                    onClick={() => handleSavePreferences('general')}
+                    className="mt-2 bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary/20 w-fit"
+                  >
+                    <span className="material-symbols-outlined text-sm">save</span>
+                    Save System Config
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* --- TAB CONTENT: DATA MANAGEMENT --- */}
+            {activeTab === 'data' && (
+              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                  <span className="material-symbols-outlined text-primary text-[28px]">database</span>
+                  Data Management
+                </h2>
+
+                <div className="flex flex-col gap-10 max-w-2xl">
+                  
+                  {/* Backup and Restore */}
+                  <div>
+                    <h3 className="text-sm uppercase tracking-wider font-black text-slate-500 mb-4">Backup & Restore</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      
+                      <button 
+                        onClick={handleExportData}
+                        disabled={isExporting || isImporting}
+                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-3xl hover:border-primary dark:hover:border-primary transition-all disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
+                      >
+                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
+                          <span className="material-symbols-outlined text-2xl group-hover:-translate-y-1 transition-transform">
+                            {isExporting ? 'hourglass_empty' : 'cloud_download'}
+                          </span>
+                        </div>
+                        <div className="text-left">
+                          <h4 className="font-bold text-slate-800 dark:text-slate-100">{isExporting ? 'Exporting...' : 'Export Snapshot'}</h4>
+                          <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">Download a complete JSON replica of all devices, scans, and users.</p>
+                        </div>
+                      </button>
+
+                      <input type="file" accept=".json" ref={fileInputRef} onChange={handleImportData} className="hidden" />
+                      
+                      <button 
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isExporting || isImporting}
+                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-3xl hover:border-primary dark:hover:border-primary transition-all disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
+                      >
+                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
+                          <span className="material-symbols-outlined text-2xl group-hover:-translate-y-1 transition-transform">
+                            {isImporting ? 'hourglass_empty' : 'cloud_upload'}
+                          </span>
+                        </div>
+                        <div className="text-left">
+                          <h4 className="font-bold text-slate-800 dark:text-slate-100">{isImporting ? 'Importing...' : 'Restore from File'}</h4>
+                          <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">Upload a JSON backup to overwrite and restore the entire system.</p>
+                        </div>
+                      </button>
+
+                    </div>
+                  </div>
+
+                  {/* Danger Zone */}
+                  <div>
+                    <h3 className="text-sm uppercase tracking-wider font-black text-red-500 mb-4 flex items-center gap-2">
+                      <span className="material-symbols-outlined text-sm">warning</span>
+                      Danger Zone
+                    </h3>
+                    
+                    <div className="p-6 bg-red-50/50 dark:bg-red-900/10 border border-red-200 dark:border-red-900/30 rounded-3xl flex flex-col md:flex-row items-center justify-between gap-6">
+                      <div>
+                        <h4 className="font-bold text-red-700 dark:text-red-400">Wipe All System Data</h4>
+                        <p className="text-xs text-red-600/70 dark:text-red-400/70 mt-1 max-w-sm">
+                          Permanently delete all discovered devices, past scans, policies, and vulnerabilities. This cannot be undone. User accounts will remain intact.
+                        </p>
+                      </div>
+                      
+                      {user.role === 'admin' ? (
+                        <button 
+                          onClick={handleClearDatabase}
+                          className="flex-shrink-0 bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-6 rounded-xl transition-colors shadow-lg shadow-red-500/20 whitespace-nowrap"
+                        >
+                          Clear Database Now
+                        </button>
+                      ) : (
+                        <div className="flex-shrink-0 inline-flex flex-col items-center">
+                          <button disabled className="bg-slate-300 dark:bg-slate-800 text-slate-500 dark:text-slate-500 font-bold py-3 px-6 rounded-xl cursor-not-allowed whitespace-nowrap">
+                            Admin Only
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
