@@ -2,49 +2,139 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const PendingUser = require('../models/PendingUser');
+const { sendOtpEmail } = require('../services/emailService');
 
 const router = express.Router();
 
 const JWT_SECRET = process.env.JWT_SECRET || 'REMOVED';
 
-// Register Route (optional, but good to have)
-router.post('/register', async (req, res) => {
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+const generateOtp = () =>
+  Math.floor(100000 + Math.random() * 900000).toString();
+
+// ─── Signup Step 1 – Request OTP ────────────────────────────────────────────
+router.post('/signup-request', async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
-    const existingUser = await User.findOne({ email });
-    if (existingUser) return res.status(400).json({ error: 'User already exists' });
+    const { name, email, password } = req.body;
 
+    // Validation
+    if (!name || !name.trim())
+      return res.status(400).json({ error: 'Full name is required.' });
+
+    if (!email || !isValidEmail(email))
+      return res.status(400).json({ error: 'A valid email address is required.' });
+
+    if (!password || password.length < 8)
+      return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+
+    // Check if email already registered
+    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    if (existingUser)
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+
+    // Generate OTP and hash password
+    const otp = generateOtp();
     const password_hash = await bcrypt.hash(password, 10);
-    const newUser = new User({ name, email, password_hash, role: role || 'admin' });
-    await newUser.save();
 
-    res.status(201).json({ message: 'User registered successfully' });
-  } catch (error) {
-    res.status(500).json({ error: 'Server error' });
+    // Upsert: replace any previous pending record for this email
+    await PendingUser.deleteOne({ email: email.toLowerCase() });
+    await new PendingUser({
+      name: name.trim(),
+      email: email.toLowerCase(),
+      password_hash,
+      otp,
+    }).save();
+
+    // Send OTP – falls back to console log if SMTP fails
+    try {
+      await sendOtpEmail(email.toLowerCase(), name.trim(), otp);
+    } catch (emailErr) {
+      // Email failed — still allow the flow, log OTP as fallback
+      console.error('[auth/signup-request] Email send failed:', emailErr.message);
+      console.log(`[FALLBACK OTP] To: ${email} | Code: ${otp}`);
+    }
+
+    res.status(200).json({ message: 'Verification code sent. Please check your email.' });
+  } catch (err) {
+    console.error('[auth/signup-request]', err);
+    res.status(500).json({ error: 'Failed to send verification code. Please try again.' });
   }
 });
 
-// Login Route
+// ─── Signup Step 2 – Verify OTP & Create Account ────────────────────────────
+router.post('/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+
+    if (!email || !otp)
+      return res.status(400).json({ error: 'Email and verification code are required.' });
+
+    const pending = await PendingUser.findOne({ email: email.toLowerCase() });
+
+    if (!pending)
+      return res.status(400).json({ error: 'No pending registration found. The code may have expired.' });
+
+    if (pending.otp !== otp.toString().trim())
+      return res.status(400).json({ error: 'Invalid verification code. Please try again.' });
+
+    // Create the real user
+    const newUser = new User({
+      name: pending.name,
+      email: pending.email,
+      password_hash: pending.password_hash,
+      role: pending.role || 'user',
+    });
+    await newUser.save();
+    await PendingUser.deleteOne({ _id: pending._id });
+
+    // Return a JWT so the user is immediately logged in
+    const token = jwt.sign(
+      { id: newUser._id, role: newUser.role },
+      JWT_SECRET,
+      { expiresIn: '1d' }
+    );
+
+    res.status(201).json({
+      message: 'Account created successfully.',
+      token,
+      user: {
+        id: newUser._id,
+        name: newUser.name,
+        email: newUser.email,
+        role: newUser.role,
+      },
+    });
+  } catch (err) {
+    console.error('[auth/verify-otp]', err);
+    // Handle duplicate key (race condition – user registered concurrently)
+    if (err.code === 11000)
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    res.status(500).json({ error: 'Server error. Please try again.' });
+  }
+});
+
+// ─── Login ───────────────────────────────────────────────────────────────────
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email });
-    
-    // Auto-create test user if DB is empty and they are trying to login with an empty DB
+    const user = await User.findOne({ email: email?.toLowerCase() });
+
+    // Auto-create test user if DB is empty
     if (!user) {
       const userCount = await User.countDocuments();
       if (userCount === 0) {
-        // Create an initial user if none exist
         const password_hash = await bcrypt.hash(password, 10);
-        const newUser = new User({ 
-          name: 'Admin User', 
-          email: email, 
-          password_hash, 
-          role: 'admin' 
+        const newUser = new User({
+          name: 'Admin User',
+          email: email.toLowerCase(),
+          password_hash,
+          role: 'admin',
         });
         await newUser.save();
-        
-        // Return token for the newly created user
         const token = jwt.sign({ id: newUser._id, role: newUser.role }, JWT_SECRET, { expiresIn: '1d' });
         return res.json({ token, user: { id: newUser._id, name: newUser.name, email: newUser.email, role: newUser.role } });
       }
@@ -61,7 +151,7 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// Change Password Route
+// ─── Change Password ─────────────────────────────────────────────────────────
 router.post('/change-password', async (req, res) => {
   try {
     const { email, currentPassword, newPassword } = req.body;
@@ -80,18 +170,17 @@ router.post('/change-password', async (req, res) => {
   }
 });
 
-// Update Notification Preferences Route
+// ─── Update Notification Preferences ─────────────────────────────────────────
 router.put('/users/:id/preferences', async (req, res) => {
   try {
     const { notificationPreferences } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    user.notificationPreferences = { 
-      ...user.notificationPreferences, 
-      ...notificationPreferences 
+    user.notificationPreferences = {
+      ...user.notificationPreferences,
+      ...notificationPreferences,
     };
-    
     await user.save();
     res.json({ message: 'Preferences updated successfully', notificationPreferences: user.notificationPreferences });
   } catch (error) {

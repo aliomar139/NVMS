@@ -12,9 +12,11 @@ app.use(express.json({ limit: '50mb' }));
 
 // Models
 const User = require('./models/User');
+const PendingUser = require('./models/PendingUser');
 const Scan = require('./models/Scan');
 const Device = require('./models/Device');
 const Vulnerability = require('./models/Vulnerability');
+
 
 // Database Connection
 mongoose.connect(MONGO_URI)

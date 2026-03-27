@@ -340,7 +340,7 @@ router.post('/scans/start', async (req, res) => {
     const initialStatus = isScheduled ? 'Scheduled' : 'Pending';
 
     const newScan = new Scan({
-      scan_type:    'discovery',
+      scan_type:    effectiveScanType,
       target:       target,
       scan_profile: config.profile,
       triggered_by: triggeredBy || null,
@@ -389,7 +389,7 @@ router.post('/scans/nuclei/start', async (req, res) => {
     };
 
     const newScan = new Scan({
-      scan_type:    'vulnerability',
+      scan_type:    scanType || 'vulnerability',
       target:       target || 'Targeted Context',
       scan_profile: NUCLEI_SCAN_MAP[scanType] || 'Targeted Context',
       triggered_by: triggeredBy || null,

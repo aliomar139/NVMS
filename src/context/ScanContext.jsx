@@ -39,10 +39,10 @@ export const ScanProvider = ({ children }) => {
 
           if (scan.status === 'Completed') {
             title = 'Scan Completed';
-            message = `Discovery scan for ${scan.target_ip} is finished.`;
+            message = `${scan.scan_type || 'Scan'} for ${scan.target || 'target'} is finished.`;
           } else if (scan.status === 'Failed') {
             title = 'Scan Failed';
-            message = `Scan for ${scan.target_ip} failed: ${scan.error_message || 'Unknown error'}`;
+            message = `${scan.scan_type || 'Scan'} for ${scan.target || 'target'} failed: ${scan.error_message || 'Unknown error'}`;
           }
 
           addNotification({
