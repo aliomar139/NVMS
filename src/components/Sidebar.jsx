@@ -9,7 +9,8 @@ const Sidebar = ({ isOpen }) => {
     { path: '/scans-history', icon: 'history', label: 'Scans History' },
     { path: '/policies', icon: 'gpp_maybe', label: 'Policy Management' },
     { path: '/users', icon: 'group', label: 'User Management' },
-    { path: '/reports', icon: 'description', label: 'Shift Reports' },
+    { path: '/reports', icon: 'description', label: 'Submit Report' },
+    { path: '/reports-history', icon: 'history_edu', label: 'Reports History' },
     { path: '/network', icon: 'public', label: 'Network Map' },
     { path: '/logs', icon: 'content_cut', label: 'Audit Logs' },
     { path: '/settings', icon: 'settings', label: 'Settings' }

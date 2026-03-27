@@ -1,14 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ReportForm from '../components/reports/ReportForm';
 import LinkedItems from '../components/reports/LinkedItems';
 
 const ShiftReports = () => {
+  const navigate = useNavigate();
   const [formData, setFormData] = useState({
+    officerId: '',
     officerName: '',
-    shiftDateTime: '',
+    shiftDateTime: new Date().toISOString().slice(0, 16),
     activityLog: '',
     review: false
   });
+
+  useEffect(() => {
+    const savedUser = localStorage.getItem('user');
+    if (savedUser) {
+      const user = JSON.parse(savedUser);
+      setFormData(prev => ({
+        ...prev,
+        officerId: user._id || user.id,
+        officerName: user.name || ''
+      }));
+    }
+  }, []);
 
   const [linkedItems, setLinkedItems] = useState([
     { id: 1, type: 'alert', title: 'Alert ID: #SOC-9921', description: 'Suspicious SSH Login Attempt', icon: 'priority_high', color: 'text-red-500' },
@@ -19,11 +34,33 @@ const ShiftReports = () => {
     setLinkedItems(linkedItems.filter(item => item.id !== id));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // API call would go here
-    console.log('Submitting report:', { ...formData, linkedItems });
-    alert('Report submitted (demo). Check console for payload.');
+    
+    try {
+      const response = await fetch('http://localhost:5000/api/data/reports', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ...formData,
+          linkedScans: linkedItems.filter(i => i.type === 'scan').map(i => i.id),
+          linkedAlerts: linkedItems.filter(i => i.type === 'alert').map(i => i.title)
+        }),
+      });
+
+      if (response.ok) {
+        alert('Report submitted successfully!');
+        navigate('/reports-history'); 
+      } else {
+        const errorData = await response.json();
+        alert(`Error: ${errorData.error || 'Failed to submit report'}`);
+      }
+    } catch (error) {
+      console.error('Error submitting report:', error);
+      alert('Network error - check if server is running.');
+    }
   };
 
   return (

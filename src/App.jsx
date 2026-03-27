@@ -9,6 +9,7 @@ import PolicyManagement from './pages/PolicyManagement';
 import UserManagement from './pages/UserManagement';
 import ScanConfiguration from './pages/ScanConfiguration';
 import ShiftReports from './pages/ShiftReports';
+import ShiftReportsHistory from './pages/ShiftReportsHistory';
 import Login from './pages/Login';
 import DeviceDiscovery from './pages/DeviceDiscovery';
 import DeviceDetails from './pages/DeviceDetails';
@@ -69,6 +70,7 @@ function App() {
                 <Route path="scans" element={<ScanConfiguration />} />
                 <Route path="scans-history" element={<ScansHistory />} />
                 <Route path="reports" element={<ShiftReports />} />
+                <Route path="reports-history" element={<ShiftReportsHistory />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="network" element={<NetworkMap />} />
                 <Route path="logs" element={<AuditLogs />} />

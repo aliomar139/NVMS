@@ -7,6 +7,7 @@ const Vulnerability = require('../models/Vulnerability');
 const User = require('../models/User');
 const Policy = require('../models/Policy');
 const SystemSettings = require('../models/SystemSettings');
+const ShiftReport = require('../models/ShiftReport');
 const { spawn } = require('child_process');
 const xml2js = require('xml2js');
 const fs = require('fs');
@@ -156,6 +157,43 @@ router.delete('/users/:id', async (req, res) => {
       return res.status(404).json({ error: 'User not found.' });
     }
     res.json({ message: 'User deleted successfully.' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Shift Reports
+router.get('/reports', async (req, res) => {
+  try {
+    const reports = await ShiftReport.find()
+      .populate('officerId', 'name email role')
+      .sort({ createdAt: -1 });
+    res.json(reports);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/reports', async (req, res) => {
+  try {
+    const { officerId, officerName, shiftDateTime, activityLog, review, linkedScans, linkedAlerts } = req.body;
+    
+    if (!officerName || !shiftDateTime || !activityLog) {
+      return res.status(400).json({ error: 'Name, Date, and Activity Log are required.' });
+    }
+
+    const newReport = new ShiftReport({
+      officerId,
+      officerName,
+      shiftDateTime,
+      activityLog,
+      review,
+      linkedScans,
+      linkedAlerts
+    });
+
+    await newReport.save();
+    res.status(201).json(newReport);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
