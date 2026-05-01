@@ -36,7 +36,7 @@ const TargetSelection = ({
   const isPartiallySelected = selectedDevices.length > 0 && selectedDevices.length < devices.length;
 
   // Asset categorization logic
-  const webPorts = [80, 443, 8080, 8443, 3000, 5000];
+  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 5000];
   const dbPorts = [3306, 5432, 27017, 1433, 6379, 1521];
   const sshPorts = [22, 2222];
 

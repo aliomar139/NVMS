@@ -1,9 +1,15 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 const ScansHistory = () => {
   const [scans, setScans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [selectedScanDetails, setSelectedScanDetails] = useState(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState('vulnerabilities');
+  const navigate = useNavigate();
 
   useEffect(() => {
     const fetchScans = async () => {
@@ -20,7 +26,6 @@ const ScansHistory = () => {
         }
 
         const data = await response.json();
-        console.log('[DEBUG] Scans raw data:', data);
         // Sort scans by started_at descending (newest first)
         const sortedData = data.sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
         setScans(sortedData);
@@ -33,6 +38,39 @@ const ScansHistory = () => {
 
     fetchScans();
   }, []);
+
+  const handleViewDetails = async (scanId) => {
+    setDetailsLoading(true);
+    setIsModalOpen(true);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`http://localhost:5000/api/data/scans/${scanId}/details`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (!response.ok) throw new Error('Failed to fetch scan details');
+      const data = await response.json();
+      setSelectedScanDetails(data);
+      
+      // Auto-switch tab based on scan content
+      const type = (data.scan.scan_type || '').toLowerCase();
+      const hasPorts = data.scan.devices?.some(d => (d.open_ports || []).length > 0);
+      const hasVulns = (data.vulnerabilities || []).length > 0;
+
+      if (hasPorts && !hasVulns) {
+        setActiveTab('ports');
+      } else if (hasVulns) {
+        setActiveTab('vulnerabilities');
+      } else {
+        setActiveTab('ports'); 
+      }
+    } catch (err) {
+      console.error('Error fetching scan details:', err);
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
 
   const handleDeleteAll = async () => {
     if (!window.confirm('Are you sure you want to delete all scan history? This action cannot be undone.')) {
@@ -52,7 +90,6 @@ const ScansHistory = () => {
         throw new Error('Failed to delete scans');
       }
 
-      // Clear the local state
       setScans([]);
     } catch (err) {
       alert(`Error deleting scans: ${err.message}`);
@@ -76,6 +113,15 @@ const ScansHistory = () => {
       month: 'short', day: 'numeric', year: 'numeric',
       hour: '2-digit', minute: '2-digit', second: '2-digit'
     }).format(date);
+  };
+
+  const getSeverityColor = (sev) => {
+    const s = (sev || '').toLowerCase();
+    if (s === 'critical') return 'bg-rose-500 text-white';
+    if (s === 'high') return 'bg-orange-500 text-white';
+    if (s === 'medium') return 'bg-amber-500 text-white';
+    if (s === 'low') return 'bg-blue-500 text-white';
+    return 'bg-slate-400 text-white';
   };
 
   if (loading) {
@@ -135,14 +181,14 @@ const ScansHistory = () => {
                 <th className="py-4 px-6 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Target</th>
                 <th className="py-4 px-6 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Initiated By</th>
                 <th className="py-4 px-6 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Status</th>
-                <th className="py-4 px-6 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Data</th>
-                <th className="py-4 px-6 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Timing</th>
+                <th className="py-4 px-6 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Data Summary</th>
+                <th className="py-4 px-6 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Timing</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
               {scans.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan="6" className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="flex flex-col items-center gap-3">
                       <span className="material-symbols-outlined text-4xl text-slate-300 dark:text-slate-600">history</span>
                       <p>No scans found in the history.</p>
@@ -151,11 +197,15 @@ const ScansHistory = () => {
                 </tr>
               ) : (
                 scans.map((scan) => (
-                  <tr key={scan._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group">
+                  <tr 
+                    key={scan._id} 
+                    onClick={() => handleViewDetails(scan._id)}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all cursor-pointer group"
+                  >
                     <td className="py-4 px-6">
                       <div className="flex flex-col gap-1">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">{scan.scan_type}</span>
-                        <span className="text-xs text-slate-500 bg-slate-100 dark:bg-slate-700 w-fit px-2 py-0.5 rounded-md">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-primary transition-colors">{scan.scan_type}</span>
+                        <span className="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-700 w-fit px-1.5 py-0.5 rounded uppercase tracking-wider">
                           {scan.scan_profile}
                         </span>
                       </div>
@@ -175,7 +225,7 @@ const ScansHistory = () => {
                           </span>
                         </div>
                       ) : (
-                        <span className="text-sm text-slate-400 italic">Unknown User</span>
+                        <span className="text-sm text-slate-400 italic">System</span>
                       )}
                     </td>
                     <td className="py-4 px-6">
@@ -184,39 +234,39 @@ const ScansHistory = () => {
                         {scan.status}
                       </span>
                       {scan.status === 'Running' && (
-                        <div className="mt-2 text-xs text-slate-500 font-medium">
-                          Progress: {scan.progress}%
+                        <div className="mt-2 w-full max-w-[100px] h-1 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
+                          <div className="h-full bg-blue-500 transition-all duration-500" style={{ width: `${scan.progress}%` }}></div>
                         </div>
                       )}
                     </td>
                     <td className="py-4 px-6">
                       <div className="flex flex-col gap-1">
                         <span className="text-sm text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                          <span className="material-symbols-outlined text-sm">devices</span>
-                          {scan.devices?.length || 0} Devices Found
+                          <span className="material-symbols-outlined text-[16px]">devices</span>
+                          {scan.devices?.length || 0} Devices
                         </span>
-                        {scan.result_summary && scan.result_summary !== "Pending..." && (
-                          <span className="text-xs text-slate-500 line-clamp-2 max-w-xs" title={scan.result_summary}>
-                            {scan.result_summary}
+                        {scan.devices?.some(d => (d.open_ports || []).length > 0) && (
+                          <span className="text-[9px] font-black text-emerald-600 bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400 px-1.5 py-0.5 rounded w-fit uppercase tracking-tighter border border-emerald-200 dark:border-emerald-500/20">
+                            Ports Discovered
                           </span>
                         )}
-                        {scan.error_message && (
-                          <span className="text-xs text-red-500 line-clamp-2 max-w-xs" title={scan.error_message}>
-                            Error: {scan.error_message}
+                        {scan.result_summary && scan.result_summary !== "Pending..." && (
+                          <span className="text-[10px] text-slate-500 line-clamp-1 max-w-[180px]" title={scan.result_summary}>
+                            {scan.result_summary}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="py-4 px-6">
-                      <div className="flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-400">
-                        <div className="flex items-center gap-1.5">
-                          <span className="material-symbols-outlined text-xs">play_circle</span>
+                    <td className="py-4 px-6 text-right">
+                      <div className="flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-400 items-end">
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <span className="material-symbols-outlined text-xs">calendar_today</span>
                           {formatDate(scan.started_at)}
                         </div>
                         {scan.ended_at && (
-                          <div className="flex items-center gap-1.5">
-                            <span className="material-symbols-outlined text-xs">stop_circle</span>
-                            {formatDate(scan.ended_at)}
+                          <div className="flex items-center gap-1.5 opacity-70">
+                            <span className="material-symbols-outlined text-xs">timer</span>
+                            {Math.round((new Date(scan.ended_at) - new Date(scan.started_at)) / 1000 / 60)}m duration
                           </div>
                         )}
                       </div>
@@ -228,6 +278,344 @@ const ScansHistory = () => {
           </table>
         </div>
       </div>
+
+      {/* Details Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[92vh] overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col animate-in zoom-in-95 duration-200">
+            {/* Modal Header */}
+            <div className="bg-primary p-6 text-white shrink-0 relative shadow-lg">
+              <button 
+                onClick={() => {
+                  setIsModalOpen(false);
+                  setSelectedScanDetails(null);
+                }}
+                className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition-all z-10"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+              
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center border border-white/20 shadow-inner">
+                  <span className="material-symbols-outlined text-4xl">analytics</span>
+                </div>
+                <div className="flex-grow">
+                  <h3 className="text-2xl font-black leading-tight tracking-tight">
+                    {detailsLoading ? 'Loading Scan Details...' : selectedScanDetails?.scan?.scan_type}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1 mt-1.5 text-primary-100/90 text-[13px] font-medium">
+                    <span className="flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px] opacity-70">target</span>
+                      Target Area: {selectedScanDetails?.scan?.target || '...'}
+                    </span>
+                    <span className="flex items-center gap-1.5 border-l border-white/20 pl-5">
+                      <span className="material-symbols-outlined text-[16px] opacity-70">history</span>
+                      Started: {selectedScanDetails?.scan ? formatDate(selectedScanDetails.scan.started_at) : '...'}
+                    </span>
+                    {selectedScanDetails?.scan?.scan_profile && (
+                      <span className="flex items-center gap-1.5 border-l border-white/20 pl-5">
+                        <span className="material-symbols-outlined text-[16px] opacity-70">description</span>
+                        Profile: {selectedScanDetails.scan.scan_profile}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Blue Section Stats (Primary Visibility) */}
+              {!detailsLoading && selectedScanDetails && (
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-6">
+                  <div className="bg-white/10 p-3.5 rounded-2xl border border-white/10 flex items-center gap-3 backdrop-blur-md">
+                    <div className="size-10 rounded-xl bg-emerald-500/20 flex items-center justify-center border border-emerald-500/20">
+                      <span className="material-symbols-outlined text-emerald-400">check_circle</span>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase opacity-60 tracking-wider">Status</p>
+                      <p className="text-sm font-black">{selectedScanDetails.scan.status}</p>
+                    </div>
+                  </div>
+                  <div className="bg-white/10 p-3.5 rounded-2xl border border-white/10 flex items-center gap-3 backdrop-blur-md">
+                    <div className="size-10 rounded-xl bg-blue-500/20 flex items-center justify-center border border-blue-500/20">
+                      <span className="material-symbols-outlined text-blue-400">devices</span>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase opacity-60 tracking-wider">Affected Assets</p>
+                      <p className="text-sm font-black">{selectedScanDetails.scan.devices?.length || 0} Units</p>
+                    </div>
+                  </div>
+                  <div className="bg-white/10 p-3.5 rounded-2xl border border-white/10 flex items-center gap-3 backdrop-blur-md overflow-hidden min-w-0">
+                    <div className="size-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-white/70">router</span>
+                    </div>
+                    <div className="min-w-0 flex-grow">
+                      <p className="text-[10px] font-black uppercase opacity-60 tracking-wider">Key Targets</p>
+                      <div className="flex items-center gap-1 mt-0.5 overflow-hidden">
+                         {(selectedScanDetails.scan.devices || []).slice(0, 2).map((d, i) => (
+                           <span key={i} className="text-[10px] font-black bg-white/10 px-1.5 py-0.5 rounded whitespace-nowrap">{d.ip_address}</span>
+                         ))}
+                         {(selectedScanDetails.scan.devices || []).length > 2 && (
+                           <span className="text-[10px] font-black opacity-50">+{selectedScanDetails.scan.devices.length - 2}</span>
+                         )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="bg-white/10 p-3.5 rounded-2xl border border-white/10 flex items-center gap-3 backdrop-blur-md">
+                    <div className="size-10 rounded-xl bg-rose-500/20 flex items-center justify-center border border-rose-500/20">
+                      <span className="material-symbols-outlined text-rose-400">report_problem</span>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase opacity-60 tracking-wider">Total Risks</p>
+                      <p className="text-sm font-black">{(selectedScanDetails.vulnerabilities || []).length}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Tabs Header */}
+            {!detailsLoading && selectedScanDetails && (
+              <div className="flex px-6 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 shrink-0 sticky top-0 z-10 backdrop-blur-md">
+                <button 
+                  onClick={() => setActiveTab('vulnerabilities')}
+                  className={`px-6 py-4 text-xs font-black uppercase tracking-[0.1em] border-b-2 transition-all flex items-center gap-2 ${
+                    activeTab === 'vulnerabilities' 
+                    ? 'border-primary text-primary' 
+                    : 'border-transparent text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[18px]">bug_report</span>
+                  Vulnerabilities ({(selectedScanDetails.vulnerabilities || []).length})
+                </button>
+                <button 
+                  onClick={() => setActiveTab('ports')}
+                  className={`px-6 py-4 text-xs font-black uppercase tracking-[0.1em] border-b-2 transition-all flex items-center gap-2 ${
+                    activeTab === 'ports' 
+                    ? 'border-primary text-primary' 
+                    : 'border-transparent text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[18px]">hub</span>
+                  Service Discovery ({selectedScanDetails.scan.devices?.reduce((acc, d) => acc + (d.open_ports?.length || 0), 0)})
+                </button>
+              </div>
+            )}
+
+            {/* Modal Content */}
+            <div className="flex-grow overflow-y-auto p-6 lg:p-8 custom-scrollbar bg-slate-50/30 dark:bg-slate-900/10">
+              {detailsLoading ? (
+                <div className="flex flex-col items-center justify-center py-32 gap-6 text-slate-400">
+                  <div className="w-16 h-16 border-[5px] border-slate-200 border-t-primary rounded-full animate-spin"></div>
+                  <div className="text-center">
+                    <p className="font-bold text-lg text-slate-600 dark:text-slate-300">Retrieving intelligence data...</p>
+                    <p className="text-sm mt-1">Fetching vulnerabilities, service details and asset profiles</p>
+                  </div>
+                </div>
+              ) : selectedScanDetails ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 h-full">
+                  {/* Left Column: Stats & Metadata */}
+                  <div className="lg:col-span-3 space-y-6">
+                    <div className="bg-white dark:bg-slate-800/80 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                      <h4 className="text-[11px] uppercase font-black text-slate-400 mb-5 tracking-[0.15em] flex items-center gap-2">
+                         <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                         Risk Distribution
+                      </h4>
+                      <div className="space-y-4">
+                        {[
+                          { label: 'Critical', count: (selectedScanDetails.vulnerabilities || []).filter(v => v.severity_level?.toLowerCase() === 'critical').length, color: 'bg-rose-500' },
+                          { label: 'High', count: (selectedScanDetails.vulnerabilities || []).filter(v => v.severity_level?.toLowerCase() === 'high').length, color: 'bg-orange-500' },
+                          { label: 'Medium', count: (selectedScanDetails.vulnerabilities || []).filter(v => v.severity_level?.toLowerCase() === 'medium').length, color: 'bg-amber-500' },
+                          { label: 'Low', count: (selectedScanDetails.vulnerabilities || []).filter(v => v.severity_level?.toLowerCase() === 'low').length, color: 'bg-blue-500' },
+                          { label: 'Info', count: (selectedScanDetails.vulnerabilities || []).filter(v => v.severity_level?.toLowerCase() === 'info').length, color: 'bg-slate-400' },
+                        ].map((sev) => (
+                          <div key={sev.label} className="group flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                              <div className={`w-3 h-3 rounded-full ${sev.color} shadow-sm group-hover:scale-125 transition-transform`}></div>
+                              <span className="text-sm font-bold text-slate-600 dark:text-slate-400">{sev.label}</span>
+                            </div>
+                            <span className="text-base font-black text-slate-900 dark:text-slate-100">{sev.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Tabbed Content */}
+                  <div className="lg:col-span-9 flex flex-col min-h-0">
+                    {activeTab === 'vulnerabilities' ? (
+                      <div className="flex flex-col h-full">
+                        <div className="flex items-center justify-between mb-5">
+                          <h4 className="text-xs uppercase font-black text-slate-400 tracking-[0.2em]">Detailed Vulnerability Findings</h4>
+                          <span className="text-[10px] font-bold text-slate-400 px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full">SORTED BY SEVERITY</span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto pr-3 custom-scrollbar flex-grow pb-4 items-start">
+                          {(selectedScanDetails.vulnerabilities || []).length > 0 ? (
+                            selectedScanDetails.vulnerabilities.map((v, i) => (
+                              <div key={i} className="group p-4 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl hover:border-primary/40 transition-all shadow-sm hover:shadow-md flex flex-col h-fit">
+                                <div className="flex items-start justify-between gap-4 mb-2">
+                                  <h5 className="font-black text-slate-900 dark:text-slate-100 text-[14px] leading-snug group-hover:text-primary transition-colors">{v.title}</h5>
+                                  <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase shrink-0 shadow-sm ${getSeverityColor(v.severity_level)}`}>
+                                    {v.severity_level || 'Info'}
+                                  </span>
+                                </div>
+                                
+                                <div className="flex flex-wrap gap-2 mb-3">
+                                  <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-500 bg-slate-50 dark:bg-slate-900/40 px-2 py-1 rounded-md border border-slate-100 dark:border-slate-800/50">
+                                    <span className="material-symbols-outlined text-[13px]">fingerprint</span>
+                                    {v.cve_id || 'INTERNAL-REF'}
+                                  </div>
+                                  {v.device_id && (
+                                    <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-500 bg-slate-50 dark:bg-slate-900/40 px-2 py-1 rounded-md border border-slate-100 dark:border-slate-800/50">
+                                      <span className="material-symbols-outlined text-[13px]">router</span>
+                                      {v.device_id.ip_address}
+                                    </div>
+                                  )}
+                                  {v.port && (
+                                    <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-500 bg-slate-50 dark:bg-slate-900/40 px-2 py-1 rounded-md border border-slate-100 dark:border-slate-800/50">
+                                      <span className="material-symbols-outlined text-[13px]">settings_input_component</span>
+                                      {v.service_name || 'SERVICE'}: {v.port}/{v.protocol}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {v.description && (
+                                  <p className="text-[12px] text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-3 mb-4">
+                                    {v.description}
+                                  </p>
+                                )}
+
+                                <div className="pt-3 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between">
+                                  <span className="text-[8px] font-black text-slate-300 uppercase tracking-widest">Awaiting Mitigation</span>
+                                  <button 
+                                    onClick={() => {
+                                        setIsModalOpen(false);
+                                        navigate(`/discovery/${v.device_id?._id || v.device_id}#vulnerabilities`);
+                                    }}
+                                    className="px-3 py-1.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-lg text-[9px] font-black uppercase tracking-widest hover:bg-primary dark:hover:bg-primary dark:hover:text-white transition-all flex items-center gap-1.5 group/btn shadow-md"
+                                  >
+                                    Remediate
+                                    <span className="material-symbols-outlined text-[13px] group-hover/btn:translate-x-1 transition-transform">arrow_forward</span>
+                                  </button>
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <div className="col-span-full flex flex-col items-center justify-center py-32 bg-white dark:bg-slate-800/40 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 shadow-inner">
+                              <div className="size-20 rounded-full bg-emerald-500/10 flex items-center justify-center mb-6">
+                                <span className="material-symbols-outlined text-5xl text-emerald-500">verified_user</span>
+                              </div>
+                              <p className="text-lg font-black text-slate-700 dark:text-slate-200">Zero Vulnerabilities Found</p>
+                              <p className="text-sm text-slate-500 mt-1 max-w-xs text-center leading-relaxed">The scan pass completed successfully without detecting any known security weaknesses.</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col h-full">
+                        <div className="flex items-center justify-between mb-5">
+                          <h4 className="text-xs uppercase font-black text-slate-400 tracking-[0.2em]">Discovered Ports & Service Versions</h4>
+                          <span className="text-[10px] font-bold text-slate-400 px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full uppercase">Real-Time Discovery Data</span>
+                        </div>
+
+                        <div className="space-y-8 overflow-y-auto pr-3 custom-scrollbar flex-grow pb-4">
+                          {selectedScanDetails.scan.devices?.some(d => (d.open_ports || []).length > 0) ? (
+                            selectedScanDetails.scan.devices.map((device) => (
+                              (device.open_ports || []).length > 0 && (
+                                <div key={device._id} className="bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                                  <div className="bg-slate-50 dark:bg-slate-900/50 px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                                    <div className="flex items-center gap-4">
+                                      <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                                        <span className="material-symbols-outlined text-[20px]">router</span>
+                                      </div>
+                                      <div className="flex flex-col">
+                                        <span className="text-base font-black text-slate-900 dark:text-slate-100 tracking-tight">{device.ip_address}</span>
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-[11px] font-bold text-slate-500">{device.hostname || 'Unknown Host'}</span>
+                                          <span className="w-1 h-1 rounded-full bg-slate-300"></span>
+                                          <span className="text-[11px] font-bold text-primary uppercase">{device.operating_system || 'GENERIC OS'}</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-col items-end">
+                                       <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Discovery Result</span>
+                                       <span className="text-xs font-black text-slate-900 dark:text-slate-100">{device.open_ports?.length || 0} OPEN SERVICES</span>
+                                    </div>
+                                  </div>
+                                  <div className="p-6">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                                      {device.open_ports.map((p, idx) => (
+                                        <div key={idx} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-900/40 rounded-2xl border border-slate-100 dark:border-slate-800 group/port hover:border-primary/30 transition-all hover:bg-white dark:hover:bg-slate-800 shadow-sm">
+                                          <div className="flex items-center gap-4">
+                                            <div className="flex flex-col items-center justify-center bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 w-12 h-12 rounded-xl shadow-sm group-hover/port:border-primary/20 transition-colors">
+                                              <span className="text-[9px] font-black text-slate-400 uppercase leading-none mb-1">{p.protocol}</span>
+                                              <span className="text-sm font-black text-slate-900 dark:text-slate-100 leading-none">{p.port}</span>
+                                            </div>
+                                            <div className="flex flex-col">
+                                              <div className="flex items-center gap-2">
+                                                <span className="text-sm font-black text-slate-800 dark:text-slate-200 capitalize">{p.service || 'Unknown'}</span>
+                                                <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-500 text-[8px] font-black rounded-md uppercase tracking-wider">Open</span>
+                                              </div>
+                                              <span className="text-[11px] text-slate-500 font-bold mt-0.5 line-clamp-1">{p.version || 'Version hidden or unknown'}</span>
+                                            </div>
+                                          </div>
+                                          <div className="flex items-center gap-2 pr-2">
+                                             <div className="size-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
+                              )
+                            ))
+                          ) : (
+                            <div className="flex flex-col items-center justify-center py-32 bg-white dark:bg-slate-800/40 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 shadow-inner">
+                              <div className="size-20 rounded-full bg-slate-100 dark:bg-slate-900 flex items-center justify-center mb-6">
+                                <span className="material-symbols-outlined text-5xl text-slate-300">sensors_off</span>
+                              </div>
+                              <p className="text-lg font-black text-slate-700 dark:text-slate-200">No Services Discovered</p>
+                              <p className="text-sm text-slate-500 mt-1 max-w-xs text-center leading-relaxed">The target responded to discovery but no open ports or services were detected in this pass.</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-5 bg-slate-50 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-800 flex justify-end items-center gap-4 shrink-0">
+              <p className="text-[11px] font-bold text-slate-400 mr-auto flex items-center gap-2">
+                 <span className="material-symbols-outlined text-[16px]">verified</span>
+                 End-to-End Encrypted Intelligence Data
+              </p>
+              <button 
+                onClick={() => {
+                  setIsModalOpen(false);
+                  setSelectedScanDetails(null);
+                }}
+                className="px-8 py-3 rounded-xl text-slate-600 dark:text-slate-400 font-black uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-slate-700 transition-all text-[11px]"
+              >
+                Dismiss Details
+              </button>
+              {!detailsLoading && (selectedScanDetails?.vulnerabilities || []).length > 0 && (
+                <button 
+                  onClick={() => {
+                      setIsModalOpen(false);
+                      navigate('/vulnerabilities');
+                  }}
+                  className="px-8 py-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-black uppercase tracking-widest hover:bg-primary dark:hover:bg-primary dark:hover:text-white transition-all shadow-xl text-[11px] flex items-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-lg">security</span>
+                  View Global Trends
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

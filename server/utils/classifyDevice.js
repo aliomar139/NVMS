@@ -116,7 +116,7 @@ function classifyDevice({ hostname = '', vendor = '', os = '', ports = [], servi
 
   // ── 5. Open Port Rules ────────────────────────────────────────────────────────
   const portSets = {
-    Server:      [22, 80, 443, 3306, 5432, 8080, 8443, 21, 25, 110, 143, 389, 636, 3389],
+    Server:      [22, 80, 443, 3306, 5432, 8080, 8580, 8443, 21, 25, 110, 143, 389, 636, 3389],
     Network:     [53, 67, 68, 161, 162, 830, 179], // DNS, DHCP, SNMP, NETCONF, BGP
     IoT:         [554, 1883, 8883, 9100, 5683, 502], // RTSP, MQTT, printer, CoAP, Modbus
     Workstation: [135, 139, 445, 5900, 3389], // Windows SMB/RDP/VNC

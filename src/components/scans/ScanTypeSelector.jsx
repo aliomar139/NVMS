@@ -4,7 +4,7 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
   // Analyze current selection for smart hints
   const selectedDevicesData = devices.filter(d => selectedDevices.includes(d.id));
   
-  const webPorts = [80, 443, 8080, 8443, 3000, 5000];
+  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 5000];
   const dbPorts = [3306, 5432, 27017, 1433, 6379, 1521];
   const sshPorts = [22, 2222];
   
@@ -30,7 +30,7 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
       id: 'web', 
       label: 'Web Validation', 
       description: 'Runs web-focused checks only against generated HTTP/HTTPS targets.',
-      bestFor: 'hosts with ports like 80, 443, 8080',
+      bestFor: 'hosts with ports like 80, 443, 8580',
       hint: hasWebTargets ? 'Highly Relevant' : null
     },
     { 
@@ -55,8 +55,8 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
     { 
       id: 'dvwa', 
       label: 'DVWA Vulnerability Scan', 
-      description: 'Tailored assessment for DVWA lab environment (port 8080).',
-      bestFor: '192.168.0.116:8080',
+      description: 'Tailored assessment for DVWA lab environment (port 8580).',
+      bestFor: '192.168.0.116:8580',
       badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-200 dark:border-rose-500/30',
       badge: 'Lab Env'
     },

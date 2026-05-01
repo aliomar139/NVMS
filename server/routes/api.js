@@ -37,25 +37,49 @@ function untrackProcess(scanId, proc) {
 
 /**
  * Helper to fetch the triggering user and send an email notification.
+ * Respects the user's notificationPreferences — including the master kill-switch.
  */
 async function notifyScanUser(scanId) {
   try {
     const scan = await Scan.findById(scanId).populate('triggered_by');
     const recipientEmail = scan.triggered_by_email || (scan.triggered_by && scan.triggered_by.email);
-    
-    if (recipientEmail) {
-      const details = {
-        scanType: scan.scan_type,
-        status: scan.status,
-        target: scan.target_ip || scan.target,
-        resultSummary: scan.result_summary,
-        errorMessage: scan.error_message,
-        scanId: scan._id
-      };
-      await sendScanNotification(recipientEmail, details);
-    } else {
+    if (!recipientEmail) {
       console.warn(`[notifyScanUser] Skipping notification for scan ${scanId}: No recipient email found.`);
+      return;
     }
+
+    // Fetch latest user prefs from DB
+    const user = await User.findOne({ email: recipientEmail });
+    if (user) {
+      const prefs = user.notificationPreferences || {};
+
+      // Master kill-switch — if disabled, skip all notifications
+      if (prefs.emailNotificationsEnabled === false) {
+        console.log(`[notifyScanUser] Email notifications disabled for ${recipientEmail}. Skipping.`);
+        return;
+      }
+
+      // Per-event checks
+      const status = scan.status;
+      if (status === 'Completed' && prefs.emailOnSuccess === false) {
+        console.log(`[notifyScanUser] emailOnSuccess disabled for ${recipientEmail}. Skipping.`);
+        return;
+      }
+      if ((status === 'Failed' || status === 'Cancelled') && prefs.emailOnFailure === false) {
+        console.log(`[notifyScanUser] emailOnFailure disabled for ${recipientEmail}. Skipping.`);
+        return;
+      }
+    }
+
+    const details = {
+      scanType: scan.scan_type,
+      status: scan.status,
+      target: scan.target_ip || scan.target,
+      resultSummary: scan.result_summary,
+      errorMessage: scan.error_message,
+      scanId: scan._id
+    };
+    await sendScanNotification(recipientEmail, details);
   } catch (err) {
     console.error('[notifyScanUser] Error:', err.message);
   }
@@ -470,6 +494,23 @@ router.get('/scans/:id/status', async (req, res) => {
       return res.status(404).json({ error: 'Scan not found.' });
     }
     res.json(scan);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 2b. Get full scan details (scan + vulns + devices) for the detail view
+router.get('/scans/:id/details', async (req, res) => {
+  try {
+    const scan = await Scan.findById(req.params.id)
+      .populate('devices')
+      .populate('triggered_by', 'name email role');
+    if (!scan) {
+      return res.status(404).json({ error: 'Scan not found.' });
+    }
+    const vulnerabilities = await Vulnerability.find({ scan_id: scan._id })
+      .populate('device_id', 'ip_address hostname');
+    res.json({ scan, vulnerabilities });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -1693,7 +1734,7 @@ async function runNucleiTargetedScan(scanId, payload) {
     await Scan.findByIdAndUpdate(scanId, { devices: devices.map(d => d._id) });
 
     // 2. Generate Contextual Targets
-    const webPorts = [80, 443, 8080, 8443, 8000, 8888, 3000, 5000];
+    const webPorts = [80, 443, 8080, 8580, 8443, 8000, 8888, 3000, 5000];
     const webTargetsMap = new Map();
     const networkTargetsMap = new Map();
     const discoveredWebTags = new Set();
@@ -1704,12 +1745,11 @@ async function runNucleiTargetedScan(scanId, payload) {
       const devId = device._id.toString();
       const ip = device.ip_address;
       
-      // Ensure DVWA scans only target devices that have port 8080 discovered
+      // Specialized logic for DVWA Lab Mode
       if (payload.scanType === 'DVWA Vulnerability Scan') {
-         const has8080 = openPorts.some(p => parseInt(p.port, 10) === 8080);
-         if (!has8080) continue; 
-         // Force focus to only port 8080 for this specific scanner mode
-         openPorts = [{ port: 8080, service: 'http', protocol: 'tcp' }];
+         // We implicitly trust that port 8580 is the target for DVWA mode on any selected device
+         // This ensures scans don't fail if the user hasn't re-run a port discovery scan yet.
+         openPorts = [{ port: 8580, service: 'http', protocol: 'tcp' }];
       }
 
       for (const p of openPorts) {
@@ -1718,7 +1758,7 @@ async function runNucleiTargetedScan(scanId, payload) {
 
         // Specialized Filtering for DVWA Test Profile
         if (payload.scanType === 'DVWA Vulnerability Scan') {
-           if (portNum !== 8080) continue;
+           if (portNum !== 8580) continue;
            // We do not hardcode the IP block so the user can deploy DVWA anywhere mapped
         }
 
@@ -1779,7 +1819,7 @@ async function runNucleiTargetedScan(scanId, payload) {
         selectedNetTemplates = ['cve', ...discoveredNetTags];
         break;
       case 'DVWA Vulnerability Scan':
-        selectedWebTemplates = ['cve', 'exposure', 'misconfig', 'default-login'];
+        selectedWebTemplates = ['cve', 'exposure', 'misconfig', 'default-login', 'vuln', 'tech'];
         break;
       case 'Deep Validation':
         selectedWebTemplates = ['http', 'exposure', 'misconfig', 'tech', 'vuln', 'cve', 'default-login', ...discoveredWebTags];
@@ -1842,17 +1882,12 @@ async function runNucleiTargetedScan(scanId, payload) {
         }
 
         let tagsArg = templates.join(',');
-        let finalArgs = [];
-        if (payload.scanType === 'DVWA Vulnerability Scan') {
-           finalArgs = ['-l', targetFile, '-tags', tagsArg];
-        } else {
-           finalArgs = [
-             '-l', targetFile,
-             '-jsonl', '-nc', '-nmhe',
-             '-c', concurrency, '-timeout', timeout, '-retries', retries,
-             '-tags', tagsArg
-           ];
-        }
+        const finalArgs = [
+          '-l', targetFile,
+          '-jsonl', '-nc', '-nmhe',
+          '-c', concurrency, '-timeout', timeout, '-retries', retries,
+          '-tags', tagsArg
+        ];
 
         const cmdStr = `nuclei ${finalArgs.join(' ')}`;
         console.log(`[NUCLEI SCAN] Executing on ${kind} targets: ${cmdStr}`);

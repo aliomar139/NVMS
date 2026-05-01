@@ -6,6 +6,7 @@ const userSchema = new mongoose.Schema({
   password_hash: { type: String, required: true },
   role: { type: String, required: true },
   notificationPreferences: {
+    emailNotificationsEnabled: { type: Boolean, default: true },
     emailOnSuccess: { type: Boolean, default: true },
     emailOnFailure: { type: Boolean, default: true },
     emailOnCriticalVuln: { type: Boolean, default: true }

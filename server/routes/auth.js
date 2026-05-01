@@ -170,6 +170,17 @@ router.post('/change-password', async (req, res) => {
   }
 });
 
+// ─── Get Notification Preferences ────────────────────────────────────────────
+router.get('/users/:id/preferences', async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id).select('notificationPreferences');
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ notificationPreferences: user.notificationPreferences });
+  } catch (error) {
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // ─── Update Notification Preferences ─────────────────────────────────────────
 router.put('/users/:id/preferences', async (req, res) => {
   try {
