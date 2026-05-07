@@ -104,6 +104,21 @@ router.delete('/devices/:id', async (req, res) => {
   }
 });
 
+router.patch('/devices/:id', async (req, res) => {
+  try {
+    const { open_ports } = req.body;
+    const updated = await Device.findByIdAndUpdate(
+      req.params.id,
+      { open_ports },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Device not found.' });
+    res.json(updated);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get('/scans', async (req, res) => {
   try {
     const scans = await Scan.find().populate('devices').populate('triggered_by', 'name email role');
@@ -682,18 +697,6 @@ async function runQuickScan(scanId, target) {
   }
 }
 
-// ─── FULL SCAN (Ports & OS) — nmap -sV -O --open -T4 ─────────────────────────
-// Scans the whole target range for open ports and OS fingerprints.
-// Each discovered host gets its open_ports stored in MongoDB and policy
-// violations are created as vulnerabilities — same as a per-device port scan
-// but applied across all devices in the subnet in one pass.
-async function runFullPortScan(scanId, target) {
-  await _runRangePortScan(scanId, target, {
-    label:   'FULL PORT SCAN',
-    command: ['-sV', '-O', '--open', '-T4', '-oX', '-', target],
-    profile: 'nmap -sV -O --open -T4'
-  });
-}
 
 // ─── DEEP DISCOVERY (Aggressive) — runs sequentially on all found devices ──────────────────────────
 async function runDeepDiscoveryScan(scanId, target) {
@@ -1476,212 +1479,355 @@ router.post('/scans/portscan', async (req, res) => {
   }
 });
 
-// 2. Async aggressive scanner — runs nmap -A on a single IP and enriches the Device document
+/**
+ * SHARED HELPER: probePortsAndOS
+ * 
+ * Probes a single IP for all ports with service/version detection and OS detection.
+ * Used by both Device Details port scan and Full Scan (Ports & OS).
+ * 
+ * Returns: { device, violationCount, error }
+ *   - device: upserted Device document
+ *   - violationCount: number of policy violations created
+ *   - error: error message if any
+ */
+async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
+  return new Promise(async (resolve) => {
+    try {
+      console.log(`\n[${label}] Probing: ${target}`);
+      
+      // Run: nmap -p- (all ports) -sV (service version) -O (OS detection) --open (filter to open only)
+      const nmapProcess = spawn('nmap', ['-p-', '-sV', '-O', '--open', '-oX', '-', target]);
+      trackProcess(scanId, nmapProcess);
+
+      let xmlOutput = '';
+      let errorOutput = '';
+
+      nmapProcess.stdout.on('data', (data) => { xmlOutput += data.toString(); });
+      nmapProcess.stderr.on('data', (data) => {
+        const line = data.toString().trim();
+        if (line) console.log(`[${label} progress]:`, line);
+        errorOutput += data.toString();
+      });
+
+      nmapProcess.on('error', async (err) => {
+        untrackProcess(scanId, nmapProcess);
+        console.error(`[${label}] Failed to start nmap:`, err.message);
+        resolve({ device: null, violationCount: 0, error: `Failed to start nmap: ${err.message}` });
+      });
+
+      nmapProcess.on('close', async (code) => {
+        untrackProcess(scanId, nmapProcess);
+        console.log(`[${label}] Nmap exited with code:`, code);
+
+        if (code !== 0) {
+          return resolve({ device: null, violationCount: 0, error: `Nmap exited with code ${code}: ${errorOutput}` });
+        }
+
+        if (xmlOutput.length < 10) {
+          return resolve({ device: null, violationCount: 0, error: 'No nmap output' });
+        }
+
+        const parser = new xml2js.Parser();
+        parser.parseString(xmlOutput, async (err, result) => {
+          if (err) {
+            return resolve({ device: null, violationCount: 0, error: `XML parse error: ${err.message}` });
+          }
+
+          try {
+            const hostNode = result.nmaprun && result.nmaprun.host && result.nmaprun.host[0];
+            if (!hostNode) {
+              return resolve({ device: null, violationCount: 0, error: 'No host found in scan output' });
+            }
+
+            // ── Extract Hostname ────────────────────────────────────────────────
+            let detectedHostname = null;
+            if (hostNode.hostnames && hostNode.hostnames[0] && hostNode.hostnames[0].hostname) {
+              const hnNode = hostNode.hostnames[0].hostname[0];
+              detectedHostname = hnNode.$ ? hnNode.$.name : null;
+            }
+
+            // ── Extract MAC & Vendor ────────────────────────────────────────────
+            let detectedMac = null;
+            let detectedVendor = null;
+            const addressNodes = hostNode.address || [];
+            const macNode = addressNodes.find(a => a.$.addrtype === 'mac');
+            if (macNode) {
+              detectedMac = macNode.$.addr;
+              detectedVendor = macNode.$.vendor || null;
+            }
+
+            // ── Extract OS Guess ────────────────────────────────────────────────
+            let detectedOS = null;
+            if (hostNode.os && hostNode.os[0] && hostNode.os[0].osmatch) {
+              // Take the highest-accuracy OS match
+              const best = hostNode.os[0].osmatch.sort((a, b) =>
+                parseInt(b.$.accuracy, 10) - parseInt(a.$.accuracy, 10)
+              )[0];
+              if (best) detectedOS = best.$.name;
+            }
+
+            // ── Extract Open Ports ──────────────────────────────────────────────
+            const rawPorts = (hostNode.ports && hostNode.ports[0] && hostNode.ports[0].port) || [];
+            const openPorts = rawPorts
+              .filter(p => p.state && p.state[0] && p.state[0].$.state === 'open')
+              .map(p => ({
+                port:     parseInt(p.$.portid, 10),
+                protocol: p.$.protocol || 'tcp',
+                state:    'Open',
+                service:  p.service && p.service[0] ? (p.service[0].$.name || 'Unknown') : 'Unknown',
+                version:  p.service && p.service[0]
+                          ? [p.service[0].$.product, p.service[0].$.version].filter(Boolean).join(' ') || '—'
+                          : '—',
+              }));
+
+            console.log(`[${label}] ${target}: Hostname=${detectedHostname}, MAC=${detectedMac}, OS=${detectedOS}, Ports=${openPorts.length}`);
+
+            // ── Fetch existing device data to preserve historical info ──
+            let existingDevice = null;
+            if (deviceId) {
+              existingDevice = await Device.findById(deviceId);
+            } else {
+              existingDevice = await Device.findOne({ ip_address: target });
+            }
+
+            // ── Build update payload — only update fields that nmap actually found ──
+            // Preserve existing values for fields we didn't detect to avoid losing info
+            const deviceUpdate = {
+              open_ports: openPorts,  // Always update ports to current scan results
+              last_seen: new Date()
+            };
+            
+            // Only update hostname if we detected a new one, otherwise keep existing
+            if (detectedHostname) {
+              deviceUpdate.hostname = detectedHostname;
+            } else if (existingDevice?.hostname && existingDevice.hostname !== 'Unknown') {
+              deviceUpdate.hostname = existingDevice.hostname;  // Preserve existing
+            }
+            
+            // Only update MAC if we detected it
+            if (detectedMac) {
+              deviceUpdate.mac_address = detectedMac;
+            } else if (existingDevice?.mac_address && existingDevice.mac_address !== 'Unknown') {
+              deviceUpdate.mac_address = existingDevice.mac_address;  // Preserve existing
+            }
+            
+            // Only update OS if we detected it (prefer actual OS over vendor)
+            if (detectedOS) {
+              deviceUpdate.operating_system = detectedOS;
+            } else if (detectedVendor && detectedVendor !== 'Unknown') {
+              deviceUpdate.operating_system = detectedVendor;
+            } else if (existingDevice?.operating_system && existingDevice.operating_system !== 'Unknown OS') {
+              deviceUpdate.operating_system = existingDevice.operating_system;  // Preserve existing
+            }
+
+            // Save enriched data to Device with merge-friendly logic
+            let targetDevice;
+            if (deviceId) {
+              targetDevice = await Device.findByIdAndUpdate(deviceId, deviceUpdate, { new: true });
+            } else {
+              targetDevice = await Device.findOneAndUpdate({ ip_address: target }, deviceUpdate, { new: true, upsert: true });
+            }
+
+            // ── Policy Violation Logic ──
+            let violationCount = 0;
+            try {
+              // Clean up previous policy violations for this device
+              await Vulnerability.deleteMany({
+                device_id: targetDevice._id,
+                cve_id: { $regex: /^POLICY-/ }
+              });
+
+              // Find all policies that indicate a port should be blocked
+              const policies = await Policy.find({
+                status: { $regex: /^(Denied|Closed|Block|Blocked)$/i }
+              });
+
+              const newVulns = [];
+              for (const portInfo of openPorts) {
+                const matchedPolicy = policies.find(p => {
+                  if (p.port !== portInfo.port) return false;
+                  const pl = (p.protocol || '').toLowerCase();
+                  const pr = (portInfo.protocol || '').toLowerCase();
+                  const sv = (portInfo.service || '').toLowerCase();
+                  return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
+                });
+                if (matchedPolicy) {
+                  newVulns.push({
+                    scan_id: scanId,
+                    device_id: targetDevice._id,
+                    policy_id: matchedPolicy._id,
+                    title: `[${matchedPolicy.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
+                    cve_id: `POLICY-${(matchedPolicy.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
+                    severity_level: matchedPolicy.violation_risk_level || 'High',
+                    cvss_score: matchedPolicy.violation_risk_level === 'Critical' ? 10.0
+                              : matchedPolicy.violation_risk_level === 'High'     ? 7.5
+                              : matchedPolicy.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
+                    port: portInfo.port,
+                    protocol: portInfo.protocol,
+                    service_name: portInfo.service,
+                    description: `The port ${portInfo.port} (${portInfo.protocol}) is open but your security policy dictates it should be ${matchedPolicy.status}.`,
+                    evidence: `Detected via ${label}. Matches policy ID ${matchedPolicy.policy_id}.`,
+                    remediation: `Close or filter port ${portInfo.port} on the device (${targetDevice.ip_address || target}) to comply with your organization's security policies.`
+                  });
+                }
+              }
+
+              if (newVulns.length > 0) {
+                await Vulnerability.insertMany(newVulns);
+                violationCount = newVulns.length;
+                console.log(`[${label}] Created ${newVulns.length} policy violations for ${target}`);
+              }
+            } catch (policyErr) {
+              console.error(`[${label}] Failed to execute policy checks:`, policyErr.message);
+            }
+
+            resolve({ device: targetDevice, violationCount, error: null });
+
+          } catch (dbErr) {
+            console.error(`[${label}] DB error:`, dbErr.message);
+            resolve({ device: null, violationCount: 0, error: `DB error: ${dbErr.message}` });
+          }
+        });
+      });
+
+    } catch (error) {
+      console.error(`[${label}] Fatal error:`, error.message);
+      resolve({ device: null, violationCount: 0, error: `Fatal error: ${error.message}` });
+    }
+  });
+}
+
+// 2. Async port scanner for Device Details — uses shared probePortsAndOS helper
 async function runPortScan(scanId, target, deviceId) {
   try {
-    console.log('\n[PORT SCAN] Starting aggressive scan (nmap -A) on:', target);
+    console.log('\n[PORT SCAN] Starting comprehensive port scan (nmap -p- -sV -O) on:', target);
     await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 10 });
 
-    // -A = OS detection + version detection + script scanning + traceroute
-    // --open = only show open ports to keep output clean
-    const nmapProcess = spawn('nmap', ['-A', '--open', '-oX', '-', target]);
-    activeProcesses.set(scanId.toString(), nmapProcess);
+    // Use shared helper to probe ports and OS
+    const { device, violationCount, error } = await probePortsAndOS(scanId, target, deviceId, 'PORT SCAN');
 
-    let xmlOutput = '';
-    let errorOutput = '';
-
-    nmapProcess.stdout.on('data', (data) => { xmlOutput += data.toString(); });
-    nmapProcess.stderr.on('data', (data) => {
-      console.log('[PORT SCAN progress]:', data.toString().trim());
-      errorOutput += data.toString();
-    });
-
-    nmapProcess.on('error', async (err) => {
-      activeProcesses.delete(scanId.toString());
-      console.error('[PORT SCAN] Failed to start nmap:', err.message);
+    if (error) {
       await Scan.findByIdAndUpdate(scanId, {
         status: 'Failed',
-        error_message: 'Failed to start Nmap: ' + err.message,
+        error_message: error,
         ended_at: new Date()
       });
       notifyScanUser(scanId);
+      return;
+    }
+
+    const openPortCount = device && device.open_ports ? device.open_ports.length : 0;
+    const osInfo = device && device.operating_system ? device.operating_system : 'Unknown';
+
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Completed',
+      progress: 100,
+      result_summary: `Found ${openPortCount} open port(s)${osInfo !== 'Unknown' ? ` | OS: ${osInfo}` : ''} on ${target}`,
+      ended_at: new Date()
     });
+    notifyScanUser(scanId);
 
-    nmapProcess.on('close', async (code) => {
-      activeProcesses.delete(scanId.toString());
-      console.log('[PORT SCAN] Nmap exited with code:', code);
-
-      if (code !== 0) {
-        await Scan.findByIdAndUpdate(scanId, {
-          status: 'Failed',
-          error_message: 'Nmap exited with code ' + code + ': ' + errorOutput,
-          ended_at: new Date()
-        });
-        notifyScanUser(scanId);
-        return;
-      }
-
-      await Scan.findByIdAndUpdate(scanId, { progress: 60 });
-
-      const parser = new xml2js.Parser();
-      parser.parseString(xmlOutput, async (err, result) => {
-        if (err) {
-          await Scan.findByIdAndUpdate(scanId, {
-            status: 'Failed',
-            error_message: 'XML parse error: ' + err.message,
-            ended_at: new Date()
-          });
-          notifyScanUser(scanId);
-          return;
-        }
-
-        try {
-          const hostNode = result.nmaprun && result.nmaprun.host && result.nmaprun.host[0];
-          if (!hostNode) {
-            await Scan.findByIdAndUpdate(scanId, {
-              status: 'Failed',
-              error_message: 'No host found in scan output. Device may be offline.',
-              ended_at: new Date()
-            });
-            return;
-          }
-
-          // ── Extract Hostname ────────────────────────────────────────────────
-          let detectedHostname = null;
-          if (hostNode.hostnames && hostNode.hostnames[0] && hostNode.hostnames[0].hostname) {
-            const hnNode = hostNode.hostnames[0].hostname[0];
-            detectedHostname = hnNode.$ ? hnNode.$.name : null;
-          }
-
-          // ── Extract MAC & Vendor ────────────────────────────────────────────
-          let detectedMac = null;
-          let detectedVendor = null;
-          const addressNodes = hostNode.address || [];
-          const macNode = addressNodes.find(a => a.$.addrtype === 'mac');
-          if (macNode) {
-            detectedMac = macNode.$.addr;
-            detectedVendor = macNode.$.vendor || null;
-          }
-
-          // ── Extract OS Guess ────────────────────────────────────────────────
-          let detectedOS = null;
-          if (hostNode.os && hostNode.os[0] && hostNode.os[0].osmatch) {
-            // Take the highest-accuracy OS match
-            const best = hostNode.os[0].osmatch.sort((a, b) =>
-              parseInt(b.$.accuracy, 10) - parseInt(a.$.accuracy, 10)
-            )[0];
-            if (best) detectedOS = best.$.name;
-          }
-
-          // ── Extract Open Ports ──────────────────────────────────────────────
-          const rawPorts = (hostNode.ports && hostNode.ports[0] && hostNode.ports[0].port) || [];
-          const openPorts = rawPorts
-            .filter(p => p.state && p.state[0] && p.state[0].$.state === 'open')
-            .map(p => ({
-              port:     parseInt(p.$.portid, 10),
-              protocol: p.$.protocol || 'tcp',
-              state:    'Open',
-              service:  p.service && p.service[0] ? (p.service[0].$.name || 'Unknown') : 'Unknown',
-              version:  p.service && p.service[0]
-                        ? [p.service[0].$.product, p.service[0].$.version].filter(Boolean).join(' ') || '—'
-                        : '—',
-            }));
-
-          console.log('[PORT SCAN] Hostname:', detectedHostname, '| MAC:', detectedMac, '| OS:', detectedOS);
-          console.log('[PORT SCAN] Found', openPorts.length, 'open ports:', openPorts.map(p => p.port).join(', '));
-
-          // ── Build update payload — only overwrite fields that nmap actually found ──
-          const deviceUpdate = {
-            open_ports: openPorts,
-            last_seen: new Date()
-          };
-          if (detectedHostname) deviceUpdate.hostname = detectedHostname;
-          if (detectedMac)      deviceUpdate.mac_address = detectedMac;
-          if (detectedVendor)   deviceUpdate.operating_system = detectedVendor; // vendor as fallback OS label
-          if (detectedOS)       deviceUpdate.operating_system = detectedOS;     // actual OS overrides vendor
-
-          // Save enriched data to Device
-          let targetDevice;
-          if (deviceId) {
-            targetDevice = await Device.findByIdAndUpdate(deviceId, deviceUpdate, { new: true });
-          } else {
-            targetDevice = await Device.findOneAndUpdate({ ip_address: target }, deviceUpdate, { new: true, upsert: true });
-          }
-
-          // ── Policy Violation Logic ──
-          try {
-            // Clean up previous policy violations for this device to reflect updated policies correctly
-            await Vulnerability.deleteMany({
-              device_id: targetDevice._id,
-              cve_id: { $regex: /^POLICY-/ }
-            });
-
-            // Find all policies that indicate a port should be blocked
-            const policies = await Policy.find({
-              status: { $regex: /^(Denied|Closed|Block|Blocked)$/i }
-            });
-
-            const newVulns = [];
-            for (const portInfo of openPorts) {
-              const matchedPolicy = policies.find(p => {
-                if (p.port !== portInfo.port) return false;
-                const pl = (p.protocol || '').toLowerCase();
-                const pr = (portInfo.protocol || '').toLowerCase();
-                const sv = (portInfo.service || '').toLowerCase();
-                return pl === pr || pl === sv || (sv !== 'unknown' && sv !== '' && pl.includes(sv)) || (pl !== 'unknown' && pl !== '' && sv.includes(pl));
-              });
-              if (matchedPolicy) {
-                newVulns.push({
-                  scan_id: scanId,
-                  device_id: targetDevice._id,
-                  policy_id: matchedPolicy._id,
-                  title: `[${matchedPolicy.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
-                  cve_id: `POLICY-${(matchedPolicy.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
-                  severity_level: matchedPolicy.violation_risk_level || 'High',
-                  cvss_score: matchedPolicy.violation_risk_level === 'Critical' ? 10.0
-                            : matchedPolicy.violation_risk_level === 'High'     ? 7.5
-                            : matchedPolicy.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
-                  port: portInfo.port,
-                  protocol: portInfo.protocol,
-                  service_name: portInfo.service,
-                  description: `The port ${portInfo.port} (${portInfo.protocol}) is open but your security policy dictates it should be ${matchedPolicy.status}.`,
-                  evidence: `Detected open via Nmap Port Scan. Matches policy ID ${matchedPolicy.policy_id}.`,
-                  remediation: `Close or filter port ${portInfo.port} on the device (${targetDevice.ip_address || target}) to comply with your organization's security policies.`
-                });
-              }
-            }
-
-            if (newVulns.length > 0) {
-              await Vulnerability.insertMany(newVulns);
-              console.log(`[PORT SCAN] Created ${newVulns.length} vulnerabilities from policy violations for device ${targetDevice._id}`);
-            }
-          } catch (policyErr) {
-            console.error('[PORT SCAN] Failed to execute policy checks:', policyErr.message);
-          }
-
-          await Scan.findByIdAndUpdate(scanId, {
-            status: 'Completed',
-            progress: 100,
-            result_summary: `Found ${openPorts.length} open port(s)${detectedOS ? ` | OS: ${detectedOS}` : ''} on ${target}`,
-            ended_at: new Date()
-          });
-          notifyScanUser(scanId);
-
-          console.log('[PORT SCAN] Complete. Device record enriched.');
-        } catch (dbErr) {
-          console.error('[PORT SCAN] DB error:', dbErr.message);
-          await Scan.findByIdAndUpdate(scanId, {
-            status: 'Failed',
-            error_message: 'DB error: ' + dbErr.message,
-            ended_at: new Date()
-          });
-          notifyScanUser(scanId);
-        }
-      });
-    });
-
+    console.log('[PORT SCAN] Complete. Device record enriched.');
   } catch (error) {
     console.error('[PORT SCAN] Fatal error:', error.message);
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Failed',
+      error_message: 'Runner error: ' + error.message,
+      ended_at: new Date()
+    });
+    notifyScanUser(scanId);
+  }
+}
+
+/**
+ * REFACTORED: runFullPortScan
+ * Now does discovery ONCE (not 5 passes) to find live hosts,
+ * then probes each host for ports/OS using the shared probePortsAndOS helper.
+ */
+async function runFullPortScan(scanId, target) {
+  try {
+    console.log('\n==============================================');
+    console.log('[FULL SCAN] Starting Full Scan (Ports & OS) on:', target);
+    console.log('[FULL SCAN] Scan ID:', scanId.toString());
+
+    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 5 });
+
+    // ── PHASE 1: SINGLE DISCOVERY PASS TO FIND LIVE HOSTS ──────────────────
+    console.log('[FULL SCAN] ── Discovery Phase (single pass) ──');
+    const { hosts: discoveryHosts, fatalError } = await executeNmapScan(target, scanId);
+
+    if (fatalError) {
+      console.error('[FULL SCAN] Failed during discovery:', fatalError);
+      await Scan.findByIdAndUpdate(scanId, {
+        status: 'Failed',
+        error_message: 'Failed to discover hosts: ' + fatalError,
+        ended_at: new Date()
+      });
+      notifyScanUser(scanId);
+      return;
+    }
+
+    // Extract unique live IPs from discovery
+    const mergedDevices = mergeHosts(discoveryHosts);
+    const upIps = mergedDevices.map(d => d.ipAddress).filter(Boolean);
+    const uniqueUps = Array.from(new Set(upIps));
+
+    console.log(`[FULL SCAN] Discovery found ${uniqueUps.length} live IP(s). Moving to port probing.`);
+
+    if (uniqueUps.length === 0) {
+      console.log('[FULL SCAN] No active devices found. Completing scan.');
+      await Scan.findByIdAndUpdate(scanId, {
+        status: 'Completed',
+        progress: 100,
+        result_summary: 'Found 0 active device(s) during discovery.',
+        devices: [],
+        ended_at: new Date()
+      });
+      notifyScanUser(scanId);
+      return;
+    }
+
+    await Scan.findByIdAndUpdate(scanId, { progress: 25 });
+
+    // ── PHASE 2: PROBE EACH HOST FOR PORTS & OS (using shared helper) ──────
+    let discoveredCount = 0;
+    let totalViolations = 0;
+    const discoveredDeviceIds = [];
+
+    for (let i = 0; i < uniqueUps.length; i++) {
+      const ip = uniqueUps[i];
+      console.log(`[FULL SCAN] Probing host ${i + 1}/${uniqueUps.length}: ${ip}`);
+
+      // Use shared helper to probe this host
+      const { device, violationCount, error } = await probePortsAndOS(scanId, ip, null, `FULL SCAN [${i + 1}/${uniqueUps.length}]`);
+
+      if (!error && device) {
+        discoveredCount++;
+        totalViolations += violationCount;
+        discoveredDeviceIds.push(device._id);
+        console.log(`[FULL SCAN] Host ${ip}: ${device.open_ports ? device.open_ports.length : 0} ports, ${violationCount} violations`);
+      } else {
+        console.warn(`[FULL SCAN] Failed to probe ${ip}: ${error || 'unknown error'}`);
+      }
+
+      // Update progress
+      const progressPercent = 25 + Math.floor((i + 1) / uniqueUps.length * 70);
+      await Scan.findByIdAndUpdate(scanId, { progress: progressPercent });
+    }
+
+    console.log(`[FULL SCAN] Done. Devices: ${discoveredCount} | Policy violations: ${totalViolations}`);
+
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Completed',
+      progress: 100,
+      result_summary: `Discovered ${discoveredCount} device(s) with ${totalViolations} policy violation(s). Scanned all ports for services and OS.`,
+      devices: discoveredDeviceIds,
+      ended_at: new Date()
+    });
+    notifyScanUser(scanId);
+
+  } catch (error) {
+    console.error('[FULL SCAN] Fatal error:', error.message);
     await Scan.findByIdAndUpdate(scanId, {
       status: 'Failed',
       error_message: 'Runner error: ' + error.message,

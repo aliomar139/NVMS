@@ -232,7 +232,7 @@ const DeviceDetails = () => {
     }
   };
 
-  // Port scan (card button) — runs nmap -A and updates the ports table
+  // Port scan (card button) — runs nmap -p- -sV to scan all ports and detect services
   const handlePortScan = async () => {
     if (!device) return;
     if (portScanIntervalRef.current) clearInterval(portScanIntervalRef.current);
@@ -299,6 +299,23 @@ const DeviceDetails = () => {
     } catch (err) {
       console.error(err);
       alert('Failed to cancel scan: ' + err.message);
+    }
+  };
+
+  const handleClearPorts = async () => {
+    if (!device) return;
+    
+    try {
+      const res = await fetch(`http://localhost:5000/api/data/devices/${device.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ open_ports: [] })
+      });
+      if (!res.ok) throw new Error('Failed to clear ports');
+      
+      setOpenPorts([]);
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -637,6 +654,14 @@ const DeviceDetails = () => {
                 </span>
                 {portScanState.status === 'Scanning' ? 'Scanning…' : 'Scan Ports'}
               </button>
+              <button
+                onClick={handleClearPorts}
+                disabled={openPorts.length === 0 || portScanState.status === 'Scanning' || !device}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[14px]">delete_outline</span>
+                Clear Ports
+              </button>
               {portScanState.status === 'Scanning' && (
                 <button
                   onClick={() => handleCancelScan(portScanState.scanId, 'port')}
@@ -665,7 +690,7 @@ const DeviceDetails = () => {
                   {portScanState.status === 'Scanning' ? `Scanning ${device?.ip}…` : 'No port data available'}
                 </p>
                 <p className="text-xs text-slate-400 dark:text-slate-500">
-                  {portScanState.status === 'Scanning' ? 'Running nmap -sV. This may take 30–60 seconds.' : 'Click "Scan Ports" to detect open ports and services.'}
+                  {portScanState.status === 'Scanning' ? 'Scanning all ports (0-65535) with service detection. This may take 5-30 minutes.' : 'Click "Scan Ports" to scan all ports and detect services.'}
                 </p>
               </div>
             ) : (
