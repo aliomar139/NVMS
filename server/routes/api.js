@@ -1,5 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Device = require('../models/Device');
 const Scan = require('../models/Scan');
@@ -8,7 +9,7 @@ const User = require('../models/User');
 const Policy = require('../models/Policy');
 const SystemSettings = require('../models/SystemSettings');
 const ShiftReport = require('../models/ShiftReport');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const xml2js = require('xml2js');
 const fs = require('fs');
 const path = require('path');
@@ -85,6 +86,151 @@ async function notifyScanUser(scanId) {
   }
 }
 
+const WEB_SCAN_PORTS = [80, 443, 8080, 8580, 8443, 8000, 8888, 3000, 3001, 5000];
+
+function isWebPort(port, service) {
+  const portNum = parseInt(port, 10);
+  return WEB_SCAN_PORTS.includes(portNum) || /^(http|https|http-proxy)$/i.test(service || '');
+}
+
+function buildWebTargetUrl(ip, port, service) {
+  const portNum = parseInt(port, 10);
+  const proto = portNum === 443 || portNum === 8443 || /^https$/i.test(service || '') ? 'https' : 'http';
+  return `${proto}://${ip}:${portNum}`;
+}
+
+function getDefaultFfufWordlist() {
+  const candidates = [
+    process.env.FFUF_WORDLIST,
+    path.join(__dirname, '..', 'wordlists', 'web-common.txt'),
+    path.join(process.cwd(), 'SecLists', 'Discovery', 'Web-Content', 'common.txt'),
+    path.join(process.cwd(), '..', 'SecLists', 'Discovery', 'Web-Content', 'common.txt'),
+    'C:\\SecLists\\Discovery\\Web-Content\\common.txt',
+    'C:\\Tools\\SecLists\\Discovery\\Web-Content\\common.txt'
+  ].filter(Boolean);
+
+  return candidates.find(candidate => fs.existsSync(candidate));
+}
+
+function parseTargetPort(targetUrl) {
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.port) return parseInt(parsed.port, 10);
+    return parsed.protocol === 'https:' ? 443 : 80;
+  } catch (err) {
+    return null;
+  }
+}
+
+function zapApi(pathname, params = {}) {
+  const baseUrl = process.env.ZAP_API_URL || `http://${process.env.ZAP_HOST || '127.0.0.1'}:${process.env.ZAP_PORT || '8090'}`;
+  const apiKey = process.env.ZAP_API_KEY;
+  const url = new URL(pathname, baseUrl);
+
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) url.searchParams.set(key, value);
+  });
+  if (apiKey) url.searchParams.set('apikey', apiKey);
+
+  return fetch(url.toString()).then(async response => {
+    const text = await response.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      data = { raw: text };
+    }
+
+    if (!response.ok) {
+      throw new Error(`ZAP API returned ${response.status}: ${text.slice(0, 300)}`);
+    }
+    return data;
+  });
+}
+
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function execFileSafe(command, args = [], options = {}) {
+  return new Promise((resolve) => {
+    const isBatch = /\.cmd$|\.bat$/i.test(command);
+    const finalCommand = isBatch ? 'cmd.exe' : command;
+    const finalArgs = isBatch ? ['/c', command, ...args] : args;
+    execFile(finalCommand, finalArgs, { timeout: 15000, windowsHide: true, ...options }, (error, stdout, stderr) => {
+      resolve({
+        ok: !error,
+        stdout: stdout ? stdout.toString() : '',
+        stderr: stderr ? stderr.toString() : '',
+        error: error ? error.message : null
+      });
+    });
+  });
+}
+
+const WEB_ASSESSMENT_PROFILES = {
+  'Quick Web Check': {
+    profile: 'ZAP Quick Spider + Passive Alerts',
+    ffuf: false,
+    zapAccess: true,
+    zapSpider: true,
+    zapActive: false,
+    includeFfufFindings: false,
+    urlLimit: 15,
+    spiderChildren: 5
+  },
+  'Content Discovery': {
+    profile: 'ffuf Content Discovery',
+    ffuf: true,
+    zapAccess: false,
+    zapSpider: false,
+    zapActive: false,
+    includeFfufFindings: true,
+    urlLimit: 0,
+    spiderChildren: 0
+  },
+  'Passive Web Review': {
+    profile: 'ZAP Spider + Passive Alerts',
+    ffuf: false,
+    zapAccess: true,
+    zapSpider: true,
+    zapActive: false,
+    includeFfufFindings: false,
+    urlLimit: 25,
+    spiderChildren: 10
+  },
+  'Active Web Scan': {
+    profile: 'ZAP Spider + Active Scan',
+    ffuf: false,
+    zapAccess: true,
+    zapSpider: true,
+    zapActive: true,
+    includeFfufFindings: false,
+    urlLimit: 25,
+    spiderChildren: 10
+  },
+  'Lab Web Assessment': {
+    profile: 'ffuf + ZAP Lab Active Scan',
+    ffuf: true,
+    zapAccess: true,
+    zapSpider: true,
+    zapActive: true,
+    includeFfufFindings: true,
+    urlLimit: 35,
+    spiderChildren: 12
+  },
+  'Full Web Assessment': {
+    profile: 'ffuf Discovery + OWASP ZAP Active Scan',
+    ffuf: true,
+    zapAccess: true,
+    zapSpider: true,
+    zapActive: true,
+    includeFfufFindings: true,
+    urlLimit: 80,
+    spiderChildren: 20
+  }
+};
+
 router.get('/devices', async (req, res) => {
   try {
     const devices = await Device.find();
@@ -132,6 +278,322 @@ router.get('/vulnerabilities', async (req, res) => {
   try {
     const vulns = await Vulnerability.find().populate('device_id').populate('scan_id').populate('policy_id');
     res.json(vulns);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.patch('/vulnerabilities/:id/status', async (req, res) => {
+  try {
+    const { status } = req.body;
+    if (!['Open', 'Solved'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be Open or Solved.' });
+    }
+
+    const vuln = await Vulnerability.findByIdAndUpdate(
+      req.params.id,
+      { status, last_seen: new Date() },
+      { new: true }
+    ).populate('device_id').populate('scan_id').populate('policy_id');
+
+    if (!vuln) return res.status(404).json({ error: 'Vulnerability not found.' });
+    res.json(vuln);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ========== TOOLCHAIN & LAB ENVIRONMENT ========== //
+
+const TOOLCHAIN_TOOLS = [
+  {
+    key: 'docker',
+    name: 'Docker Desktop',
+    command: 'docker',
+    args: ['--version'],
+    downloadUrl: 'https://www.docker.com/products/docker-desktop/',
+    installCommand: 'winget install Docker.DockerDesktop',
+    purpose: 'Runs DVWA and Juice Shop lab containers.'
+  },
+  {
+    key: 'zap',
+    name: 'OWASP ZAP',
+    command: process.env.ZAP_PATH || 'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat',
+    args: ['-version'],
+    downloadUrl: 'https://www.zaproxy.org/download/',
+    installCommand: 'winget install ZAP.ZAP',
+    purpose: 'Web spidering, passive review, and active web vulnerability scanning.'
+  },
+  {
+    key: 'ffuf',
+    name: 'ffuf',
+    command: 'ffuf',
+    args: ['-V'],
+    downloadUrl: 'https://github.com/ffuf/ffuf/releases',
+    installCommand: 'go install github.com/ffuf/ffuf/v2@latest',
+    purpose: 'Content discovery for hidden web paths and endpoints.'
+  },
+  {
+    key: 'nuclei',
+    name: 'Nuclei',
+    command: 'nuclei',
+    args: ['-version'],
+    downloadUrl: 'https://github.com/projectdiscovery/nuclei/releases',
+    installCommand: 'go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest',
+    purpose: 'Template-based vulnerability validation.'
+  },
+  {
+    key: 'nmap',
+    name: 'Nmap',
+    command: 'nmap',
+    args: ['--version'],
+    downloadUrl: 'https://nmap.org/download.html',
+    installCommand: 'winget install Insecure.Nmap',
+    purpose: 'Network discovery, port scanning, and service detection.'
+  },
+  {
+    key: 'node',
+    name: 'Node.js',
+    command: 'node',
+    args: ['--version'],
+    downloadUrl: 'https://nodejs.org/en/download',
+    installCommand: 'winget install OpenJS.NodeJS.LTS',
+    purpose: 'Runs the React frontend and Express backend.'
+  }
+];
+
+const LAB_CONTAINERS = [
+  {
+    key: 'dvwa',
+    name: 'DVWA',
+    containerName: 'dvwa',
+    image: 'vulnerables/web-dvwa',
+    ports: ['8580:80'],
+    url: 'http://localhost:8580'
+  },
+  {
+    key: 'juice-shop',
+    name: 'Juice Shop',
+    containerName: 'juice-shop',
+    image: 'bkimminich/juice-shop:latest',
+    ports: ['3001:3000'],
+    url: 'http://localhost:3001'
+  }
+];
+
+function firstVersionLine(text) {
+  return (text || '').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).map(line => line.trim()).find(Boolean) || 'Detected';
+}
+
+async function getToolStatus(tool) {
+  const options = /\.cmd$|\.bat$/i.test(tool.command) ? { cwd: path.dirname(tool.command) } : {};
+  const result = await execFileSafe(tool.command, tool.args, options);
+  return {
+    ...tool,
+    installed: result.ok,
+    version: result.ok ? firstVersionLine(result.stdout || result.stderr) : null,
+    error: result.ok ? null : result.error
+  };
+}
+
+async function getContainerStatus() {
+  const result = await execFileSafe('docker', ['ps', '-a', '--format', '{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}']);
+  const rows = result.ok ? result.stdout.split(/\r?\n/).filter(Boolean) : [];
+  return LAB_CONTAINERS.map(lab => {
+    const row = rows.find(line => line.startsWith(`${lab.containerName}|`));
+    if (!row) return { ...lab, exists: false, running: false, status: 'Not created', portsText: '' };
+    const [, image, status, portsText] = row.split('|');
+    return {
+      ...lab,
+      image: image || lab.image,
+      exists: true,
+      running: /^Up/i.test(status || ''),
+      status: status || 'Unknown',
+      portsText: portsText || ''
+    };
+  });
+}
+
+async function getZapStatus() {
+  try {
+    const version = await zapApi('/JSON/core/view/version/');
+    return {
+      online: true,
+      version: version.version || 'Detected',
+      host: process.env.ZAP_HOST || '127.0.0.1',
+      port: process.env.ZAP_PORT || '8090',
+      apiKeyConfigured: !!process.env.ZAP_API_KEY
+    };
+  } catch (error) {
+    return {
+      online: false,
+      version: null,
+      host: process.env.ZAP_HOST || '127.0.0.1',
+      port: process.env.ZAP_PORT || '8090',
+      apiKeyConfigured: !!process.env.ZAP_API_KEY,
+      error: error.message
+    };
+  }
+}
+
+async function getToolchainSnapshot() {
+  let [tools, containers, zap] = await Promise.all([
+    Promise.all(TOOLCHAIN_TOOLS.map(getToolStatus)),
+    getContainerStatus(),
+    getZapStatus()
+  ]);
+
+  tools = tools.map(tool => {
+    if (tool.key !== 'zap') return tool;
+    const zapPathExists = fs.existsSync(tool.command);
+    return {
+      ...tool,
+      installed: tool.installed || zapPathExists || zap.online,
+      version: tool.version || (zap.online ? `ZAP API ${zap.version}` : null),
+      error: tool.installed || zapPathExists || zap.online ? null : tool.error
+    };
+  });
+
+  const wordlistPath = getDefaultFfufWordlist();
+  const health = [
+    { key: 'backend', label: 'Backend API', ok: true, detail: 'Express API is responding' },
+    { key: 'mongodb', label: 'MongoDB', ok: mongoose.connection.readyState === 1, detail: mongoose.connection.readyState === 1 ? 'Connected' : 'Not connected' },
+    { key: 'docker', label: 'Docker Engine', ok: tools.find(t => t.key === 'docker')?.installed || false, detail: tools.find(t => t.key === 'docker')?.version || 'Not detected' },
+    { key: 'dvwa', label: 'DVWA Lab', ok: containers.find(c => c.key === 'dvwa')?.running || false, detail: containers.find(c => c.key === 'dvwa')?.status || 'Unknown' },
+    { key: 'juice', label: 'Juice Shop Lab', ok: containers.find(c => c.key === 'juice-shop')?.running || false, detail: containers.find(c => c.key === 'juice-shop')?.status || 'Unknown' },
+    { key: 'zap', label: 'ZAP API', ok: zap.online, detail: zap.online ? `Online on ${zap.host}:${zap.port}` : 'Offline' },
+    { key: 'ffuf', label: 'ffuf executable', ok: tools.find(t => t.key === 'ffuf')?.installed || false, detail: tools.find(t => t.key === 'ffuf')?.version || 'Not detected' },
+    { key: 'nuclei', label: 'Nuclei executable', ok: tools.find(t => t.key === 'nuclei')?.installed || false, detail: tools.find(t => t.key === 'nuclei')?.version || 'Not detected' },
+    { key: 'wordlist', label: 'ffuf Wordlist', ok: !!wordlistPath, detail: wordlistPath || 'No wordlist found' }
+  ];
+
+  return {
+    tools,
+    containers,
+    zap,
+    health,
+    readiness: {
+      ready: health.filter(item => item.ok).length,
+      total: health.length
+    },
+    installCommands: TOOLCHAIN_TOOLS.map(tool => ({ name: tool.name, command: tool.installCommand, downloadUrl: tool.downloadUrl }))
+  };
+}
+
+async function ensureLabContainer(lab) {
+  const existing = await execFileSafe('docker', ['ps', '-a', '--filter', `name=^/${lab.containerName}$`, '--format', '{{.Names}}']);
+  if (existing.ok && existing.stdout.trim() === lab.containerName) {
+    return execFileSafe('docker', ['start', lab.containerName]);
+  }
+
+  const args = ['run', '-d', '--name', lab.containerName];
+  lab.ports.forEach(port => args.push('-p', port));
+  args.push(lab.image);
+  return execFileSafe('docker', args, { timeout: 120000 });
+}
+
+router.get('/toolchain/status', async (req, res) => {
+  try {
+    res.json(await getToolchainSnapshot());
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/toolchain/setup-complete', async (req, res) => {
+  try {
+    const { userId } = req.body;
+    if (!userId) return res.status(400).json({ error: 'User ID is required.' });
+
+    const snapshot = await getToolchainSnapshot();
+    const blocking = snapshot.health.filter(item => !item.ok);
+    if (blocking.length > 0) {
+      return res.status(409).json({
+        error: 'Environment is not ready yet.',
+        blocking,
+        readiness: snapshot.readiness
+      });
+    }
+
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      {
+        environment_setup_required: false,
+        environment_setup_completed: true,
+        environment_setup_completed_at: new Date()
+      },
+      { new: true }
+    ).select('-password_hash');
+
+    if (!updated) return res.status(404).json({ error: 'User not found.' });
+    res.json({ message: 'Environment setup completed.', user: updated });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/toolchain/labs/start', async (req, res) => {
+  try {
+    const results = [];
+    for (const lab of LAB_CONTAINERS) {
+      const result = await ensureLabContainer(lab);
+      results.push({ lab: lab.key, ok: result.ok, output: firstVersionLine(result.stdout || result.stderr), error: result.error });
+    }
+    res.json({ message: 'Lab startup requested.', results, containers: await getContainerStatus() });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/toolchain/zap/start', async (req, res) => {
+  try {
+    const zapStatus = await getZapStatus();
+    if (zapStatus.online) {
+      return res.json({ message: 'ZAP API is already online.', zap: zapStatus });
+    }
+
+    const zapPath = process.env.ZAP_PATH || 'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat';
+    const zapCwd = path.dirname(zapPath);
+    const proc = spawn(zapPath, [], {
+      cwd: zapCwd,
+      detached: true,
+      windowsHide: true,
+      stdio: 'ignore'
+    });
+    proc.unref();
+
+    res.json({ message: 'ZAP launch requested. It may take 30-60 seconds for the API to become available.', zapPath });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.post('/toolchain/demo/start', async (req, res) => {
+  try {
+    const labResults = [];
+    for (const lab of LAB_CONTAINERS) {
+      const result = await ensureLabContainer(lab);
+      labResults.push({ lab: lab.key, ok: result.ok, output: firstVersionLine(result.stdout || result.stderr), error: result.error });
+    }
+
+    const zapStatus = await getZapStatus();
+    if (!zapStatus.online) {
+      const zapPath = process.env.ZAP_PATH || 'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat';
+      const proc = spawn(zapPath, [], {
+        cwd: path.dirname(zapPath),
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore'
+      });
+      proc.unref();
+    }
+
+    res.json({
+      message: 'Demo environment startup requested.',
+      labResults,
+      zap: zapStatus.online ? 'Already online' : 'Launch requested',
+      containers: await getContainerStatus()
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -462,6 +924,7 @@ router.post('/scans/nuclei/start', async (req, res) => {
       'Exposure Review': 'Exposures Only',
       'CVE Detection': 'CVEs Only',
       'DVWA Vulnerability Scan': 'DVWA Lab Context',
+      'Juice Shop Vulnerability Scan': 'Juice Shop Lab Context',
       'Deep Validation': 'Full Depth'
     };
 
@@ -484,6 +947,48 @@ router.post('/scans/nuclei/start', async (req, res) => {
 
     res.status(201).json({
       message: 'Nuclei Scan started successfully',
+      scanId: newScan._id
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 1c. Start a combined ffuf + ZAP web assessment asynchronously
+router.post('/scans/web-assessment/start', async (req, res) => {
+  try {
+    debugLog(`POST /scans/web-assessment/start body: ${JSON.stringify(req.body)}`);
+    const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds } = req.body;
+
+    if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
+      return res.status(400).json({ error: 'Selected devices are required for a web assessment.' });
+    }
+
+    const webProfile = WEB_ASSESSMENT_PROFILES[scanType] || WEB_ASSESSMENT_PROFILES['Full Web Assessment'];
+
+    const newScan = new Scan({
+      scan_type:    scanType || 'Full Web Assessment',
+      target:       target || 'Selected Web Assets',
+      scan_profile: webProfile.profile,
+      triggered_by: triggeredBy || null,
+      triggered_by_email: triggeredByEmail || null,
+      status:       'Pending',
+      progress:     0,
+      started_at:   new Date(),
+      live_logs:    [`[SYS] Initializing ${scanType || 'Full Web Assessment'}...`]
+    });
+
+    await newScan.save();
+
+    runWebAssessmentScan(newScan._id, {
+      selectedDeviceIds,
+      scanType,
+      intensity,
+      target
+    });
+
+    res.status(201).json({
+      message: `${scanType || 'Full Web Assessment'} started successfully`,
       scanId: newScan._id
     });
   } catch (error) {
@@ -1838,6 +2343,337 @@ async function runFullPortScan(scanId, target) {
 }
 
 // ─── TARGETED NUCLEI SCAN ───────────────────────────────────────── //
+async function runWebAssessmentScan(scanId, payload) {
+  const os = require('os');
+  const tempDir = os.tmpdir();
+  const ffufWordlist = getDefaultFfufWordlist();
+  const ffufOutputFile = path.join(tempDir, `ffuf_web_${scanId}.json`);
+  const profile = WEB_ASSESSMENT_PROFILES[payload.scanType] || WEB_ASSESSMENT_PROFILES['Full Web Assessment'];
+
+  try {
+    console.log('\n==============================================');
+    console.log('[WEB ASSESSMENT] Starting ffuf + ZAP assessment');
+    console.log('[WEB ASSESSMENT] Scan ID:', scanId.toString());
+
+    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 5 });
+
+    if (profile.ffuf && !ffufWordlist) {
+      throw new Error('FFUF_WORDLIST is not configured and no default SecLists common.txt wordlist was found.');
+    }
+
+    const selectedIds = payload.selectedDeviceIds || [];
+    const devices = await Device.find({ _id: { $in: selectedIds }, ip_address: { $exists: true, $ne: null } });
+    if (devices.length === 0) {
+      throw new Error('None of the selected devices have valid IP addresses.');
+    }
+
+    await Scan.findByIdAndUpdate(scanId, {
+      devices: devices.map(d => d._id),
+      $push: { live_logs: `[SYS] Loaded ${devices.length} selected device(s).` }
+    });
+
+    const targetContext = new Map();
+    for (const device of devices) {
+      const openPorts = device.open_ports || [];
+      for (const portInfo of openPorts) {
+        if (!isWebPort(portInfo.port, portInfo.service)) continue;
+        const url = buildWebTargetUrl(device.ip_address, portInfo.port, portInfo.service);
+        targetContext.set(url, {
+          deviceId: device._id,
+          port: parseInt(portInfo.port, 10),
+          protocol: url.startsWith('https') ? 'https' : (portInfo.protocol || 'tcp'),
+          service_name: portInfo.service || 'http'
+        });
+      }
+    }
+
+    if (targetContext.size === 0 && payload.target && /^https?:\/\//i.test(payload.target)) {
+      const port = parseTargetPort(payload.target);
+      targetContext.set(payload.target.replace(/\/$/, ''), {
+        deviceId: devices[0]._id,
+        port,
+        protocol: payload.target.startsWith('https') ? 'https' : 'http',
+        service_name: 'http'
+      });
+    }
+
+    const baseTargets = Array.from(targetContext.keys());
+    if (baseTargets.length === 0) {
+      throw new Error('Selected devices have no discovered web ports. Run a discovery scan first or select assets with HTTP/HTTPS ports.');
+    }
+
+    await Scan.findByIdAndUpdate(scanId, {
+      progress: 10,
+      $push: { live_logs: `[SYS] Generated ${baseTargets.length} web target(s): ${baseTargets.join(', ')}` }
+    });
+
+    const runFfuf = (targetUrl) => {
+      return new Promise((resolve) => {
+        const safeId = targetUrl.replace(/[^a-z0-9]/gi, '_').slice(0, 80);
+        const outputFile = ffufOutputFile.replace('.json', `_${safeId}.json`);
+        const args = [
+          '-u', `${targetUrl.replace(/\/$/, '')}/FUZZ`,
+          '-w', ffufWordlist,
+          '-of', 'json',
+          '-o', outputFile,
+          '-mc', '200,204,301,302,307,308,401,403',
+          '-t', payload.intensity === 'aggressive' ? '80' : '40'
+        ];
+
+        Scan.findByIdAndUpdate(scanId, { $push: { live_logs: `[ffuf] Discovering paths on ${targetUrl}` } }).catch(() => {});
+        const proc = spawn('ffuf', args);
+        trackProcess(scanId, proc);
+
+        let stderr = '';
+        proc.stderr.on('data', data => {
+          stderr += data.toString();
+        });
+
+        proc.on('close', code => {
+          untrackProcess(scanId, proc);
+          const results = [];
+          try {
+            if (fs.existsSync(outputFile)) {
+              const parsed = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+              for (const item of parsed.results || []) {
+                if (item.url) results.push(item);
+              }
+              fs.unlinkSync(outputFile);
+            }
+          } catch (err) {
+            Scan.findByIdAndUpdate(scanId, { $push: { live_logs: `[ffuf] Could not parse output for ${targetUrl}: ${err.message}` } }).catch(() => {});
+          }
+
+          Scan.findByIdAndUpdate(scanId, {
+            $push: { live_logs: `[ffuf] ${targetUrl} completed with code ${code}; discovered ${results.length} path(s).` }
+          }).catch(() => {});
+          resolve({ targetUrl, code, results, stderr });
+        });
+
+        proc.on('error', err => {
+          untrackProcess(scanId, proc);
+          Scan.findByIdAndUpdate(scanId, { $push: { live_logs: `[ffuf] Failed to start: ${err.message}` } }).catch(() => {});
+          resolve({ targetUrl, code: -1, results: [], stderr: err.message });
+        });
+      });
+    };
+
+    const ffufResults = [];
+    if (profile.ffuf) {
+      for (const targetUrl of baseTargets) {
+        const result = await runFfuf(targetUrl);
+        ffufResults.push(result);
+      }
+    } else {
+      await Scan.findByIdAndUpdate(scanId, { $push: { live_logs: '[ffuf] Skipped for this web assessment profile.' } });
+    }
+
+    await Scan.findByIdAndUpdate(scanId, { progress: 35 });
+
+    const discoveredUrls = new Set(baseTargets);
+    for (const item of ffufResults.flatMap(r => r.results)) {
+      if (item.url) discoveredUrls.add(item.url);
+    }
+
+    const configuredLimit = payload.intensity === 'aggressive' ? Math.max(profile.urlLimit, 80) : profile.urlLimit;
+    const zapTargets = configuredLimit > 0 ? Array.from(discoveredUrls).slice(0, configuredLimit) : [];
+
+    if (profile.zapAccess || profile.zapSpider || profile.zapActive) {
+      await Scan.findByIdAndUpdate(scanId, {
+        $push: { live_logs: `[ZAP] Sending ${zapTargets.length} URL(s) to OWASP ZAP. Make sure ZAP is running on ${process.env.ZAP_API_URL || `http://${process.env.ZAP_HOST || '127.0.0.1'}:${process.env.ZAP_PORT || '8090'}`}.` }
+      });
+
+      await zapApi('/JSON/core/view/version/');
+
+      for (const targetUrl of zapTargets) {
+        await zapApi('/JSON/core/action/accessUrl/', { url: targetUrl, followRedirects: 'true' });
+      }
+
+      await Scan.findByIdAndUpdate(scanId, { progress: 45, $push: { live_logs: '[ZAP] Target URLs loaded into the Sites tree.' } });
+    } else {
+      await Scan.findByIdAndUpdate(scanId, { progress: 80, $push: { live_logs: '[ZAP] Skipped for this web assessment profile.' } });
+    }
+
+    if (profile.zapSpider) {
+      for (const targetUrl of baseTargets) {
+        const spider = await zapApi('/JSON/spider/action/scan/', {
+          url: targetUrl,
+          maxChildren: payload.intensity === 'aggressive' ? '20' : String(profile.spiderChildren),
+          recurse: 'true'
+        });
+        const spiderId = spider.scan;
+        let status = 0;
+        while (status < 100) {
+          await wait(2000);
+          const statusResponse = await zapApi('/JSON/spider/view/status/', { scanId: spiderId });
+          status = parseInt(statusResponse.status || '100', 10);
+          await Scan.findByIdAndUpdate(scanId, {
+            progress: Math.min(60, 45 + Math.floor(status * 0.15)),
+            $push: { live_logs: `[ZAP] Spider ${targetUrl}: ${status}%` }
+          }).catch(() => {});
+        }
+      }
+    } else if (profile.zapAccess || profile.zapActive) {
+      await Scan.findByIdAndUpdate(scanId, { progress: 60, $push: { live_logs: '[ZAP] Spider skipped for this profile.' } });
+    }
+
+    if (profile.zapActive) {
+      await Scan.findByIdAndUpdate(scanId, { progress: 62, $push: { live_logs: '[ZAP] Starting active scan phase.' } });
+
+      for (const targetUrl of baseTargets) {
+        const activeScan = await zapApi('/JSON/ascan/action/scan/', {
+          url: targetUrl,
+          recurse: 'true',
+          inScopeOnly: 'false'
+        });
+        const activeScanId = activeScan.scan;
+        let status = 0;
+        while (status < 100) {
+          await wait(3000);
+          const statusResponse = await zapApi('/JSON/ascan/view/status/', { scanId: activeScanId });
+          status = parseInt(statusResponse.status || '100', 10);
+          await Scan.findByIdAndUpdate(scanId, {
+            progress: Math.min(88, 62 + Math.floor(status * 0.26)),
+            $push: { live_logs: `[ZAP] Active scan ${targetUrl}: ${status}%` }
+          }).catch(() => {});
+        }
+      }
+    } else if (profile.zapAccess || profile.zapSpider) {
+      await Scan.findByIdAndUpdate(scanId, { progress: 88, $push: { live_logs: '[ZAP] Active scan skipped for this profile.' } });
+    }
+
+    await Scan.findByIdAndUpdate(scanId, { progress: 90, $push: { live_logs: '[ZAP] Collecting alerts.' } });
+
+    const alertMap = new Map();
+    if (profile.zapAccess || profile.zapSpider || profile.zapActive) {
+      for (const targetUrl of baseTargets) {
+        const response = await zapApi('/JSON/core/view/alerts/', {
+          baseurl: targetUrl,
+          start: '0',
+          count: '9999'
+        });
+        for (const alert of response.alerts || []) {
+          const key = `${alert.alert}|${alert.risk}|${alert.url}|${alert.param || ''}`;
+          if (!alertMap.has(key)) alertMap.set(key, alert);
+        }
+      }
+    }
+
+    const cvssByRisk = {
+      High: 7.5,
+      Medium: 5.0,
+      Low: 2.5,
+      Informational: 0,
+      Info: 0
+    };
+
+    const docs = [];
+    const firstContext = Array.from(targetContext.values())[0];
+
+    if (profile.includeFfufFindings) for (const ffufItem of ffufResults.flatMap(r => r.results)) {
+      let context = firstContext;
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(ffufItem.url);
+        context = targetContext.get(parsedUrl.origin) || firstContext;
+      } catch (err) {
+        parsedUrl = { pathname: ffufItem.input?.FUZZ || 'unknown', href: ffufItem.url };
+      }
+
+      docs.push({
+        scan_id: scanId,
+        first_seen_scan_id: scanId,
+        device_id: context.deviceId,
+        title: `ffuf: Discovered ${parsedUrl.pathname}`,
+        cve_id: 'N/A',
+        severity_level: ffufItem.status === 401 || ffufItem.status === 403 ? 'Low' : 'Info',
+        cvss_score: ffufItem.status === 401 || ffufItem.status === 403 ? 2.5 : 0,
+        port: context.port,
+        protocol: context.protocol,
+        service_name: context.service_name,
+        description: 'ffuf discovered a reachable web path during content discovery.',
+        evidence: `URL ${ffufItem.url} returned HTTP ${ffufItem.status} with ${ffufItem.length} bytes.`,
+        remediation: 'Review whether this path should be publicly reachable and restrict access when appropriate.',
+        detected_at: new Date(),
+        last_seen: new Date(),
+        status: 'Open'
+      });
+    }
+
+    for (const alert of alertMap.values()) {
+      let origin = null;
+      try { origin = new URL(alert.url).origin; } catch (err) {}
+      const context = targetContext.get(origin) || firstContext;
+      const risk = alert.risk === 'Informational' ? 'Info' : (alert.risk || 'Info');
+      docs.push({
+        scan_id: scanId,
+        first_seen_scan_id: scanId,
+        device_id: context.deviceId,
+        title: `ZAP: ${alert.alert}`,
+        cve_id: alert.cweid && alert.cweid !== '-1' ? `CWE-${alert.cweid}` : 'N/A',
+        severity_level: risk,
+        cvss_score: cvssByRisk[alert.risk] || cvssByRisk[risk] || 0,
+        port: context.port,
+        protocol: context.protocol,
+        service_name: context.service_name,
+        description: alert.description || alert.riskdesc || 'OWASP ZAP reported this issue during web application scanning.',
+        evidence: [
+          `URL: ${alert.url}`,
+          alert.param ? `Parameter: ${alert.param}` : null,
+          alert.evidence ? `Evidence: ${alert.evidence}` : null,
+          alert.attack ? `Attack: ${alert.attack}` : null,
+          alert.confidence ? `Confidence: ${alert.confidence}` : null
+        ].filter(Boolean).join('\n'),
+        remediation: alert.solution || 'Review the ZAP alert and apply the recommended secure coding or configuration fix.',
+        detected_at: new Date(),
+        last_seen: new Date(),
+        status: 'Open'
+      });
+    }
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+    for (const doc of docs) {
+      const existing = await Vulnerability.findOne({
+        device_id: doc.device_id,
+        title: doc.title,
+        port: doc.port
+      });
+
+      if (existing) {
+        await Vulnerability.findByIdAndUpdate(existing._id, {
+          scan_id: scanId,
+          last_seen: new Date(),
+          status: 'Open',
+          evidence: doc.evidence
+        });
+        updatedCount++;
+      } else {
+        await new Vulnerability(doc).save();
+        insertedCount++;
+      }
+    }
+
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Completed',
+      progress: 100,
+      result_summary: `Full web assessment completed. Recorded ${insertedCount} new and updated ${updatedCount} existing findings. ZAP reported ${alertMap.size} alert(s).`,
+      ended_at: new Date()
+    });
+    notifyScanUser(scanId);
+  } catch (error) {
+    console.error('[WEB ASSESSMENT] Fatal error:', error.message);
+    await Scan.findByIdAndUpdate(scanId, {
+      status: 'Failed',
+      error_message: 'Web assessment failed: ' + error.message,
+      result_summary: 'Web assessment failed before completion.',
+      ended_at: new Date(),
+      $push: { live_logs: `[SYS] Web assessment failed: ${error.message}` }
+    });
+    notifyScanUser(scanId);
+  }
+}
+
 async function runNucleiTargetedScan(scanId, payload) {
   const os = require('os');
   const tempDir = os.tmpdir();
@@ -1880,7 +2716,7 @@ async function runNucleiTargetedScan(scanId, payload) {
     await Scan.findByIdAndUpdate(scanId, { devices: devices.map(d => d._id) });
 
     // 2. Generate Contextual Targets
-    const webPorts = [80, 443, 8080, 8580, 8443, 8000, 8888, 3000, 5000];
+    const webPorts = [80, 443, 8080, 8580, 8443, 8000, 8888, 3000, 3001, 5000];
     const webTargetsMap = new Map();
     const networkTargetsMap = new Map();
     const discoveredWebTags = new Set();
@@ -1891,21 +2727,23 @@ async function runNucleiTargetedScan(scanId, payload) {
       const devId = device._id.toString();
       const ip = device.ip_address;
       
-      // Specialized logic for DVWA Lab Mode
+      // Specialized logic for local lab profiles. The host/IP still comes from
+      // the selected device; only the Docker host-port is assumed.
       if (payload.scanType === 'DVWA Vulnerability Scan') {
-         // We implicitly trust that port 8580 is the target for DVWA mode on any selected device
-         // This ensures scans don't fail if the user hasn't re-run a port discovery scan yet.
          openPorts = [{ port: 8580, service: 'http', protocol: 'tcp' }];
+      } else if (payload.scanType === 'Juice Shop Vulnerability Scan') {
+         openPorts = [{ port: 3001, service: 'http', protocol: 'tcp' }];
       }
 
       for (const p of openPorts) {
         let portNum = parseInt(p.port, 10);
         if (isNaN(portNum)) continue;
 
-        // Specialized Filtering for DVWA Test Profile
+        // Specialized filtering for lab profiles
         if (payload.scanType === 'DVWA Vulnerability Scan') {
            if (portNum !== 8580) continue;
-           // We do not hardcode the IP block so the user can deploy DVWA anywhere mapped
+        } else if (payload.scanType === 'Juice Shop Vulnerability Scan') {
+           if (portNum !== 3001) continue;
         }
 
         if (webPorts.includes(portNum) || p.service === 'http') {
@@ -1967,6 +2805,9 @@ async function runNucleiTargetedScan(scanId, payload) {
       case 'DVWA Vulnerability Scan':
         selectedWebTemplates = ['cve', 'exposure', 'misconfig', 'default-login', 'vuln', 'tech'];
         break;
+      case 'Juice Shop Vulnerability Scan':
+        selectedWebTemplates = ['tech', 'exposure', 'misconfig'];
+        break;
       case 'Deep Validation':
         selectedWebTemplates = ['http', 'exposure', 'misconfig', 'tech', 'vuln', 'cve', 'default-login', ...discoveredWebTags];
         selectedNetTemplates = ['network', 'exposure', 'misconfig', 'tech', 'vuln', 'cve', 'default-login', ...discoveredNetTags];
@@ -1997,7 +2838,11 @@ async function runNucleiTargetedScan(scanId, payload) {
     let timeout = '5';
     let retries = '1';
 
-    if (payload.scanType === 'DVWA Vulnerability Scan') {
+    if (payload.scanType === 'Juice Shop Vulnerability Scan') {
+      concurrency = '5';
+      timeout = '10';
+      retries = '0';
+    } else if (payload.scanType === 'DVWA Vulnerability Scan') {
       concurrency = '50';
       timeout = '5';
       retries = '1';
@@ -2294,6 +3139,7 @@ async function runNucleiTargetedScan(scanId, payload) {
           // Insert new
           await new Vulnerability({
             ...finding,
+            first_seen_scan_id: scanId,
             detected_at: new Date(),
             last_seen: new Date(),
             status: 'Open'

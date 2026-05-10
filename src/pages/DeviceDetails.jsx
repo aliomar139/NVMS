@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import * as XLSX from 'xlsx';
+import VulnerabilityExplorer from '../components/vulnerabilities/VulnerabilityExplorer';
 
 const DeviceDetails = () => {
   const { id } = useParams();
@@ -86,14 +87,7 @@ const DeviceDetails = () => {
           securityStatus: riskLevel === 'Critical' || riskLevel === 'High' ? 'Needs Attention' : riskLevel === 'Medium' ? 'Monitor Closely' : 'Secure'
         }) : null);
 
-        setVulnerabilities(deviceVulns.map(v => ({
-          id: v.cve_id || v.title || 'Unknown',
-          severity: v.severity_level || 'Unknown',
-          policy: v.policy_id || null,
-          description: v.title && !v.title.includes('Policy Violation') ? `${v.title} — ${v.description || ''}` : (v.description || 'No description available.'),
-          status: 'Open',
-          fromDb: true
-        })));
+        setVulnerabilities(deviceVulns);
 
         setLoading(false);
       })
@@ -176,14 +170,7 @@ const DeviceDetails = () => {
       
       if (found.open_ports) setOpenPorts(found.open_ports);
 
-      setVulnerabilities(deviceVulns.map(v => ({
-        id: v.cve_id || v.title || 'Unknown',
-        severity: v.severity_level || 'Unknown',
-        policy: v.policy_id || null,
-        description: v.title && !v.title.includes('Policy Violation') ? `${v.title} — ${v.description || ''}` : (v.description || 'No description available.'),
-        status: 'Open',
-        fromDb: true
-      })));
+      setVulnerabilities(deviceVulns);
 
     } catch (e) {
       console.error('reloadDevice error:', e);
@@ -319,6 +306,17 @@ const DeviceDetails = () => {
     }
   };
 
+  const handleVulnerabilityStatusChange = async (vulnerabilityId, status) => {
+    const res = await fetch(`http://localhost:5000/api/data/vulnerabilities/${vulnerabilityId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    if (!res.ok) throw new Error('Failed to update vulnerability status');
+    const updated = await res.json();
+    setVulnerabilities(prev => prev.map(v => v._id === vulnerabilityId ? updated : v));
+  };
+
   // Returns the policy-based risk level for a single open port, or null if no violation
 
   const getRiskForPort = (portInfo) => {
@@ -443,7 +441,7 @@ const DeviceDetails = () => {
     reportContent += `-------------------------------------------------\n`;
     reportContent += `VULNERABILITIES (${vulnerabilities.length})\n`;
     vulnerabilities.forEach(v => {
-        reportContent += `${v.id} | ${v.severity} | ${v.description.replace(/\\n/g, ' ').substring(0, 80)}\n`;
+        reportContent += `${v.cve_id || v.title || 'Unknown'} | ${v.severity_level || 'Unknown'} | ${(v.description || v.title || '').replace(/\\n/g, ' ').substring(0, 80)}\n`;
     });
 
     const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8;' });
@@ -764,59 +762,10 @@ const DeviceDetails = () => {
               </h3>
               <span className="text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 px-2 py-1 rounded">{vulnerabilities.length} Total</span>
             </div>
-            {vulnerabilities.length === 0 ? (
-              <div className="p-8 flex flex-col items-center justify-center gap-2 text-center">
-                <span className="material-symbols-outlined text-4xl text-slate-300 dark:text-slate-600">verified_user</span>
-                <p className="text-sm font-medium text-slate-500 dark:text-slate-400">No vulnerabilities detected</p>
-                <p className="text-xs text-slate-400 dark:text-slate-500">This device has no recorded CVEs in the database.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse table-fixed min-w-[700px]">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-800/30 border-b border-slate-200 dark:border-slate-800">
-                      <th className="w-[15%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Vulnerability ID</th>
-                      <th className="w-[15%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Severity</th>
-                      <th className="w-[20%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Source Policy</th>
-                      <th className="w-[40%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Description</th>
-                      <th className="w-[10%] px-5 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                    {[...vulnerabilities].sort((a, b) => {
-                      const riskMap = { 'Critical': 4, 'High': 3, 'Medium': 2, 'Low': 1 };
-                      const riskA = riskMap[a.severity] || 0;
-                      const riskB = riskMap[b.severity] || 0;
-                      return riskB - riskA;
-                    }).map((vuln, idx) => (
-                      <tr key={idx} className="even:bg-slate-50/50 dark:even:bg-slate-800/20 hover:bg-slate-100/50 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-5 py-4 font-mono text-sm font-medium text-primary">{vuln.id}</td>
-                        <td className="px-5 py-4">{getRiskBadge(vuln.severity)}</td>
-                        <td className="px-5 py-4">
-                          {vuln.policy ? (
-                            <button
-                              onClick={() => navigate(`/policies#policy-${(vuln.policy.policy_id || '').replace('#', '')}`)}
-                              className="font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 hover:underline transition-colors flex items-center gap-1 bg-indigo-50 dark:bg-indigo-900/20 px-2.5 py-1 rounded w-fit"
-                            >
-                              <span className="material-symbols-outlined text-[14px]">policy</span>
-                              {vuln.policy.policy_id || 'View Policy'}
-                            </button>
-                          ) : (
-                            <span className="text-sm font-medium text-slate-400">—</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate" title={vuln.description}>{vuln.description}</td>
-                        <td className="px-5 py-4">
-                          <span className="px-2 py-0.5 rounded text-[11px] font-bold tracking-wide uppercase bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
-                            {vuln.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <VulnerabilityExplorer
+              vulnerabilities={vulnerabilities}
+              onStatusChange={handleVulnerabilityStatusChange}
+            />
           </div>
         </div>
       </div>
@@ -825,3 +774,6 @@ const DeviceDetails = () => {
 };
 
 export default DeviceDetails;
+
+
+

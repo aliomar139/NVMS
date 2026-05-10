@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import VulnerabilityExplorer from '../components/vulnerabilities/VulnerabilityExplorer';
 
 const ScansHistory = () => {
   const [scans, setScans] = useState([]);
@@ -94,6 +95,20 @@ const ScansHistory = () => {
     } catch (err) {
       alert(`Error deleting scans: ${err.message}`);
     }
+  };
+
+  const handleVulnerabilityStatusChange = async (vulnerabilityId, status) => {
+    const res = await fetch(`http://localhost:5000/api/data/vulnerabilities/${vulnerabilityId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    if (!res.ok) throw new Error('Failed to update vulnerability status');
+    const updated = await res.json();
+    setSelectedScanDetails(prev => prev ? ({
+      ...prev,
+      vulnerabilities: (prev.vulnerabilities || []).map(v => v._id === vulnerabilityId ? updated : v)
+    }) : prev);
   };
 
   const getStatusColor = (status) => {
@@ -448,6 +463,13 @@ const ScansHistory = () => {
                           <span className="text-[10px] font-bold text-slate-400 px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full">SORTED BY SEVERITY</span>
                         </div>
 
+                        <div className="overflow-y-auto pr-3 custom-scrollbar flex-grow pb-4 bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl">
+                          <VulnerabilityExplorer
+                            vulnerabilities={selectedScanDetails.vulnerabilities || []}
+                            onStatusChange={handleVulnerabilityStatusChange}
+                          />
+                        </div>
+                        {false && (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto pr-3 custom-scrollbar flex-grow pb-4 items-start">
                           {(selectedScanDetails.vulnerabilities || []).length > 0 ? (
                             selectedScanDetails.vulnerabilities.map((v, i) => (
@@ -509,6 +531,7 @@ const ScansHistory = () => {
                             </div>
                           )}
                         </div>
+                        )}
                       </div>
                     ) : (
                       <div className="flex flex-col h-full">

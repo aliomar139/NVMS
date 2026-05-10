@@ -24,6 +24,19 @@ const CustomToggle = ({ checked, onChange, label, description }) => (
   </div>
 );
 
+const formatSessionDate = (value) => {
+  if (!value) return 'First session';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Not available';
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date);
+};
+
 /**
  * Settings Component for CyberGuard Dashboard
  * Completely redesigned with a sidebar layout and working backend integration.
@@ -331,6 +344,23 @@ const Settings = () => {
                     <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-bold uppercase tracking-wider rounded-lg border border-primary/20">
                       {user.role} role
                     </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/50">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Last Session</p>
+                    <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.previous_session_at)}</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/50">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Current Login</p>
+                    <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.last_session_at)}</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/50">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Environment</p>
+                    <p className={`text-sm font-bold mt-1 ${user.environment_setup_completed || user.environment_setup_required !== true ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                      {user.environment_setup_completed || user.environment_setup_required !== true ? 'Ready' : 'Setup required'}
+                    </p>
                   </div>
                 </div>
 

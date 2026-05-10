@@ -8,12 +8,14 @@ const Layout = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 font-display">
+    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 font-display">
       <Header toggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
-      <div className="flex flex-1">
+      <div className="flex flex-1 min-h-0">
         <Sidebar isOpen={isSidebarOpen} />
-        <main className="flex-1 overflow-y-auto px-8 py-6 max-w-7xl mx-auto w-full">
-          <Outlet />
+        <main className="flex-1 min-w-0 overflow-y-auto overscroll-contain">
+          <div className="px-8 py-6 max-w-7xl mx-auto w-full">
+            <Outlet />
+          </div>
         </main>
       </div>
       <Footer />

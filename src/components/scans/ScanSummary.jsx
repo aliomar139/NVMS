@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useScan } from '../../context/ScanContext';
 
-const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, devices, isSmartScan }) => {
+const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, devices, isSmartScan, engine = 'nuclei' }) => {
   const [triggering, setTriggering] = useState(false);
   const [launchedScanId, setLaunchedScanId] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -22,6 +22,13 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
     'exposures': 'Exposure Review',
     'cve': 'CVE Detection',
     'dvwa': 'DVWA Vulnerability Scan',
+    'juice': 'Juice Shop Vulnerability Scan',
+    'webquick': 'Quick Web Check',
+    'content': 'Content Discovery',
+    'passive': 'Passive Web Review',
+    'active': 'Active Web Scan',
+    'weblab': 'Lab Web Assessment',
+    'webfull': 'Full Web Assessment',
     'full': 'Deep Validation'
   };
 
@@ -37,7 +44,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
   let sshTargets = 0;
   let networkTargets = 0;
 
-  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 5000];
+  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 3001, 5000];
   const dbPorts = [3306, 5432, 27017, 1433, 6379, 1521];
   const sshPorts = [22, 2222];
 
@@ -74,10 +81,12 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
       const userObj = userStr ? JSON.parse(userStr) : null;
       const userId = userObj ? (userObj._id || userObj.id) : null;
       
-      const isNuclei = Object.values(typeMap).includes(typeDisplay) || isSmartScan;
-      const url = isNuclei 
-        ? 'http://localhost:5000/api/data/scans/nuclei/start'
-        : 'http://localhost:5000/api/data/scans/start';
+      let url = 'http://localhost:5000/api/data/scans/start';
+      if (engine === 'web' || typeDisplay === 'Full Web Assessment') {
+        url = 'http://localhost:5000/api/data/scans/web-assessment/start';
+      } else if (Object.values(typeMap).includes(typeDisplay) || isSmartScan) {
+        url = 'http://localhost:5000/api/data/scans/nuclei/start';
+      }
 
       const res = await fetch(url, {
         method: 'POST',
@@ -144,11 +153,16 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
           setLaunchedScanId(null);
           
           try {
-            const vRes = await fetch('http://localhost:5000/api/data/vulnerabilities');
+            const vRes = await fetch(`http://localhost:5000/api/data/scans/${launchedScanId}/details`);
             if (vRes.ok) {
-              const allVulns = await vRes.json();
+              const details = await vRes.json();
+              const allVulns = details.vulnerabilities || [];
               const relevantId = selectedDevices[0];
-              const matchVulns = allVulns.filter(v => v.device_id && selectedDevices.includes(v.device_id._id || v.device_id));
+              const matchVulns = allVulns.filter(v => {
+                const deviceId = v.device_id && (v.device_id._id || v.device_id);
+                const firstSeen = v.first_seen_scan_id && (v.first_seen_scan_id._id || v.first_seen_scan_id);
+                return selectedDevices.includes(deviceId) && firstSeen === launchedScanId;
+              });
               
               setScanResults({
                 total: matchVulns.length,
@@ -158,7 +172,8 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                 low: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'low').length,
                 info: matchVulns.filter(v => (v.severity_level || '').toLowerCase() === 'info').length,
                 deviceId: relevantId, // Kept for single-device fallback
-                items: matchVulns
+                items: matchVulns,
+                hasNewFindings: matchVulns.length > 0
               });
               setShowModal(true);
             }
@@ -258,10 +273,12 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                 <span className="material-symbols-outlined">close</span>
               </button>
               <div className="flex items-center gap-3 mb-2">
-                <span className="material-symbols-outlined text-4xl">verified_user</span>
+                <span className="material-symbols-outlined text-4xl">{scanResults.hasNewFindings ? 'verified_user' : 'task_alt'}</span>
                 <div>
                   <h3 className="text-xl font-bold leading-tight">Assessment Complete</h3>
-                  <p className="text-primary-100/80 text-xs">Vulnerability scan finished successfully</p>
+                  <p className="text-primary-100/80 text-xs">
+                    {scanResults.hasNewFindings ? 'New vulnerabilities were recorded' : 'No new vulnerabilities were found'}
+                  </p>
                 </div>
               </div>
             </div>
@@ -270,7 +287,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
               <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl mb-6">
                 <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">
                   <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Findings Summary</span>
-                  <span className="text-xs text-slate-400">{scanResults.total} total items</span>
+                  <span className="text-xs text-slate-400">{scanResults.total} new items</span>
                 </div>
                 
                 <div className="grid grid-cols-3 gap-2">
@@ -314,7 +331,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                     })
                   ) : (
                     <div className="text-center py-6 bg-slate-50 dark:bg-slate-900/40 rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
-                      <p className="text-[10px] text-slate-400 font-medium italic">No vulnerabilities found in this scan pass.</p>
+                      <p className="text-[10px] text-slate-400 font-medium italic">No new vulnerabilities found in this scan pass. Previously recorded findings were not repeated here.</p>
                     </div>
                   )}
                 </div>

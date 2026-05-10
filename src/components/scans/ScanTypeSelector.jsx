@@ -1,10 +1,10 @@
 import React from 'react';
 
-const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDevices = [] }) => {
+const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDevices = [], engine = 'nuclei' }) => {
   // Analyze current selection for smart hints
   const selectedDevicesData = devices.filter(d => selectedDevices.includes(d.id));
   
-  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 5000];
+  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 3001, 5000];
   const dbPorts = [3306, 5432, 27017, 1433, 6379, 1521];
   const sshPorts = [22, 2222];
   
@@ -30,7 +30,7 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
       id: 'web', 
       label: 'Web Validation', 
       description: 'Runs web-focused checks only against generated HTTP/HTTPS targets.',
-      bestFor: 'hosts with ports like 80, 443, 8580',
+      bestFor: 'hosts with ports like 80, 443, 8580, 3001',
       hint: hasWebTargets ? 'Highly Relevant' : null
     },
     { 
@@ -56,8 +56,16 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
       id: 'dvwa', 
       label: 'DVWA Vulnerability Scan', 
       description: 'Tailored assessment for DVWA lab environment (port 8580).',
-      bestFor: '192.168.0.116:8580',
+      bestFor: 'selected device IP on port 8580',
       badgeColor: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-200 dark:border-rose-500/30',
+      badge: 'Lab Env'
+    },
+    { 
+      id: 'juice', 
+      label: 'Juice Shop Vulnerability Scan', 
+      description: 'Tailored assessment for OWASP Juice Shop lab environment (port 3001).',
+      bestFor: 'selected device IP on port 3001',
+      badgeColor: 'bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300 border-orange-200 dark:border-orange-500/30',
       badge: 'Lab Env'
     },
     { 
@@ -68,20 +76,72 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
     }
   ];
 
+  const webAssessmentProfiles = [
+    {
+      id: 'webquick',
+      label: 'Quick Web Check',
+      description: 'Fast ZAP crawl with passive alerts only.',
+      bestFor: 'quick sanity checks',
+      badge: 'ZAP'
+    },
+    {
+      id: 'content',
+      label: 'Content Discovery',
+      description: 'Runs ffuf only to find hidden or interesting web paths.',
+      bestFor: 'route and endpoint discovery',
+      badge: 'ffuf'
+    },
+    {
+      id: 'passive',
+      label: 'Passive Web Review',
+      description: 'Runs ZAP spider and passive review without active attacks.',
+      bestFor: 'headers, cookies, exposure review',
+      badge: 'ZAP'
+    },
+    {
+      id: 'active',
+      label: 'Active Web Scan',
+      description: 'Runs ZAP spider followed by active vulnerability testing.',
+      bestFor: 'authorized web vulnerability checks',
+      badge: 'ZAP Active'
+    },
+    {
+      id: 'weblab',
+      label: 'Lab Web Assessment',
+      description: 'Balanced ffuf and ZAP active scan tuned for DVWA/Juice Shop.',
+      bestFor: 'university lab demonstrations',
+      hint: hasWebTargets ? 'Recommended' : null,
+      badge: 'Lab'
+    },
+    { 
+      id: 'webfull', 
+      label: 'Full Web Assessment', 
+      description: 'Runs ffuf path discovery, then OWASP ZAP spider and active scan.',
+      bestFor: 'DVWA, Juice Shop, and web apps',
+      hint: hasWebTargets ? 'Recommended' : null,
+      badgeColor: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-500/20 dark:text-cyan-300 border-cyan-200 dark:border-cyan-500/30',
+      badge: 'ZAP + ffuf'
+    }
+  ];
+
+  const visibleProfiles = engine === 'web' ? webAssessmentProfiles : profiles;
+
   return (
     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-6">
       <div>
         <h3 className="text-slate-900 dark:text-slate-100 text-lg font-bold flex items-center gap-2 mb-1">
           <span className="material-symbols-outlined text-primary">psychology</span>
-          Nuclei Scan Mode
+          {engine === 'web' ? 'ZAP + ffuf Scan Mode' : 'Nuclei Scan Mode'}
         </h3>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Profiles use selected devices and known open ports to generate relevant Nuclei targets.
+          {engine === 'web'
+            ? 'Profiles use selected web assets for content discovery and OWASP ZAP validation.'
+            : 'Profiles use selected devices and known open ports to generate relevant Nuclei targets.'}
         </p>
       </div>
       
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {profiles.map((profile) => {
+        {visibleProfiles.map((profile) => {
           const isSelected = scanType === profile.id;
           return (
             <label 

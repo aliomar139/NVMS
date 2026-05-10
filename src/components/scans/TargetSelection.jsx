@@ -8,7 +8,8 @@ const TargetSelection = ({
   selectedDevices,
   onDeviceSelection,
   isSmartScan,
-  onSmartScanChange
+  onSmartScanChange,
+  engine = 'nuclei'
 }) => {
   const intensities = [
     { value: 'light', label: 'Fast' },
@@ -36,7 +37,7 @@ const TargetSelection = ({
   const isPartiallySelected = selectedDevices.length > 0 && selectedDevices.length < devices.length;
 
   // Asset categorization logic
-  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 5000];
+  const webPorts = [80, 443, 8080, 8580, 8443, 3000, 3001, 5000];
   const dbPorts = [3306, 5432, 27017, 1433, 6379, 1521];
   const sshPorts = [22, 2222];
 
@@ -122,7 +123,7 @@ const TargetSelection = ({
           <div className="flex flex-col justify-center animate-fadeIn p-3 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-900/30 h-12 mt-7">
             <p className="text-xs text-blue-700 dark:text-blue-400 font-medium flex items-center gap-2">
               <span className="material-symbols-outlined text-[16px]">lightbulb</span>
-              Smart Scan securely targets selected assets using Nmap results.
+              {engine === 'web' ? 'ZAP + ffuf targets selected web assets using Nmap results.' : 'Smart Scan securely targets selected assets using Nmap results.'}
             </p>
           </div>
         )}

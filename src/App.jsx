@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ScanProvider } from './context/ScanContext';
 import { NotificationProvider } from './context/NotificationContext';
@@ -18,6 +18,7 @@ import ScansHistory from './pages/ScansHistory';
 import Settings from './pages/Settings';
 import NetworkMap from './pages/NetworkMap';
 import AuditLogs from './pages/AuditLogs';
+import Toolchain from './pages/Toolchain';
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token');
@@ -32,6 +33,19 @@ function PublicOnlyRoute({ children }) {
 function AdminOnlyRoute({ children }) {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   return user.role === 'admin' ? children : <Navigate to="/dashboard" replace />;
+}
+
+function EnvironmentReadyRoute({ children }) {
+  const location = useLocation();
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const setupRequired = user.environment_setup_required === true && user.environment_setup_completed !== true;
+  const allowedFirstUsePaths = ['/toolchain'];
+
+  if (setupRequired && !allowedFirstUsePaths.includes(location.pathname)) {
+    return <Navigate to="/toolchain" replace state={{ firstUseRequired: true }} />;
+  }
+
+  return children;
 }
 
 function App() {
@@ -50,7 +64,9 @@ function App() {
 
               <Route path="/" element={
                 <ProtectedRoute>
-                  <Layout />
+                  <EnvironmentReadyRoute>
+                    <Layout />
+                  </EnvironmentReadyRoute>
                 </ProtectedRoute>
               }>
                 <Route index element={<Navigate to="/dashboard" replace />} />
@@ -74,6 +90,7 @@ function App() {
                 <Route path="settings" element={<Settings />} />
                 <Route path="network" element={<NetworkMap />} />
                 <Route path="logs" element={<AuditLogs />} />
+                <Route path="toolchain" element={<Toolchain />} />
                 <Route path="account" element={<Account />} />
               </Route>
 

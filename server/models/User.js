@@ -11,6 +11,11 @@ const userSchema = new mongoose.Schema({
     emailOnFailure: { type: Boolean, default: true },
     emailOnCriticalVuln: { type: Boolean, default: true }
   },
+  previous_session_at: { type: Date },
+  last_session_at: { type: Date },
+  environment_setup_required: { type: Boolean, default: false },
+  environment_setup_completed: { type: Boolean, default: false },
+  environment_setup_completed_at: { type: Date },
   created_at: { type: Date, default: Date.now }
 });
 

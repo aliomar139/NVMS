@@ -9,6 +9,22 @@ const router = express.Router();
 
 const JWT_SECRET = process.env.JWT_SECRET || 'REMOVED';
 
+function publicUser(user) {
+  return {
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    notificationPreferences: user.notificationPreferences,
+    previous_session_at: user.previous_session_at,
+    last_session_at: user.last_session_at,
+    environment_setup_required: user.environment_setup_required === true,
+    environment_setup_completed: user.environment_setup_completed,
+    environment_setup_completed_at: user.environment_setup_completed_at,
+    created_at: user.created_at,
+  };
+}
+
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -87,6 +103,9 @@ router.post('/verify-otp', async (req, res) => {
       email: pending.email,
       password_hash: pending.password_hash,
       role: pending.role || 'user',
+      last_session_at: new Date(),
+      environment_setup_required: true,
+      environment_setup_completed: false,
     });
     await newUser.save();
     await PendingUser.deleteOne({ _id: pending._id });
@@ -101,12 +120,7 @@ router.post('/verify-otp', async (req, res) => {
     res.status(201).json({
       message: 'Account created successfully.',
       token,
-      user: {
-        id: newUser._id,
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role,
-      },
+      user: publicUser(newUser),
     });
   } catch (err) {
     console.error('[auth/verify-otp]', err);
@@ -133,10 +147,13 @@ router.post('/login', async (req, res) => {
           email: email.toLowerCase(),
           password_hash,
           role: 'admin',
+          last_session_at: new Date(),
+          environment_setup_required: true,
+          environment_setup_completed: false,
         });
         await newUser.save();
         const token = jwt.sign({ id: newUser._id, role: newUser.role }, JWT_SECRET, { expiresIn: '1d' });
-        return res.json({ token, user: { id: newUser._id, name: newUser.name, email: newUser.email, role: newUser.role } });
+        return res.json({ token, user: publicUser(newUser) });
       }
       return res.status(400).json({ error: 'Invalid credentials' });
     }
@@ -144,8 +161,12 @@ router.post('/login', async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password_hash);
     if (!isMatch) return res.status(400).json({ error: 'Invalid credentials' });
 
+    user.previous_session_at = user.last_session_at || null;
+    user.last_session_at = new Date();
+    await user.save();
+
     const token = jwt.sign({ id: user._id, role: user.role }, JWT_SECRET, { expiresIn: '1d' });
-    res.json({ token, user: { id: user._id, name: user.name, email: user.email, role: user.role } });
+    res.json({ token, user: publicUser(user) });
   } catch (error) {
     res.status(500).json({ error: 'Server error' });
   }
