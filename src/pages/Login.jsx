@@ -145,6 +145,14 @@ const Login = () => {
   const [otpValue, setOtpValue] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
 
+  const returnToLogin = () => {
+    setTab('login');
+    setSignupStep('form');
+    setSignupError('');
+    setSignupInfo('');
+    setOtpValue('');
+  };
+
   /* countdown timer for resend */
   useEffect(() => {
     if (resendTimer <= 0) return;
@@ -269,9 +277,9 @@ const Login = () => {
 
   /* ── render ── */
   return (
-    <div className="min-h-screen flex flex-col bg-background-light dark:bg-background-dark">
+    <div className="h-screen overflow-hidden flex flex-col bg-background-light dark:bg-background-dark">
       {/* ── header ── */}
-      <header className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 py-4 lg:px-10">
+      <header className="flex-shrink-0 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 py-4 lg:px-10">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 text-primary">
             <svg fill="currentColor" viewBox="0 0 48 48">
@@ -289,8 +297,8 @@ const Login = () => {
         </button>
       </header>
 
-      <main className="flex-1 flex overflow-hidden">
-        <div className="flex w-full">
+      <main className="flex-1 min-h-0 overflow-y-auto">
+        <div className="flex w-full min-h-full">
           {/* ── left panel ── */}
           <div className="hidden lg:flex lg:w-1/2 flex-col justify-center px-12 xl:px-24 bg-primary/5 dark:bg-primary/10 relative overflow-hidden">
             <div className="relative z-10">
@@ -319,7 +327,7 @@ const Login = () => {
           </div>
 
           {/* ── right panel ── */}
-          <div className="w-full lg:w-1/2 flex items-center justify-center p-6 lg:p-12">
+          <div className="w-full lg:w-1/2 flex items-start justify-center px-6 py-8 sm:py-10 lg:px-12 lg:py-12">
             <div className="max-w-md w-full">
 
               {/* ── tab switcher ── */}
@@ -400,6 +408,14 @@ const Login = () => {
               {tab === 'signup' && signupStep === 'form' && (
                 <>
                   <div className="mb-8">
+                    <button
+                      type="button"
+                      onClick={returnToLogin}
+                      className="mb-4 inline-flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-primary transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+                      Back to Sign In
+                    </button>
                     <h2 className="text-3xl font-bold mb-2">Create your account</h2>
                     <p className="text-slate-600 dark:text-slate-400">A verification code will be sent to your email.</p>
                   </div>
@@ -476,6 +492,14 @@ const Login = () => {
               {tab === 'signup' && signupStep === 'otp' && (
                 <>
                   <div className="mb-8 text-center">
+                    <button
+                      type="button"
+                      onClick={returnToLogin}
+                      className="mb-4 inline-flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-primary transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+                      Back to Sign In
+                    </button>
                     <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
                       <span className="material-symbols-outlined text-primary text-4xl">mark_email_read</span>
                     </div>
@@ -525,7 +549,7 @@ const Login = () => {
         </div>
       </main>
 
-      <footer className="p-6 text-center border-t border-slate-200 dark:border-slate-800">
+      <footer className="flex-shrink-0 p-6 text-center border-t border-slate-200 dark:border-slate-800">
         <p className="text-xs text-slate-500 dark:text-slate-600">
           © 2024 CyberGuard Infrastructure Inc. All rights reserved. Secured by 256-bit AES Encryption.
         </p>
