@@ -381,6 +381,17 @@ const LAB_CONTAINERS = [
   }
 ];
 
+function getZapLaunchPath() {
+  const configured = process.env.ZAP_EXE_PATH || process.env.ZAP_PATH;
+  const candidates = [
+    configured,
+    'C:\\Program Files\\ZAP\\Zed Attack Proxy\\ZAP.exe',
+    'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat'
+  ].filter(Boolean);
+
+  return candidates.find(candidate => fs.existsSync(candidate)) || candidates[candidates.length - 1];
+}
+
 function firstVersionLine(text) {
   return (text || '').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).map(line => line.trim()).find(Boolean) || 'Detected';
 }
@@ -552,7 +563,7 @@ router.post('/toolchain/zap/start', async (req, res) => {
       return res.json({ message: 'ZAP API is already online.', zap: zapStatus });
     }
 
-    const zapPath = process.env.ZAP_PATH || 'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat';
+    const zapPath = getZapLaunchPath();
     const zapCwd = path.dirname(zapPath);
     const proc = spawn(zapPath, [], {
       cwd: zapCwd,
@@ -578,7 +589,7 @@ router.post('/toolchain/demo/start', async (req, res) => {
 
     const zapStatus = await getZapStatus();
     if (!zapStatus.online) {
-      const zapPath = process.env.ZAP_PATH || 'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat';
+      const zapPath = getZapLaunchPath();
       const proc = spawn(zapPath, [], {
         cwd: path.dirname(zapPath),
         detached: true,

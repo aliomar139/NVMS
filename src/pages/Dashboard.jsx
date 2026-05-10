@@ -5,6 +5,7 @@ import ActivityChart from '../components/dashboard/ActivityChart';
 import ThreatHeatmap from '../components/dashboard/ThreatHeatmap';
 import DeviceTable from '../components/dashboard/DeviceTable';
 import ComplianceWidget from '../components/dashboard/ComplianceWidget';
+import { useScan } from '../context/ScanContext';
 
 const Dashboard = () => {
   const [stats, setStats] = useState({
@@ -18,6 +19,9 @@ const Dashboard = () => {
   });
 
   const [isExporting, setIsExporting] = useState(false);
+  const [environment, setEnvironment] = useState(null);
+  const { activeScans } = useScan();
+  const hasActiveScans = (activeScans || []).length > 0;
 
   useEffect(() => {
     Promise.all([
@@ -38,6 +42,30 @@ const Dashboard = () => {
       });
     }).catch(console.error);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchEnvironment = async () => {
+      try {
+        const res = await fetch('http://localhost:5000/api/data/toolchain/status');
+        if (!res.ok) throw new Error('Failed to load environment status');
+        const payload = await res.json();
+        if (!cancelled) setEnvironment(payload);
+      } catch (error) {
+        if (!cancelled) setEnvironment(null);
+      }
+    };
+
+    if (!hasActiveScans) fetchEnvironment();
+    const interval = setInterval(() => {
+      if (!hasActiveScans) fetchEnvironment();
+    }, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [hasActiveScans]);
 
   const kpiData = [
     {
@@ -142,6 +170,61 @@ const Dashboard = () => {
         <ComplianceWidget />
         <div className="lg:col-span-2">
           <ActivityChart />
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm p-6" data-html2canvas-ignore="true">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 className="font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary">construction</span>
+              Lab Environment
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              {hasActiveScans ? 'Refresh paused while scans are running.' : 'Live scanner and lab readiness, refreshed every 30 seconds.'}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-xs font-black uppercase tracking-widest text-slate-400">Readiness</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white">
+              {environment ? `${environment.readiness.ready}/${environment.readiness.total}` : '...'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              label: 'DVWA',
+              ok: environment?.containers?.find(c => c.key === 'dvwa')?.running,
+              detail: environment?.containers?.find(c => c.key === 'dvwa')?.status || 'Checking...'
+            },
+            {
+              label: 'Juice Shop',
+              ok: environment?.containers?.find(c => c.key === 'juice-shop')?.running,
+              detail: environment?.containers?.find(c => c.key === 'juice-shop')?.status || 'Checking...'
+            },
+            {
+              label: 'ZAP API',
+              ok: environment?.zap?.online,
+              detail: environment?.zap?.online ? `${environment.zap.host}:${environment.zap.port}` : 'Checking...'
+            },
+            {
+              label: 'Scanner Tools',
+              ok: environment?.tools?.filter(t => ['ffuf', 'nuclei', 'nmap'].includes(t.key)).every(t => t.installed),
+              detail: environment ? 'ffuf, nuclei, nmap' : 'Checking...'
+            }
+          ].map(item => (
+            <div key={item.label} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center gap-3">
+              <span className={`material-symbols-outlined text-[22px] ${item.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {item.ok ? 'check_circle' : 'error'}
+              </span>
+              <div className="min-w-0">
+                <p className="font-black text-sm text-slate-900 dark:text-slate-100">{item.label}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.detail}</p>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 

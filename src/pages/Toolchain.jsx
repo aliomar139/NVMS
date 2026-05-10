@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useScan } from '../context/ScanContext';
 
 const API_BASE = 'http://localhost:5000/api/data';
 
@@ -12,9 +13,20 @@ const Toolchain = () => {
   const [actionLoading, setActionLoading] = useState(null);
   const [message, setMessage] = useState(null);
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
+  const { activeScans } = useScan();
+  const actionLoadingRef = useRef(null);
+  const scanRunningRef = useRef(false);
 
-  const fetchStatus = async () => {
-    setLoading(true);
+  useEffect(() => {
+    actionLoadingRef.current = actionLoading;
+  }, [actionLoading]);
+
+  useEffect(() => {
+    scanRunningRef.current = (activeScans || []).length > 0;
+  }, [activeScans]);
+
+  const fetchStatus = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`${API_BASE}/toolchain/status`);
       const payload = await res.json();
@@ -23,18 +35,39 @@ const Toolchain = () => {
     } catch (error) {
       setMessage({ type: 'error', text: error.message });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchStatus();
-  }, []);
+  }, [fetchStatus]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (actionLoadingRef.current || scanRunningRef.current) return;
+      fetchStatus({ silent: true });
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [fetchStatus]);
+
+  const scheduleStartupChecks = useCallback(() => {
+    const delays = [3000, 8000, 15000, 30000, 60000];
+    const timers = delays.map(delay => setTimeout(() => {
+      if (actionLoadingRef.current || scanRunningRef.current) return;
+      fetchStatus({ silent: true });
+    }, delay));
+    return () => timers.forEach(clearTimeout);
+  }, [fetchStatus]);
 
   const readinessPercent = useMemo(() => {
     if (!data?.readiness?.total) return 0;
     return Math.round((data.readiness.ready / data.readiness.total) * 100);
   }, [data]);
+
+  const labsRunning = data?.containers?.length > 0 && data.containers.every(container => container.running);
+  const zapOnline = data?.zap?.online === true;
+  const demoReady = data?.health?.length > 0 && data.health.every(item => item.ok);
 
   const runAction = async (key, endpoint) => {
     setActionLoading(key);
@@ -45,6 +78,7 @@ const Toolchain = () => {
       if (!res.ok) throw new Error(payload.error || 'Action failed');
       setMessage({ type: 'success', text: payload.message || 'Action requested.' });
       await fetchStatus();
+      scheduleStartupChecks();
     } catch (error) {
       setMessage({ type: 'error', text: error.message });
     } finally {
@@ -107,11 +141,12 @@ const Toolchain = () => {
           </button>
           <button
             onClick={() => runAction('demo', '/toolchain/demo/start')}
-            disabled={!!actionLoading}
+            disabled={!!actionLoading || demoReady}
             className="px-4 py-2 rounded-lg bg-primary text-white font-bold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
+            title={demoReady ? 'Demo environment is already running' : 'Start labs and ZAP if needed'}
           >
             <span className={`material-symbols-outlined text-[18px] ${actionLoading === 'demo' ? 'animate-spin' : ''}`}>play_circle</span>
-            Run Demo Environment
+            {demoReady ? 'Demo Environment Running' : 'Run Demo Environment'}
           </button>
         </div>
       </div>
@@ -247,11 +282,12 @@ const Toolchain = () => {
                 </h2>
                 <button
                   onClick={() => runAction('labs', '/toolchain/labs/start')}
-                  disabled={!!actionLoading}
+                  disabled={!!actionLoading || labsRunning}
                   className="px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
+                  title={labsRunning ? 'Lab containers are already running' : 'Start lab containers'}
                 >
                   <span className={`material-symbols-outlined text-[16px] ${actionLoading === 'labs' ? 'animate-spin' : ''}`}>play_arrow</span>
-                  Start Labs
+                  {labsRunning ? 'Labs Running' : 'Start Labs'}
                 </button>
               </div>
               <div className="space-y-3">
@@ -283,11 +319,12 @@ const Toolchain = () => {
                 </h2>
                 <button
                   onClick={() => runAction('zap', '/toolchain/zap/start')}
-                  disabled={!!actionLoading}
+                  disabled={!!actionLoading || zapOnline}
                   className="px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
+                  title={zapOnline ? 'ZAP API is already online' : 'Start the ZAP desktop application'}
                 >
                   <span className={`material-symbols-outlined text-[16px] ${actionLoading === 'zap' ? 'animate-spin' : ''}`}>play_arrow</span>
-                  Start ZAP
+                  {zapOnline ? 'ZAP Online' : 'Start ZAP'}
                 </button>
               </div>
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800">
@@ -316,7 +353,7 @@ const Toolchain = () => {
                 <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Manual Fallback</h3>
                 <pre className="p-4 rounded-xl bg-slate-950 text-slate-200 text-xs overflow-x-auto">{`docker start dvwa
 docker start juice-shop
-"C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat"`}</pre>
+"C:\\Program Files\\ZAP\\Zed Attack Proxy\\ZAP.exe"`}</pre>
               </div>
             </div>
           </section>
