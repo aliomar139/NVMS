@@ -57,7 +57,7 @@ const Settings = () => {
 
   const [scanSettings, setScanSettings] = useState({
     defaultScanType: 'Quick',
-    targetRange: '192.168.1.0/24',
+    targetRange: '192.168.0.0/24',
     timeout: 30,
     maxConcurrentScans: 5
   });
@@ -68,6 +68,7 @@ const Settings = () => {
   });
 
   const [notificationPrefs, setNotificationPrefs] = useState({
+    emailNotificationsEnabled: true,
     emailOnSuccess: true,
     emailOnFailure: true,
     emailOnCriticalVuln: true
@@ -88,6 +89,7 @@ const Settings = () => {
       setUser(storedUser);
       if (storedUser.notificationPreferences) {
         setNotificationPrefs({
+          emailNotificationsEnabled: storedUser.notificationPreferences.emailNotificationsEnabled ?? true,
           emailOnSuccess: storedUser.notificationPreferences.emailOnSuccess ?? true,
           emailOnFailure: storedUser.notificationPreferences.emailOnFailure ?? true,
           emailOnCriticalVuln: storedUser.notificationPreferences.emailOnCriticalVuln ?? true,
@@ -104,14 +106,41 @@ const Settings = () => {
              smtp: config.smtp || { host: '', port: 587, secure: false, user: '', password: '', enabled: false },
              dataRetention: config.dataRetention || { scanHistoryDays: 0 }
           });
+          if (config.scanPreferences) {
+            setScanSettings(prev => ({
+              ...prev,
+              ...config.scanPreferences
+            }));
+          }
         }
       } catch (err) {
         console.error('Failed to load system config', err);
       }
     };
+
+    const fetchNotificationPrefs = async () => {
+      const userId = storedUser.id || storedUser._id;
+      if (!userId) return;
+      try {
+        const res = await fetch(`http://localhost:5000/api/auth/users/${userId}/preferences`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.notificationPreferences) {
+          setNotificationPrefs({
+            emailNotificationsEnabled: data.notificationPreferences.emailNotificationsEnabled ?? true,
+            emailOnSuccess: data.notificationPreferences.emailOnSuccess ?? true,
+            emailOnFailure: data.notificationPreferences.emailOnFailure ?? true,
+            emailOnCriticalVuln: data.notificationPreferences.emailOnCriticalVuln ?? true,
+          });
+        }
+      } catch (err) {
+        console.error('Failed to load notification preferences', err);
+      }
+    };
     
     // Admins need global settings, but users don't necessarily. We fetch it anyway if permissions allow it.
     fetchSystemConfig();
+    fetchNotificationPrefs();
   }, []);
 
   // --- Helpers ---
@@ -153,9 +182,10 @@ const Settings = () => {
   };
 
   const handleSaveNotificationPrefs = async () => {
-    if (!user.id) return;
+    const userId = user.id || user._id;
+    if (!userId) return;
     try {
-      const res = await fetch(`http://localhost:5000/api/auth/users/${user.id}/preferences`, {
+      const res = await fetch(`http://localhost:5000/api/auth/users/${userId}/preferences`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notificationPreferences: notificationPrefs })
@@ -166,9 +196,35 @@ const Settings = () => {
       const updatedUser = { ...user, notificationPreferences: updated.notificationPreferences };
       setUser(updatedUser);
       localStorage.setItem('user', JSON.stringify(updatedUser)); // Persist locally
+      window.dispatchEvent(new Event('userUpdated'));
       showNotification('Notification preferences saved successfully.', 'success');
     } catch (err) {
       showNotification('Error saving preferences.', 'error');
+    }
+  };
+
+  const handleSaveScanPreferences = async () => {
+    const normalizedSettings = {
+      ...scanSettings,
+      targetRange: scanSettings.targetRange.trim() || '192.168.0.0/24',
+      timeout: Number(scanSettings.timeout) || 30,
+      maxConcurrentScans: Number(scanSettings.maxConcurrentScans) || 5
+    };
+
+    try {
+      const res = await fetch('http://localhost:5000/api/data/system/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scanPreferences: normalizedSettings })
+      });
+      if (!res.ok) throw new Error('Failed to save scan preferences');
+      const config = await res.json();
+      const savedPreferences = config.scanPreferences || normalizedSettings;
+      setScanSettings(savedPreferences);
+      localStorage.setItem('scanPreferences', JSON.stringify(savedPreferences));
+      showNotification('Scan preferences saved successfully.', 'success');
+    } catch (err) {
+      showNotification('Error saving scan preferences.', 'error');
     }
   };
 
@@ -184,10 +240,6 @@ const Settings = () => {
     } catch (err) {
       showNotification('Error saving configuration.', 'error');
     }
-  };
-
-  const handleSavePreferences = (section) => {
-    showNotification(`${section.charAt(0).toUpperCase() + section.slice(1)} preferences saved locally.`, 'success');
   };
 
   // --- Data Management ---
@@ -458,7 +510,7 @@ const Settings = () => {
                   </div>
 
                   <button 
-                    onClick={() => handleSavePreferences('scan')}
+                    onClick={handleSaveScanPreferences}
                     className="mt-6 bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary/20"
                   >
                     <span className="material-symbols-outlined text-sm">save</span>
@@ -482,23 +534,32 @@ const Settings = () => {
                     <h3 className="font-bold text-slate-800 dark:text-slate-200 pb-2 border-b border-slate-200 dark:border-slate-800">My Alert Preferences</h3>
                     
                     <CustomToggle 
+                      label="Enable Email Notifications"
+                      description="Master switch for all scan emails."
+                      checked={notificationPrefs.emailNotificationsEnabled}
+                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailNotificationsEnabled: !notificationPrefs.emailNotificationsEnabled })}
+                    />
+
+                    <div className={`flex flex-col gap-4 transition-opacity ${notificationPrefs.emailNotificationsEnabled ? '' : 'opacity-45 pointer-events-none select-none'}`}>
+                      <CustomToggle 
                       label="Email on Scan Success" 
                       description="Get notified when a scan finishes cleanly."
                       checked={notificationPrefs.emailOnSuccess}
                       onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnSuccess: !notificationPrefs.emailOnSuccess })}
-                    />
-                    <CustomToggle 
-                      label="Email on Scan Failure" 
-                      description="Get notified if a scan crashes or aborts."
-                      checked={notificationPrefs.emailOnFailure}
-                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnFailure: !notificationPrefs.emailOnFailure })}
-                    />
-                    <CustomToggle 
-                      label="Critical Vulnerability Alerts" 
-                      description="Instant dispatch if CVSS 9.0+ is detected."
-                      checked={notificationPrefs.emailOnCriticalVuln}
-                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnCriticalVuln: !notificationPrefs.emailOnCriticalVuln })}
-                    />
+                      />
+                      <CustomToggle 
+                        label="Email on Scan Failure" 
+                        description="Get notified if a scan crashes or aborts."
+                        checked={notificationPrefs.emailOnFailure}
+                        onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnFailure: !notificationPrefs.emailOnFailure })}
+                      />
+                      <CustomToggle 
+                        label="Critical Vulnerability Alerts" 
+                        description="Send completed-scan email when critical findings exist."
+                        checked={notificationPrefs.emailOnCriticalVuln}
+                        onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnCriticalVuln: !notificationPrefs.emailOnCriticalVuln })}
+                      />
+                    </div>
 
                     <button 
                       onClick={handleSaveNotificationPrefs}

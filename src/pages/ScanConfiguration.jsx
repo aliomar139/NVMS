@@ -11,8 +11,14 @@ const ScanConfiguration = () => {
   const [isSmartScan, setIsSmartScan] = useState(true);
   const [selectedDevices, setSelectedDevices] = useState([]);
   const [devices, setDevices] = useState([]);
-
-  const defaultNetwork = '192.168.0.0/24';
+  const [defaultNetwork, setDefaultNetwork] = useState(() => {
+    try {
+      const savedPreferences = JSON.parse(localStorage.getItem('scanPreferences') || '{}');
+      return savedPreferences.targetRange || '192.168.0.0/24';
+    } catch {
+      return '192.168.0.0/24';
+    }
+  });
 
   useEffect(() => {
     localStorage.setItem('vscan_type', scanType);
@@ -48,6 +54,19 @@ const ScanConfiguration = () => {
         // Sort by decreasing order of ports
         mappedDevices.sort((a, b) => b.openPortsCount - a.openPortsCount);
         setDevices(mappedDevices);
+      })
+      .catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    fetch('http://localhost:5000/api/data/system/config')
+      .then(res => (res.ok ? res.json() : null))
+      .then(config => {
+        const targetRange = config?.scanPreferences?.targetRange;
+        if (targetRange) {
+          setDefaultNetwork(targetRange);
+          localStorage.setItem('scanPreferences', JSON.stringify(config.scanPreferences));
+        }
       })
       .catch(console.error);
   }, []);

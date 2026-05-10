@@ -49,6 +49,14 @@ async function notifyScanUser(scanId) {
       return;
     }
 
+    let criticalCount = 0;
+    if (scan.status === 'Completed') {
+      criticalCount = await Vulnerability.countDocuments({
+        scan_id: scan._id,
+        severity_level: /^critical$/i
+      });
+    }
+
     // Fetch latest user prefs from DB
     const user = await User.findOne({ email: recipientEmail });
     if (user) {
@@ -62,21 +70,31 @@ async function notifyScanUser(scanId) {
 
       // Per-event checks
       const status = scan.status;
-      if (status === 'Completed' && prefs.emailOnSuccess === false) {
-        console.log(`[notifyScanUser] emailOnSuccess disabled for ${recipientEmail}. Skipping.`);
-        return;
+      if (status === 'Completed') {
+        const successAllowed = prefs.emailOnSuccess !== false;
+        const criticalAllowed = criticalCount > 0 && prefs.emailOnCriticalVuln !== false;
+        if (!successAllowed && !criticalAllowed) {
+          console.log(`[notifyScanUser] Completed scan notifications disabled for ${recipientEmail}. Skipping.`);
+          return;
+        }
       }
       if ((status === 'Failed' || status === 'Cancelled') && prefs.emailOnFailure === false) {
         console.log(`[notifyScanUser] emailOnFailure disabled for ${recipientEmail}. Skipping.`);
         return;
       }
+      if (status !== 'Completed' && status !== 'Failed' && status !== 'Cancelled') {
+        console.log(`[notifyScanUser] No email event configured for scan status ${status}. Skipping.`);
+        return;
+      }
     }
 
+    const criticalSummary = criticalCount > 0 ? `Critical vulnerabilities found: ${criticalCount}.` : '';
+    const resultSummary = [scan.result_summary, criticalSummary].filter(Boolean).join(' ');
     const details = {
       scanType: scan.scan_type,
       status: scan.status,
       target: scan.target_ip || scan.target,
-      resultSummary: scan.result_summary,
+      resultSummary,
       errorMessage: scan.error_message,
       scanId: scan._id
     };
@@ -3226,6 +3244,9 @@ router.put('/system/config', async (req, res) => {
     }
     if (req.body.dataRetention) {
       settings.dataRetention = { ...settings.dataRetention, ...req.body.dataRetention };
+    }
+    if (req.body.scanPreferences) {
+      settings.scanPreferences = { ...settings.scanPreferences, ...req.body.scanPreferences };
     }
     
     await settings.save();

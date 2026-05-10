@@ -17,6 +17,13 @@ const systemSettingsSchema = new mongoose.Schema({
     // 0 means never delete. Otherwise, number of days.
     scanHistoryDays: { type: Number, default: 0 }
   },
+
+  scanPreferences: {
+    defaultScanType: { type: String, default: 'Quick' },
+    targetRange: { type: String, default: '192.168.0.0/24' },
+    timeout: { type: Number, default: 30 },
+    maxConcurrentScans: { type: Number, default: 5 }
+  },
   
   updated_at: { type: Date, default: Date.now }
 });
