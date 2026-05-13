@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 
 const InputField = ({ label, helper, children }) => (
   <div className="flex flex-col gap-1.5 mb-5 last:mb-0">
@@ -43,10 +44,10 @@ const formatSessionDate = (value) => {
  */
 const Settings = () => {
   const { darkMode, toggleDarkMode } = useTheme();
+  const { showToast } = useToast();
   
   const [activeTab, setActiveTab] = useState('profile');
   const [user, setUser] = useState({ id: '', name: 'Loading...', email: '', role: 'user', notificationPreferences: {} });
-  const [notification, setNotification] = useState(null);
 
   // --- Form States ---
   const [securitySettings, setSecuritySettings] = useState({
@@ -145,8 +146,7 @@ const Settings = () => {
 
   // --- Helpers ---
   const showNotification = (message, type = 'success') => {
-    setNotification({ message, type });
-    setTimeout(() => setNotification(null), 3000);
+    showToast({ message, type });
   };
 
   // --- Submissions ---
@@ -334,20 +334,6 @@ const Settings = () => {
         <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">Settings</h1>
         <p className="text-slate-500 dark:text-slate-400 font-medium mt-1">Manage your account, preferences, and system configurations.</p>
       </div>
-
-      {/* Notifications Toast */}
-      {notification && (
-        <div className={`fixed bottom-8 right-8 px-6 py-4 rounded-2xl shadow-2xl z-50 flex items-center gap-3 animate-in slide-in-from-bottom-5 duration-300 border ${
-          notification.type === 'error' 
-            ? 'bg-red-500/90 backdrop-blur-md border-red-400 text-white' 
-            : 'bg-emerald-500/90 backdrop-blur-md border-emerald-400 text-white'
-        }`}>
-          <span className="material-symbols-outlined text-[24px]">
-            {notification.type === 'error' ? 'error' : 'check_circle'}
-          </span>
-          <span className="font-bold tracking-wide">{notification.message}</span>
-        </div>
-      )}
 
       {/* Main Layout Grid */}
       <div className="flex flex-col md:flex-row gap-8 items-start mt-4">

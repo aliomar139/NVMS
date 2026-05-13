@@ -1,9 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import VulnerabilityExplorer from '../components/vulnerabilities/VulnerabilityExplorer';
+import { PageSkeleton } from '../components/ui/Skeleton';
+import EmptyState from '../components/ui/EmptyState';
+
+const SCAN_HISTORY_FILTER_STORAGE_KEY = 'scan_history_filters';
+
+const getSavedScanHistoryFilters = () => {
+  try {
+    return JSON.parse(localStorage.getItem(SCAN_HISTORY_FILTER_STORAGE_KEY) || '{}');
+  } catch (error) {
+    return {};
+  }
+};
 
 const ScansHistory = () => {
   const [scans, setScans] = useState([]);
+  const savedFilters = getSavedScanHistoryFilters();
+  const [searchQuery, setSearchQuery] = useState(savedFilters.searchQuery || '');
+  const [statusFilter, setStatusFilter] = useState(savedFilters.statusFilter || 'All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedScanDetails, setSelectedScanDetails] = useState(null);
@@ -39,6 +54,10 @@ const ScansHistory = () => {
 
     fetchScans();
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem(SCAN_HISTORY_FILTER_STORAGE_KEY, JSON.stringify({ searchQuery, statusFilter }));
+  }, [searchQuery, statusFilter]);
 
   const handleViewDetails = async (scanId) => {
     setDetailsLoading(true);
@@ -139,15 +158,20 @@ const ScansHistory = () => {
     return 'bg-slate-400 text-white';
   };
 
+  const filteredScans = scans.filter((scan) => {
+    const query = searchQuery.toLowerCase();
+    const matchesSearch = !query ||
+      (scan.scan_type || '').toLowerCase().includes(query) ||
+      (scan.scan_profile || '').toLowerCase().includes(query) ||
+      (scan.target || '').toLowerCase().includes(query) ||
+      (scan.triggered_by?.name || '').toLowerCase().includes(query);
+    const matchesStatus = statusFilter === 'All' || scan.status === statusFilter;
+
+    return matchesSearch && matchesStatus;
+  });
+
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full min-h-[400px]">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-10 h-10 border-4 border-slate-200 dark:border-slate-700 border-t-primary rounded-full animate-spin"></div>
-          <span className="text-slate-500 font-medium">Loading scans history...</span>
-        </div>
-      </div>
-    );
+    return <PageSkeleton rows={7} />;
   }
 
   if (error) {
@@ -188,6 +212,30 @@ const ScansHistory = () => {
       </div>
 
       <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between bg-slate-50/60 dark:bg-slate-800/40">
+          <div className="relative w-full sm:max-w-sm">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 text-lg">search</span>
+            <input
+              type="text"
+              placeholder="Search target, type, profile, or user..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm transition-shadow"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Completed">Completed</option>
+            <option value="Running">Running</option>
+            <option value="Pending">Pending</option>
+            <option value="Failed">Failed</option>
+            <option value="Cancelled">Cancelled</option>
+          </select>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -201,17 +249,25 @@ const ScansHistory = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
-              {scans.length === 0 ? (
+              {filteredScans.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="py-12 text-center text-slate-500 dark:text-slate-400">
-                    <div className="flex flex-col items-center gap-3">
-                      <span className="material-symbols-outlined text-4xl text-slate-300 dark:text-slate-600">history</span>
-                      <p>No scans found in the history.</p>
-                    </div>
+                  <td colSpan="6">
+                    <EmptyState
+                      icon={scans.length === 0 ? 'history' : 'filter_alt_off'}
+                      title={scans.length === 0 ? 'No scan history yet' : 'No scans match these filters'}
+                      description={scans.length === 0 ? 'Launch a vulnerability scan or discovery scan to build an audit trail.' : 'Try another status or clear the search query.'}
+                      actionLabel={scans.length === 0 ? 'Start Vulnerability Scan' : undefined}
+                      onAction={scans.length === 0 ? () => navigate('/scans') : undefined}
+                      secondaryLabel={scans.length === 0 ? 'Discover Devices' : 'Clear Filters'}
+                      onSecondary={scans.length === 0 ? () => navigate('/discovery') : () => {
+                        setSearchQuery('');
+                        setStatusFilter('All');
+                      }}
+                    />
                   </td>
                 </tr>
               ) : (
-                scans.map((scan) => (
+                filteredScans.map((scan) => (
                   <tr 
                     key={scan._id} 
                     onClick={() => handleViewDetails(scan._id)}

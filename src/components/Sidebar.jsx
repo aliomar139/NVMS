@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useScan } from '../context/ScanContext';
+
+const SIDEBAR_GROUP_STORAGE_KEY = 'sidebar_open_groups';
 
 const MENU_GROUPS = [
   {
@@ -53,9 +56,19 @@ const MENU_GROUPS = [
 
 const Sidebar = ({ isOpen }) => {
   const location = useLocation();
+  const { activeScans } = useScan();
 
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const setupRequired = user.environment_setup_required === true && user.environment_setup_completed !== true;
+  const activeScanCount = (activeScans || []).length;
+  const groupBadges = {
+    assessment: activeScanCount,
+    administration: setupRequired ? 1 : 0
+  };
+  const itemBadges = {
+    '/scans': activeScanCount,
+    '/toolchain': setupRequired ? 1 : 0
+  };
   const filteredMenuGroups = useMemo(
     () => {
       const canViewItem = (item) => {
@@ -79,7 +92,13 @@ const Sidebar = ({ isOpen }) => {
   const activeGroupId = filteredMenuGroups.find((group) =>
     group.items.some((item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`))
   )?.id;
-  const [openGroups, setOpenGroups] = useState({});
+  const [openGroups, setOpenGroups] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SIDEBAR_GROUP_STORAGE_KEY) || '{}');
+    } catch (error) {
+      return {};
+    }
+  });
 
   useEffect(() => {
     setOpenGroups((current) => {
@@ -98,12 +117,27 @@ const Sidebar = ({ isOpen }) => {
     });
   }, [activeGroupId, filteredMenuGroups, setupRequired]);
 
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_GROUP_STORAGE_KEY, JSON.stringify(openGroups));
+  }, [openGroups]);
+
   const toggleGroup = (groupId) => {
     setOpenGroups((current) => ({ ...current, [groupId]: !current[groupId] }));
   };
+  const renderBadge = (value, compact = false, className = '') => {
+    if (!value) {
+      return null;
+    }
+
+    return (
+      <span className={`${compact ? 'absolute right-2 top-1.5 min-w-4 h-4 text-[10px]' : 'min-w-5 h-5 text-[11px]'} ${className} inline-flex items-center justify-center rounded-full bg-amber-500 text-white font-black px-1 shrink-0`}>
+        {value > 9 ? '9+' : value}
+      </span>
+    );
+  };
 
   return (
-    <aside className={`${isOpen ? 'w-64' : 'w-20'} h-full overflow-y-auto overscroll-contain border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-8 hidden lg:flex transition-all duration-300 ease-in-out`}>
+    <aside className={`${isOpen ? 'w-64 overflow-y-auto' : 'w-20 overflow-visible'} h-full overscroll-contain border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-8 hidden lg:flex transition-all duration-300 ease-in-out relative z-30`}>
       <div className="flex flex-col gap-2">
         <h3 className={`text-xs font-bold text-slate-400 uppercase tracking-widest transition-all duration-300 ${isOpen ? 'opacity-100 px-3' : 'opacity-0 h-0 overflow-hidden'}`}>
           {setupRequired ? 'First Use Setup' : 'Security Suite'}
@@ -112,15 +146,16 @@ const Sidebar = ({ isOpen }) => {
           {filteredMenuGroups.map((group) => {
             const isGroupOpen = openGroups[group.id] ?? (setupRequired || group.id === activeGroupId);
             const hasActiveItem = group.id === activeGroupId;
+            const groupBadge = groupBadges[group.id] || 0;
 
             return (
-              <div key={group.id} className="flex flex-col gap-1">
+              <div key={group.id} className="relative flex flex-col gap-1 group/sidebar-section">
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.id)}
                   title={!isOpen ? group.label : undefined}
                   aria-expanded={isGroupOpen}
-                  className={`flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-all duration-300 ${
+                  className={`relative flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-all duration-300 ${
                     hasActiveItem
                       ? 'bg-primary/5 text-primary'
                       : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -130,11 +165,45 @@ const Sidebar = ({ isOpen }) => {
                   <span className={`text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-300 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
                     {group.label}
                   </span>
-                  <span className={`material-symbols-outlined ml-auto text-lg transition-all duration-300 ${isOpen ? 'opacity-100' : 'opacity-0 w-0 overflow-hidden'} ${isGroupOpen ? 'rotate-180' : ''}`}>
+                  {isOpen && renderBadge(groupBadge, false, 'ml-auto')}
+                  <span className={`material-symbols-outlined text-lg transition-all duration-300 ${isOpen ? 'opacity-100' : 'opacity-0 w-0 overflow-hidden'} ${groupBadge ? '' : 'ml-auto'} ${isGroupOpen ? 'rotate-180' : ''}`}>
                     expand_more
                   </span>
+                  {!isOpen && renderBadge(groupBadge, true)}
                 </button>
 
+                {!isOpen && (
+                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 ml-3 w-64 translate-x-1 opacity-0 transition-all duration-200 group-hover/sidebar-section:visible group-hover/sidebar-section:pointer-events-auto group-hover/sidebar-section:translate-x-0 group-hover/sidebar-section:opacity-100 group-focus-within/sidebar-section:visible group-focus-within/sidebar-section:pointer-events-auto group-focus-within/sidebar-section:translate-x-0 group-focus-within/sidebar-section:opacity-100">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2">
+                      <div className="flex items-center gap-2 px-3 py-2 text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <span className="material-symbols-outlined text-[18px] text-primary">{group.icon}</span>
+                        {group.label}
+                        {renderBadge(groupBadge, false, 'ml-auto')}
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        {group.items.map((item) => (
+                          <NavLink
+                            key={item.path}
+                            to={item.path}
+                            className={({ isActive }) =>
+                              `flex items-center gap-3 rounded-lg px-3 py-2 transition-colors ${
+                                isActive
+                                  ? 'bg-primary/10 text-primary'
+                                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`
+                            }
+                          >
+                            <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{item.icon}</span>
+                            <span className="text-sm font-semibold">{item.label}</span>
+                            {renderBadge(itemBadges[item.path] || 0, false, 'ml-auto')}
+                          </NavLink>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {isOpen && (
                 <div className={`${isGroupOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'} grid transition-all duration-300 ease-in-out`}>
                   <div className="overflow-hidden">
                     <div className={`flex flex-col gap-1 ${isOpen ? 'pl-4' : ''}`}>
@@ -155,11 +224,13 @@ const Sidebar = ({ isOpen }) => {
                           <span className={`text-sm font-medium whitespace-nowrap transition-all duration-300 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
                             {item.label}
                           </span>
+                          {renderBadge(itemBadges[item.path] || 0, false, 'ml-auto')}
                         </NavLink>
                       ))}
                     </div>
                   </div>
                 </div>
+                )}
               </div>
             );
           })}

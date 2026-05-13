@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import EmptyState from '../components/ui/EmptyState';
+
+const AUDIT_FILTER_STORAGE_KEY = 'audit_logs_filter';
 
 const AuditLogs = () => {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('All');
+  const [filter, setFilter] = useState(localStorage.getItem(AUDIT_FILTER_STORAGE_KEY) || 'All');
 
   useEffect(() => {
     // Generate an authentic unified activity timeline from disparate system entities
@@ -95,6 +98,10 @@ const AuditLogs = () => {
     });
   }, []);
 
+  useEffect(() => {
+    localStorage.setItem(AUDIT_FILTER_STORAGE_KEY, filter);
+  }, [filter]);
+
   const getTypeStyle = (type) => {
     switch(type) {
       case 'info': return 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900/50';
@@ -144,7 +151,13 @@ const AuditLogs = () => {
             <span className="material-symbols-outlined text-4xl">sync</span>
           </div>
         ) : filteredLogs.length === 0 ? (
-          <div className="text-center text-slate-500 py-10 font-medium">No system events recorded.</div>
+          <EmptyState
+            icon={logs.length === 0 ? 'receipt_long' : 'filter_alt_off'}
+            title={logs.length === 0 ? 'No system events recorded' : `No ${filter.toLowerCase()} events found`}
+            description={logs.length === 0 ? 'Activity will appear here after scans, device changes, and policy updates.' : 'Try another event type or clear the current filter.'}
+            secondaryLabel={logs.length > 0 ? 'Show All Events' : undefined}
+            onSecondary={logs.length > 0 ? () => setFilter('All') : undefined}
+          />
         ) : (
           <div className="relative pl-6 py-4">
             {/* Timeline Vertical Track */}

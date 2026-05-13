@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useScan } from '../context/ScanContext';
+import { useToast } from '../context/ToastContext';
+import { PageSkeleton } from '../components/ui/Skeleton';
 
 const API_BASE = 'http://localhost:5000/api/data';
 
@@ -11,9 +13,9 @@ const Toolchain = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(null);
-  const [message, setMessage] = useState(null);
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
   const { activeScans } = useScan();
+  const { showToast } = useToast();
   const actionLoadingRef = useRef(null);
   const scanRunningRef = useRef(false);
 
@@ -33,11 +35,11 @@ const Toolchain = () => {
       if (!res.ok) throw new Error(payload.error || 'Failed to load toolchain status');
       setData(payload);
     } catch (error) {
-      setMessage({ type: 'error', text: error.message });
+      showToast({ type: 'error', message: error.message });
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     fetchStatus();
@@ -71,16 +73,15 @@ const Toolchain = () => {
 
   const runAction = async (key, endpoint) => {
     setActionLoading(key);
-    setMessage(null);
     try {
       const res = await fetch(`${API_BASE}${endpoint}`, { method: 'POST' });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Action failed');
-      setMessage({ type: 'success', text: payload.message || 'Action requested.' });
+      showToast({ type: 'success', message: payload.message || 'Action requested.' });
       await fetchStatus();
       scheduleStartupChecks();
     } catch (error) {
-      setMessage({ type: 'error', text: error.message });
+      showToast({ type: 'error', message: error.message });
     } finally {
       setActionLoading(null);
     }
@@ -89,12 +90,11 @@ const Toolchain = () => {
   const copyCommands = async () => {
     const commands = (data?.installCommands || []).map(item => item.command).join('\n');
     await navigator.clipboard.writeText(commands);
-    setMessage({ type: 'success', text: 'Install commands copied to clipboard.' });
+    showToast({ type: 'success', message: 'Install commands copied to clipboard.' });
   };
 
   const completeSetup = async () => {
     setActionLoading('complete');
-    setMessage(null);
     try {
       const res = await fetch(`${API_BASE}/toolchain/setup-complete`, {
         method: 'POST',
@@ -111,9 +111,9 @@ const Toolchain = () => {
       localStorage.setItem('user', JSON.stringify(updatedUser));
       setUser(updatedUser);
       window.dispatchEvent(new Event('userUpdated'));
-      setMessage({ type: 'success', text: 'Environment setup completed. Features are now unlocked.' });
+      showToast({ type: 'success', message: 'Environment setup completed. Features are now unlocked.' });
     } catch (error) {
-      setMessage({ type: 'error', text: error.message });
+      showToast({ type: 'error', message: error.message });
     } finally {
       setActionLoading(null);
     }
@@ -151,12 +151,6 @@ const Toolchain = () => {
         </div>
       </div>
 
-      {message && (
-        <div className={`px-4 py-3 rounded-xl border text-sm font-bold ${message.type === 'error' ? statusTone(false) : statusTone(true)}`}>
-          {message.text}
-        </div>
-      )}
-
       {user.environment_setup_required === true && user.environment_setup_completed !== true && (
         <div className="p-5 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/20 dark:text-amber-300 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -178,12 +172,7 @@ const Toolchain = () => {
       )}
 
       {loading && !data ? (
-        <div className="min-h-[360px] flex items-center justify-center text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-3 font-bold">
-            <span className="material-symbols-outlined animate-spin">progress_activity</span>
-            Checking local toolchain...
-          </div>
-        </div>
+        <PageSkeleton rows={4} />
       ) : data && (
         <>
           <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">

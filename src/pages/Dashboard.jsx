@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import html2pdf from 'html2pdf.js';
 import KPICard from '../components/dashboard/KPICard';
 import ActivityChart from '../components/dashboard/ActivityChart';
 import ThreatHeatmap from '../components/dashboard/ThreatHeatmap';
@@ -119,6 +118,7 @@ const Dashboard = () => {
         jsPDF:        { unit: 'in', format: 'a3', orientation: 'landscape' }
       };
 
+      const html2pdf = (await import('html2pdf.js')).default;
       await html2pdf().from(element).set(opt).save();
     } catch (error) {
       console.error("Error generating PDF", error);

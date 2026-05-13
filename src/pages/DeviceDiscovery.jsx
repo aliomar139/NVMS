@@ -1,7 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
-import * as XLSX from 'xlsx';
+import EmptyState from '../components/ui/EmptyState';
+
+const DISCOVERY_FILTER_STORAGE_KEY = 'device_discovery_filters';
+
+const getSavedDiscoveryFilters = () => {
+  try {
+    return JSON.parse(localStorage.getItem(DISCOVERY_FILTER_STORAGE_KEY) || '{}');
+  } catch (error) {
+    return {};
+  }
+};
 
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
@@ -9,10 +19,11 @@ const DeviceDiscovery = () => {
   const [ipRange, setIpRange] = useState(localStorage.getItem('discovery_ipRange') || '192.168.0.0/24');
   const [scanType, setScanType] = useState(localStorage.getItem('discovery_scanType') || 'Full Discovery Scan'); // Default matching option
   const [scheduledTime, setScheduledTime] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState('All');
-  const [filterRisk, setFilterRisk] = useState('All');
-  const [sortConfig, setSortConfig] = useState({ key: 'risk', direction: 'desc' });
+  const savedFilters = getSavedDiscoveryFilters();
+  const [searchQuery, setSearchQuery] = useState(savedFilters.searchQuery || '');
+  const [filterStatus, setFilterStatus] = useState(savedFilters.filterStatus || 'All');
+  const [filterRisk, setFilterRisk] = useState(savedFilters.filterRisk || 'All');
+  const [sortConfig, setSortConfig] = useState(savedFilters.sortConfig || { key: 'risk', direction: 'desc' });
   const [showDeleteAllDevicesModal, setShowDeleteAllDevicesModal] = useState(false);
   const [isDeletingAllDevices, setIsDeletingAllDevices] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -58,6 +69,15 @@ const DeviceDiscovery = () => {
     localStorage.setItem('discovery_ipRange', ipRange);
     localStorage.setItem('discovery_scanType', scanType);
   }, [ipRange, scanType]);
+
+  useEffect(() => {
+    localStorage.setItem(DISCOVERY_FILTER_STORAGE_KEY, JSON.stringify({
+      searchQuery,
+      filterStatus,
+      filterRisk,
+      sortConfig
+    }));
+  }, [searchQuery, filterStatus, filterRisk, sortConfig]);
 
   const fetchData = () => {
     Promise.all([
@@ -451,7 +471,7 @@ const DeviceDiscovery = () => {
     document.body.removeChild(link);
   };
   
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     const devicesData = [];
     const portsData = [];
 
@@ -483,6 +503,7 @@ const DeviceDiscovery = () => {
       }
     });
 
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     const wsDevices = XLSX.utils.json_to_sheet(devicesData);
     XLSX.utils.book_append_sheet(wb, wsDevices, "Devices");
@@ -743,9 +764,24 @@ const DeviceDiscovery = () => {
 
         {/* Devices Table */}
         <div className="overflow-y-auto max-h-[500px] w-full">
-          <table className="w-full text-left border-collapse table-fixed">
-            <thead className="sticky top-0 z-10">
-              <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
+          {sortedDevices.length === 0 ? (
+            <EmptyState
+              icon={discoveredDevices.length === 0 ? 'travel_explore' : 'filter_alt_off'}
+              title={discoveredDevices.length === 0 ? 'No devices discovered yet' : 'No devices match these filters'}
+              description={discoveredDevices.length === 0 ? 'Run a discovery scan to populate this inventory.' : 'Try clearing search, status, or risk filters to broaden the device list.'}
+              actionLabel={discoveredDevices.length === 0 ? 'Start Discovery' : undefined}
+              onAction={discoveredDevices.length === 0 ? handleScan : undefined}
+              secondaryLabel={discoveredDevices.length > 0 ? 'Clear Filters' : undefined}
+              onSecondary={discoveredDevices.length > 0 ? () => {
+                setSearchQuery('');
+                setFilterStatus('All');
+                setFilterRisk('All');
+              } : undefined}
+            />
+          ) : (
+            <table className="w-full text-left border-collapse table-fixed">
+              <thead className="sticky top-0 z-10">
+                <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
                 <th className="px-2 py-2 w-1/4 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('name')}>
                   <div className="flex items-center">Device Name {renderSortIcon('name')}</div>
                 </th>
@@ -772,8 +808,8 @@ const DeviceDiscovery = () => {
                 </th>
                 <th className="px-2 py-2 w-24 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Actions</th>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
               {sortedDevices.map((device) => (
                 <tr 
                   key={device.id} 
@@ -829,8 +865,9 @@ const DeviceDiscovery = () => {
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 

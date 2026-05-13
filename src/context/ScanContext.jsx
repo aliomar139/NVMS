@@ -73,7 +73,7 @@ export const ScanProvider = ({ children }) => {
 
   const startPolling = () => {
     if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-    pollIntervalRef.current = setInterval(fetchActiveScans, 3000);
+    pollIntervalRef.current = setInterval(fetchActiveScans, 5000);
   };
 
   useEffect(() => {

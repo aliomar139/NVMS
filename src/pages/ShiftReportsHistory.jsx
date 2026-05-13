@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import EmptyState from '../components/ui/EmptyState';
 
 const ShiftReportsHistory = () => {
   const [reports, setReports] = useState([]);
@@ -62,8 +63,13 @@ const ShiftReportsHistory = () => {
         </div>
       ) : reports.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-20 bg-white dark:bg-slate-900/20 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
-          <span className="material-symbols-outlined text-5xl text-slate-300 dark:text-slate-700 mb-4">description</span>
-          <p className="text-slate-500 dark:text-slate-400 font-medium">No reports found.</p>
+          <EmptyState
+            icon="description"
+            title="No shift reports yet"
+            description="Submit the first report to start building the operations history."
+            actionLabel="Submit Report"
+            onAction={() => navigate('/reports')}
+          />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6">

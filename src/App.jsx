@@ -1,24 +1,37 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ScanProvider } from './context/ScanContext';
 import { NotificationProvider } from './context/NotificationContext';
+import { ToastProvider } from './context/ToastContext';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import PolicyManagement from './pages/PolicyManagement';
-import UserManagement from './pages/UserManagement';
-import ScanConfiguration from './pages/ScanConfiguration';
-import ShiftReports from './pages/ShiftReports';
-import ShiftReportsHistory from './pages/ShiftReportsHistory';
-import Login from './pages/Login';
-import DeviceDiscovery from './pages/DeviceDiscovery';
-import DeviceDetails from './pages/DeviceDetails';
-import Account from './pages/Account';
-import ScansHistory from './pages/ScansHistory';
-import Settings from './pages/Settings';
-import NetworkMap from './pages/NetworkMap';
-import AuditLogs from './pages/AuditLogs';
-import Toolchain from './pages/Toolchain';
+import { PageSkeleton } from './components/ui/Skeleton';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const PolicyManagement = lazy(() => import('./pages/PolicyManagement'));
+const UserManagement = lazy(() => import('./pages/UserManagement'));
+const ScanConfiguration = lazy(() => import('./pages/ScanConfiguration'));
+const ShiftReports = lazy(() => import('./pages/ShiftReports'));
+const ShiftReportsHistory = lazy(() => import('./pages/ShiftReportsHistory'));
+const Login = lazy(() => import('./pages/Login'));
+const DeviceDiscovery = lazy(() => import('./pages/DeviceDiscovery'));
+const DeviceDetails = lazy(() => import('./pages/DeviceDetails'));
+const Account = lazy(() => import('./pages/Account'));
+const ScansHistory = lazy(() => import('./pages/ScansHistory'));
+const Settings = lazy(() => import('./pages/Settings'));
+const NetworkMap = lazy(() => import('./pages/NetworkMap'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs'));
+const Toolchain = lazy(() => import('./pages/Toolchain'));
+
+const RouteFallback = () => (
+  <PageSkeleton rows={4} />
+);
+
+const LazyPage = ({ children }) => (
+  <Suspense fallback={<RouteFallback />}>
+    {children}
+  </Suspense>
+);
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token');
@@ -52,52 +65,56 @@ function App() {
   return (
     <ThemeProvider>
       <NotificationProvider>
-        <ScanProvider>
-          <Router>
-            <Routes>
-              {/* ... routes ... */}
-              <Route path="/login" element={
-                <PublicOnlyRoute>
-                  <Login />
-                </PublicOnlyRoute>
-              } />
-
-              <Route path="/" element={
-                <ProtectedRoute>
-                  <EnvironmentReadyRoute>
-                    <Layout />
-                  </EnvironmentReadyRoute>
-                </ProtectedRoute>
-              }>
-                <Route index element={<Navigate to="/dashboard" replace />} />
-                <Route path="dashboard" element={<Dashboard />} />
-                <Route path="discovery" element={<DeviceDiscovery />} />
-                <Route path="discovery/:id" element={<DeviceDetails />} />
-                <Route path="policies" element={
-                  <AdminOnlyRoute>
-                    <PolicyManagement />
-                  </AdminOnlyRoute>
+        <ToastProvider>
+          <ScanProvider>
+            <Router>
+              <Routes>
+                {/* ... routes ... */}
+                <Route path="/login" element={
+                  <PublicOnlyRoute>
+                    <LazyPage>
+                      <Login />
+                    </LazyPage>
+                  </PublicOnlyRoute>
                 } />
-                <Route path="users" element={
-                  <AdminOnlyRoute>
-                    <UserManagement />
-                  </AdminOnlyRoute>
-                } />
-                <Route path="scans" element={<ScanConfiguration />} />
-                <Route path="scans-history" element={<ScansHistory />} />
-                <Route path="reports" element={<ShiftReports />} />
-                <Route path="reports-history" element={<ShiftReportsHistory />} />
-                <Route path="settings" element={<Settings />} />
-                <Route path="network" element={<NetworkMap />} />
-                <Route path="logs" element={<AuditLogs />} />
-                <Route path="toolchain" element={<Toolchain />} />
-                <Route path="account" element={<Account />} />
-              </Route>
 
-              <Route path="*" element={<Navigate to="/login" replace />} />
-            </Routes>
-          </Router>
-        </ScanProvider>
+                <Route path="/" element={
+                  <ProtectedRoute>
+                    <EnvironmentReadyRoute>
+                      <Layout />
+                    </EnvironmentReadyRoute>
+                  </ProtectedRoute>
+                }>
+                  <Route index element={<Navigate to="/dashboard" replace />} />
+                  <Route path="dashboard" element={<LazyPage><Dashboard /></LazyPage>} />
+                  <Route path="discovery" element={<LazyPage><DeviceDiscovery /></LazyPage>} />
+                  <Route path="discovery/:id" element={<LazyPage><DeviceDetails /></LazyPage>} />
+                  <Route path="policies" element={
+                    <AdminOnlyRoute>
+                      <LazyPage><PolicyManagement /></LazyPage>
+                    </AdminOnlyRoute>
+                  } />
+                  <Route path="users" element={
+                    <AdminOnlyRoute>
+                      <LazyPage><UserManagement /></LazyPage>
+                    </AdminOnlyRoute>
+                  } />
+                  <Route path="scans" element={<LazyPage><ScanConfiguration /></LazyPage>} />
+                  <Route path="scans-history" element={<LazyPage><ScansHistory /></LazyPage>} />
+                  <Route path="reports" element={<LazyPage><ShiftReports /></LazyPage>} />
+                  <Route path="reports-history" element={<LazyPage><ShiftReportsHistory /></LazyPage>} />
+                  <Route path="settings" element={<LazyPage><Settings /></LazyPage>} />
+                  <Route path="network" element={<LazyPage><NetworkMap /></LazyPage>} />
+                  <Route path="logs" element={<LazyPage><AuditLogs /></LazyPage>} />
+                  <Route path="toolchain" element={<LazyPage><Toolchain /></LazyPage>} />
+                  <Route path="account" element={<LazyPage><Account /></LazyPage>} />
+                </Route>
+
+                <Route path="*" element={<Navigate to="/login" replace />} />
+              </Routes>
+            </Router>
+          </ScanProvider>
+        </ToastProvider>
       </NotificationProvider>
     </ThemeProvider>
   );

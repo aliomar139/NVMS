@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import EmptyState from '../ui/EmptyState';
+
+const POLICY_SEARCH_STORAGE_KEY = 'policy_management_search';
 
 const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(localStorage.getItem(POLICY_SEARCH_STORAGE_KEY) || '');
   const location = useLocation();
 
   useEffect(() => {
@@ -20,6 +23,10 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
       }
     }
   }, [location.hash, policies]);
+
+  useEffect(() => {
+    localStorage.setItem(POLICY_SEARCH_STORAGE_KEY, searchQuery);
+  }, [searchQuery]);
 
   const getStatusBadge = (status) => {
     const statusClasses = {
@@ -119,8 +126,14 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
             ))}
             {filteredPolicies.length === 0 && (
               <tr>
-                 <td colSpan="6" className="px-6 py-8 text-center text-slate-500 dark:text-slate-400 text-sm">
-                   {policies.length === 0 ? "No active policies found." : "No policies match your search."}
+                 <td colSpan="7">
+                   <EmptyState
+                     icon={policies.length === 0 ? 'rule' : 'manage_search'}
+                     title={policies.length === 0 ? 'No active policies yet' : 'No policies match this search'}
+                     description={policies.length === 0 ? 'Use the policy form above to define the first network access rule.' : 'Try searching by policy ID, port, or protocol.'}
+                     secondaryLabel={policies.length > 0 ? 'Clear Search' : undefined}
+                     onSecondary={policies.length > 0 ? () => setSearchQuery('') : undefined}
+                   />
                  </td>
               </tr>
             )}

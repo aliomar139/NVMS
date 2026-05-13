@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import * as XLSX from 'xlsx';
 import VulnerabilityExplorer from '../components/vulnerabilities/VulnerabilityExplorer';
+import { PageSkeleton } from '../components/ui/Skeleton';
 
 const DeviceDetails = () => {
   const { id } = useParams();
@@ -365,12 +365,7 @@ const DeviceDetails = () => {
   };
 
   if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-64 gap-4">
-        <span className="material-symbols-outlined text-5xl text-slate-300 dark:text-slate-600 animate-spin">refresh</span>
-        <p className="text-slate-500 dark:text-slate-400 font-medium">Loading device details...</p>
-      </div>
-    );
+    return <PageSkeleton rows={6} />;
   }
 
   if (notFound || !device) {
@@ -383,7 +378,7 @@ const DeviceDetails = () => {
     );
   }
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!device) return;
     const targetData = [];
     if (openPorts.length > 0) {
@@ -412,6 +407,7 @@ const DeviceDetails = () => {
        });
     }
 
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(targetData);
     XLSX.utils.book_append_sheet(wb, ws, "Device Details");

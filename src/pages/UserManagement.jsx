@@ -1,9 +1,21 @@
 import React, { useState, useEffect } from 'react';
+import EmptyState from '../components/ui/EmptyState';
+
+const USER_FILTER_STORAGE_KEY = 'user_management_filters';
+
+const getSavedUserFilters = () => {
+  try {
+    return JSON.parse(localStorage.getItem(USER_FILTER_STORAGE_KEY) || '{}');
+  } catch (error) {
+    return {};
+  }
+};
 
 const UserManagement = () => {
   const [users, setUsers] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterRole, setFilterRole] = useState('All');
+  const savedFilters = getSavedUserFilters();
+  const [searchQuery, setSearchQuery] = useState(savedFilters.searchQuery || '');
+  const [filterRole, setFilterRole] = useState(savedFilters.filterRole || 'All');
   const [showAddModal, setShowAddModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState(null);
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'user' });
@@ -18,6 +30,10 @@ const UserManagement = () => {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem(USER_FILTER_STORAGE_KEY, JSON.stringify({ searchQuery, filterRole }));
+  }, [searchQuery, filterRole]);
 
   const handleCreateUser = (e) => {
     e.preventDefault();
@@ -128,7 +144,7 @@ const UserManagement = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-              {filteredUsers.map(u => (
+              {filteredUsers.length > 0 && filteredUsers.map(u => (
                 <tr key={u._id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
                   <td className="px-6 py-4 flex items-center gap-3">
                     <div className="size-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold shadow-sm">
@@ -163,8 +179,19 @@ const UserManagement = () => {
               ))}
               {filteredUsers.length === 0 && (
                 <tr>
-                  <td colSpan="4" className="px-6 py-8 text-center text-slate-500 dark:text-slate-400 text-sm">
-                    No users found matching your search and filter criteria.
+                  <td colSpan="4">
+                    <EmptyState
+                      icon={users.length === 0 ? 'group_add' : 'person_search'}
+                      title={users.length === 0 ? 'No users have been added' : 'No users match these filters'}
+                      description={users.length === 0 ? 'Create the first account for this workspace.' : 'Try clearing the search box or role filter.'}
+                      actionLabel={users.length === 0 ? 'Add New User' : undefined}
+                      onAction={users.length === 0 ? () => setShowAddModal(true) : undefined}
+                      secondaryLabel={users.length > 0 ? 'Clear Filters' : undefined}
+                      onSecondary={users.length > 0 ? () => {
+                        setSearchQuery('');
+                        setFilterRole('All');
+                      } : undefined}
+                    />
                   </td>
                 </tr>
               )}

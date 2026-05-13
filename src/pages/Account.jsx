@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useToast } from '../context/ToastContext';
 
 const ToggleSwitch = ({ id, checked, onChange, disabled = false }) => (
   <button
@@ -19,6 +20,7 @@ const ToggleSwitch = ({ id, checked, onChange, disabled = false }) => (
 );
 
 const Account = () => {
+  const { showToast } = useToast();
   const [user, setUser] = useState({ name: '', email: '', role: '', avatar: '' });
   const [formData, setFormData] = useState({ name: '' });
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -29,8 +31,6 @@ const Account = () => {
     newPassword: '',
     confirmPassword: ''
   });
-  const [message, setMessage] = useState({ type: '', text: '' });
-
   const [notifPrefs, setNotifPrefs] = useState({
     emailNotificationsEnabled: true,
     emailOnSuccess: true,
@@ -70,25 +70,22 @@ const Account = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    setMessage({ type: '', text: '' });
     try {
       const updatedUser = { ...user, name: formData.name, avatar: avatarUrl };
       localStorage.setItem('user', JSON.stringify(updatedUser));
       setUser(updatedUser);
       setIsEditing(false);
       window.dispatchEvent(new Event('userUpdated'));
-      setMessage({ type: 'success', text: 'Account updated successfully.' });
-      setTimeout(() => setMessage({ type: '', text: '' }), 3000);
+      showToast({ type: 'success', message: 'Account updated successfully.' });
     } catch (error) {
-      setMessage({ type: 'error', text: 'An error occurred while saving your changes.' });
+      showToast({ type: 'error', message: 'An error occurred while saving your changes.' });
     }
   };
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
-    setMessage({ type: '', text: '' });
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setMessage({ type: 'error', text: 'New passwords do not match.' });
+      showToast({ type: 'error', message: 'New passwords do not match.' });
       return;
     }
     try {
@@ -103,12 +100,11 @@ const Account = () => {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Failed to change password');
-      setMessage({ type: 'success', text: 'Password updated successfully.' });
+      showToast({ type: 'success', message: 'Password updated successfully.' });
       setIsChangingPassword(false);
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      setTimeout(() => setMessage({ type: '', text: '' }), 3000);
     } catch (error) {
-      setMessage({ type: 'error', text: error.message });
+      showToast({ type: 'error', message: error.message });
     }
   };
 
@@ -164,19 +160,6 @@ const Account = () => {
       </div>
 
       {/* ── Flash Message ───────────────────────────────────────────── */}
-      {message.text && (
-        <div className={`p-4 rounded-lg border flex items-center gap-3 animate-fade-in ${
-          message.type === 'success'
-            ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400'
-            : 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-700 dark:text-red-400'
-        }`}>
-          <span className="material-symbols-outlined shrink-0">
-            {message.type === 'success' ? 'check_circle' : 'error'}
-          </span>
-          <p className="text-sm font-semibold">{message.text}</p>
-        </div>
-      )}
-
       {/* ── Profile Card ─────────────────────────────────────────────── */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
         <div className="h-32 bg-gradient-to-r from-primary/80 to-indigo-600"></div>
