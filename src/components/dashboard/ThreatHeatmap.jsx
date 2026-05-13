@@ -1,87 +1,90 @@
 import React, { useState, useEffect } from 'react';
 
 const ThreatHeatmap = () => {
-  const [bars, setBars] = useState([
-    { height: 0, className: 'bg-primary/20' },
-    { height: 0, className: 'bg-primary/20' },
-    { height: 0, className: 'bg-primary/20' },
-    { height: 0, className: 'bg-primary/20' },
-    { height: 0, className: 'bg-primary/20' },
-    { height: 0, className: 'bg-primary/20' },
-  ]);
+  const [matrix, setMatrix] = useState({
+    critical: [0, 0, 0, 0, 0, 0],
+    high: [0, 0, 0, 0, 0, 0],
+    medium: [0, 0, 0, 0, 0, 0],
+    low: [0, 0, 0, 0, 0, 0],
+  });
 
   useEffect(() => {
     fetch('http://localhost:5000/api/data/vulnerabilities')
       .then(res => res.json())
       .then(data => {
-        // Since seed dates are all right now, let's distribute them into 6 buckets 
-        // using their object ID to simulate varied anomaly distribution over 24h.
-        const buckets = [0, 0, 0, 0, 0, 0];
-        
+        const nextMatrix = {
+          critical: [0, 0, 0, 0, 0, 0],
+          high: [0, 0, 0, 0, 0, 0],
+          medium: [0, 0, 0, 0, 0, 0],
+          low: [0, 0, 0, 0, 0, 0],
+        };
+
         data.forEach((vuln) => {
-          // pseudo random bucket based on last character of ID
-          const hexNum = parseInt(vuln._id.slice(-1), 16) || 0; 
+          const hexNum = parseInt(vuln._id.slice(-1), 16) || 0;
           const bucketIndex = hexNum % 6;
-          
           const severity = (vuln.severity_level || '').toLowerCase();
-          let weight = 10;
-          if (severity === 'critical') weight = 40;
-          else if (severity === 'high') weight = 25;
-          else if (severity === 'medium') weight = 15;
-          
-          buckets[bucketIndex] += weight;
+          const row = ['critical', 'high', 'medium'].includes(severity) ? severity : 'low';
+          nextMatrix[row][bucketIndex] += 1;
         });
 
-        // Normalize heights to a percentage (max 100)
-        const maxBucketValue = Math.max(...buckets, 1); // prevent div by zero
-        
-        const dynamicBars = buckets.map(val => {
-          let h = Math.round((val / maxBucketValue) * 100);
-          if(h === 0) h = 5; // minimum height
-          
-          // Color coding based on severity intensity of the bucket
-          let cName = 'bg-primary/20';
-          if (h > 80) cName = 'bg-red-500';
-          else if (h > 50) cName = 'bg-amber-500';
-          else if (h > 20) cName = 'bg-primary/70';
-
-          return { height: h, className: cName + ' transition-all duration-1000' };
-        });
-
-        setBars(dynamicBars);
+        setMatrix(nextMatrix);
       })
       .catch(console.error);
   }, []);
 
+  const rows = [
+    { key: 'critical', label: 'Critical', color: 'bg-red-500', soft: 'bg-red-100 dark:bg-red-900/20' },
+    { key: 'high', label: 'High', color: 'bg-orange-500', soft: 'bg-orange-100 dark:bg-orange-900/20' },
+    { key: 'medium', label: 'Medium', color: 'bg-amber-500', soft: 'bg-amber-100 dark:bg-amber-900/20' },
+    { key: 'low', label: 'Low', color: 'bg-primary', soft: 'bg-primary/10' },
+  ];
+  const maxCell = Math.max(...Object.values(matrix).flat(), 1);
+
   return (
-    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Threat Detection Heatmap</h3>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">Detected anomalies by time of day</p>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Threat Pressure</h3>
+          <p className="text-slate-500 dark:text-slate-400 text-sm">Severity distribution across the operating day</p>
         </div>
-        <span className="text-[10px] bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-2 py-1 rounded-full font-bold uppercase">
+        <span className="text-[10px] bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-2 py-1 rounded-full font-bold uppercase tracking-wider">
           Live Monitoring
         </span>
       </div>
 
-      <div className="grid grid-cols-6 gap-3 items-end h-48 px-2">
-        {bars.map((bar, index) => (
-          <div
-            key={index}
-            className={`${bar.className} rounded-t w-full`}
-            style={{ height: `${bar.height}%` }}
-          />
+      <div className="space-y-3">
+        {rows.map((row) => (
+          <div key={row.key} className="grid grid-cols-[76px_1fr] gap-3 items-center">
+            <span className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              {row.label}
+            </span>
+            <div className="grid grid-cols-6 gap-2">
+              {matrix[row.key].map((value, index) => {
+                const opacity = value === 0 ? 0 : 0.25 + (value / maxCell) * 0.75;
+                return (
+                  <div
+                    key={`${row.key}-${index}`}
+                    className={`h-9 rounded ${value ? row.color : row.soft} transition-all duration-700`}
+                    style={{ opacity: value ? opacity : 1 }}
+                    title={`${row.label}: ${value}`}
+                  />
+                );
+              })}
+            </div>
+          </div>
         ))}
       </div>
 
-      <div className="flex justify-between mt-4">
+      <div className="grid grid-cols-[76px_1fr] gap-3 mt-4">
+        <span />
+        <div className="flex justify-between">
         <span className="text-[10px] text-slate-400 font-bold">00:00</span>
         <span className="text-[10px] text-slate-400 font-bold">04:00</span>
         <span className="text-[10px] text-slate-400 font-bold">08:00</span>
         <span className="text-[10px] text-slate-400 font-bold">12:00</span>
         <span className="text-[10px] text-slate-400 font-bold">16:00</span>
         <span className="text-[10px] text-slate-400 font-bold">20:00</span>
+        </div>
       </div>
     </div>
   );

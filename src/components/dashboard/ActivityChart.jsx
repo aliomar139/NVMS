@@ -44,8 +44,8 @@ const ActivityChart = () => {
     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Scan Activity Statistics</h3>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">Automated vulnerability scans performed</p>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Scan Coverage Trend</h3>
+          <p className="text-slate-500 dark:text-slate-400 text-sm">Automated assessment activity across protected assets</p>
         </div>
         <select className="bg-slate-100 dark:bg-slate-800 border-none rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 focus:ring-1 focus:ring-primary">
           <option>Last 7 Days</option>

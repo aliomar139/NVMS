@@ -17,13 +17,18 @@ const ComplianceWidget = () => {
       });
   }, []);
 
-  // Determine color based on score
   let colorClass = 'text-emerald-500';
   let bgClass = 'bg-emerald-500';
   let label = 'Excellent';
+
+  if (loading) {
+    colorClass = 'text-slate-400 dark:text-slate-500';
+    bgClass = 'bg-slate-300 dark:bg-slate-600';
+    label = 'Calculating';
+  }
   
-  if (data.score < 90) { colorClass = 'text-amber-500'; bgClass = 'bg-amber-500'; label = 'Warning'; }
-  if (data.score < 70) { colorClass = 'text-red-500'; bgClass = 'bg-red-500'; label = 'Critical'; }
+  if (!loading && data.score < 90) { colorClass = 'text-amber-500'; bgClass = 'bg-amber-500'; label = 'Warning'; }
+  if (!loading && data.score < 70) { colorClass = 'text-red-500'; bgClass = 'bg-red-500'; label = 'Critical'; }
 
   const dashArray = 283; // 2 * pi * 45 (radius)
   const dashOffset = loading ? dashArray : dashArray - (dashArray * data.score) / 100;
@@ -36,7 +41,7 @@ const ComplianceWidget = () => {
       
       <div className="flex items-center justify-between mb-4 relative z-10">
         <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-          <span className={`material-symbols-outlined ${colorClass}`}>policy</span>
+          <span className={`material-symbols-outlined ${colorClass}`}>{loading ? 'pending' : 'policy'}</span>
           Policy Compliance
         </h3>
       </div>
@@ -82,8 +87,8 @@ const ComplianceWidget = () => {
            <div className="bg-red-500 h-full transition-all duration-1000" style={{ width: `${(data.nonCompliantDevices / Math.max(1, data.totalDevices)) * 100}%` }}></div>
         </div>
         <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-2 font-medium">
-          <span>{data.compliantDevices} Compliant</span>
-          <span>{data.nonCompliantDevices} Violations</span>
+          <span>{loading ? '--' : data.compliantDevices} Compliant</span>
+          <span>{loading ? '--' : data.nonCompliantDevices} Violations</span>
         </div>
       </div>
     </div>
