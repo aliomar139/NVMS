@@ -158,6 +158,13 @@ const ScansHistory = () => {
     return 'bg-slate-400 text-white';
   };
 
+  const scanLifecycle = ['Scheduled', 'Pending', 'Running', 'Completed'];
+  const lifecycleIndex = (status) => {
+    if (status === 'Failed' || status === 'Cancelled') return 2;
+    const index = scanLifecycle.indexOf(status);
+    return index === -1 ? 0 : index;
+  };
+
   const filteredScans = scans.filter((scan) => {
     const query = searchQuery.toLowerCase();
     const matchesSearch = !query ||
@@ -304,9 +311,22 @@ const ScansHistory = () => {
                         {scan.status === 'Running' && <div className="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></div>}
                         {scan.status}
                       </span>
-                      {scan.status === 'Running' && (
-                        <div className="mt-2 w-full max-w-[100px] h-1 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
-                          <div className="h-full bg-blue-500 transition-all duration-500" style={{ width: `${scan.progress}%` }}></div>
+                      <div className="mt-2 flex items-center gap-1.5" title="Scan lifecycle">
+                        {scanLifecycle.map((stage, stageIndex) => {
+                          const activeIndex = lifecycleIndex(scan.status);
+                          const isProblem = scan.status === 'Failed' || scan.status === 'Cancelled';
+                          const isActive = stageIndex <= activeIndex;
+                          return (
+                            <span
+                              key={stage}
+                              className={`h-1.5 flex-1 rounded-full ${isActive ? (isProblem && stageIndex === activeIndex ? 'bg-red-500' : 'bg-primary') : 'bg-slate-100 dark:bg-slate-700'}`}
+                            />
+                          );
+                        })}
+                      </div>
+                      {(scan.status === 'Running' || scan.status === 'Pending') && (
+                        <div className="mt-1 w-full max-w-[100px] h-1 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
+                          <div className="h-full bg-blue-500 transition-all duration-500" style={{ width: `${scan.progress || 0}%` }}></div>
                         </div>
                       )}
                     </td>

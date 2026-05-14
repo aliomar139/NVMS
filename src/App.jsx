@@ -22,6 +22,7 @@ const Settings = lazy(() => import('./pages/Settings'));
 const NetworkMap = lazy(() => import('./pages/NetworkMap'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 const Toolchain = lazy(() => import('./pages/Toolchain'));
+const ActivityCenter = lazy(() => import('./pages/ActivityCenter'));
 
 const RouteFallback = () => (
   <PageSkeleton rows={4} />
@@ -106,6 +107,7 @@ function App() {
                   <Route path="settings" element={<LazyPage><Settings /></LazyPage>} />
                   <Route path="network" element={<LazyPage><NetworkMap /></LazyPage>} />
                   <Route path="logs" element={<LazyPage><AuditLogs /></LazyPage>} />
+                  <Route path="activity" element={<LazyPage><ActivityCenter /></LazyPage>} />
                   <Route path="toolchain" element={<LazyPage><Toolchain /></LazyPage>} />
                   <Route path="account" element={<LazyPage><Account /></LazyPage>} />
                 </Route>

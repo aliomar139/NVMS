@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import KPICard from '../components/dashboard/KPICard';
 import ActivityChart from '../components/dashboard/ActivityChart';
 import ThreatHeatmap from '../components/dashboard/ThreatHeatmap';
 import DeviceTable from '../components/dashboard/DeviceTable';
 import ComplianceWidget from '../components/dashboard/ComplianceWidget';
+import EmptyState from '../components/ui/EmptyState';
 import { useScan } from '../context/ScanContext';
 
 const Dashboard = () => {
+  const navigate = useNavigate();
   const [stats, setStats] = useState({
     networkStatus: 'Checking...',
     networkTrend: 'Loading...',
@@ -19,24 +22,42 @@ const Dashboard = () => {
 
   const [isExporting, setIsExporting] = useState(false);
   const [environment, setEnvironment] = useState(null);
+  const [environmentLoading, setEnvironmentLoading] = useState(true);
+  const [environmentError, setEnvironmentError] = useState(false);
   const [collections, setCollections] = useState({ devices: [], vulns: [], scans: [] });
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const { activeScans } = useScan();
   const hasActiveScans = (activeScans || []).length > 0;
 
-  useEffect(() => {
-    setDashboardLoading(true);
+  const fetchDashboardTelemetry = useCallback(async ({ silent = false } = {}) => {
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setDashboardLoading(true);
+    }
     setDashboardError(false);
 
-    Promise.all([
-      fetch('http://localhost:5000/api/data/devices').then(res => res.json()),
-      fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.json()),
-      fetch('http://localhost:5000/api/data/scans').then(res => res.json())
-    ]).then(([devices, vulns, scans]) => {
+    try {
+      const [devices, vulns, scans] = await Promise.all([
+        fetch('http://localhost:5000/api/data/devices').then(res => {
+          if (!res.ok) throw new Error('Failed to load devices');
+          return res.json();
+        }),
+        fetch('http://localhost:5000/api/data/vulnerabilities').then(res => {
+          if (!res.ok) throw new Error('Failed to load vulnerabilities');
+          return res.json();
+        }),
+        fetch('http://localhost:5000/api/data/scans').then(res => {
+          if (!res.ok) throw new Error('Failed to load scans');
+          return res.json();
+        })
+      ]);
       const onlineDevicesCount = devices.filter(d => d.status && d.status.toLowerCase() === 'online').length;
       setCollections({ devices, vulns, scans });
-      
       setStats({
         networkStatus: onlineDevicesCount > 0 ? 'Online' : (devices.length ? 'Offline' : 'Unknown'),
         networkTrend: devices.length > 0 ? `${Math.round((onlineDevicesCount/devices.length)*100)}% Online` : 'N/A',
@@ -46,37 +67,88 @@ const Dashboard = () => {
         protectedNodes: devices.length,
         onlineNodes: onlineDevicesCount
       });
+      setLastUpdated(new Date());
       setDashboardLoading(false);
-    }).catch(error => {
+    } catch (error) {
       console.error(error);
       setDashboardError(true);
       setDashboardLoading(false);
-    });
+    } finally {
+      setIsRefreshing(false);
+    }
   }, []);
+
+  const fetchEnvironment = useCallback(async () => {
+    setEnvironmentLoading(true);
+    setEnvironmentError(false);
+
+    try {
+      const res = await fetch('http://localhost:5000/api/data/toolchain/status');
+      if (!res.ok) throw new Error('Failed to load environment status');
+      const payload = await res.json();
+      setEnvironment(payload);
+      setEnvironmentLoading(false);
+    } catch (error) {
+      setEnvironment(null);
+      setEnvironmentError(true);
+      setEnvironmentLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDashboardTelemetry();
+  }, [fetchDashboardTelemetry]);
 
   useEffect(() => {
     let cancelled = false;
 
-    const fetchEnvironment = async () => {
+    const guardedFetchEnvironment = async () => {
+      setEnvironmentLoading(true);
+      setEnvironmentError(false);
+
       try {
         const res = await fetch('http://localhost:5000/api/data/toolchain/status');
         if (!res.ok) throw new Error('Failed to load environment status');
         const payload = await res.json();
-        if (!cancelled) setEnvironment(payload);
+        if (!cancelled) {
+          setEnvironment(payload);
+          setEnvironmentLoading(false);
+        }
       } catch (error) {
-        if (!cancelled) setEnvironment(null);
+        if (!cancelled) {
+          setEnvironment(null);
+          setEnvironmentError(true);
+          setEnvironmentLoading(false);
+        }
       }
     };
 
-    if (!hasActiveScans) fetchEnvironment();
+    if (!hasActiveScans) guardedFetchEnvironment();
     const interval = setInterval(() => {
-      if (!hasActiveScans) fetchEnvironment();
+      if (!hasActiveScans) guardedFetchEnvironment();
     }, 30000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
   }, [hasActiveScans]);
+
+  const handleRefreshTelemetry = async () => {
+    await Promise.all([
+      fetchDashboardTelemetry({ silent: true }),
+      hasActiveScans ? Promise.resolve() : fetchEnvironment()
+    ]);
+    setRefreshKey((key) => key + 1);
+  };
+
+  const formatLastUpdated = (date) => {
+    if (!date) return 'Not synced yet';
+    return new Intl.DateTimeFormat('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    }).format(date);
+  };
 
   const devices = collections.devices;
   const vulns = collections.vulns;
@@ -156,19 +228,22 @@ const Dashboard = () => {
           icon: 'priority_high',
           label: `${severityCounts.critical || 0} critical risks open`,
           detail: highRiskCount ? `${highRiskCount} high-priority findings need triage` : 'No high-priority findings detected',
-          color: (severityCounts.critical || 0) > 0 ? 'text-red-500' : 'text-emerald-500'
+          color: (severityCounts.critical || 0) > 0 ? 'text-red-500' : 'text-emerald-500',
+          path: '/scans-history'
         },
         {
           icon: 'lan',
           label: `${offlineNodes} protected nodes offline`,
           detail: devices.length ? `${onlineRate}% of known assets are currently online` : 'No assets registered yet',
-          color: offlineNodes > 0 ? 'text-amber-500' : 'text-emerald-500'
+          color: offlineNodes > 0 ? 'text-amber-500' : 'text-emerald-500',
+          path: '/discovery'
         },
         {
           icon: hasActiveScans ? 'radar' : 'history',
           label: hasActiveScans ? `${activeScans.length} scan in progress` : `${scans.length} scans recorded`,
           detail: latestScan ? `Latest ${latestScan.scan_type || 'scan'}: ${latestScan.status}` : 'Run a scan to establish coverage',
-          color: hasActiveScans ? 'text-primary' : 'text-slate-500 dark:text-slate-400'
+          color: hasActiveScans ? 'text-primary' : 'text-slate-500 dark:text-slate-400',
+          path: scans.length || hasActiveScans ? '/scans-history' : '/scans'
         }
       ];
   const labItems = [
@@ -294,7 +369,19 @@ const Dashboard = () => {
             Real-time monitoring and active vulnerability oversight for Enterprise-A
           </p>
         </div>
-        <div className="flex gap-3" data-html2canvas-ignore="true">
+        <div className="flex flex-wrap gap-3" data-html2canvas-ignore="true">
+          <button
+            type="button"
+            onClick={handleRefreshTelemetry}
+            disabled={isRefreshing || dashboardLoading}
+            title="Refresh telemetry"
+            className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-sm transition-colors border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 disabled:cursor-wait"
+          >
+            <span className={`material-symbols-outlined text-[20px] ${isRefreshing ? 'animate-spin' : ''}`}>
+              {isRefreshing ? 'autorenew' : 'refresh'}
+            </span>
+            Refresh
+          </button>
           <button 
             onClick={handleExportPdf}
             disabled={isExporting}
@@ -305,7 +392,10 @@ const Dashboard = () => {
             </span>
             {isExporting ? 'Exporting...' : 'Export PDF'}
           </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20">
+          <button
+            onClick={() => navigate('/scans')}
+            className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20"
+          >
             <span className="material-symbols-outlined text-[20px]">bolt</span>
             Quick Scan
           </button>
@@ -320,9 +410,14 @@ const Dashboard = () => {
               {postureConfig.icon}
             </span>
             <div>
-              <p className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                Current Posture
-              </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                  Current Posture
+                </p>
+                <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+                  Last updated {formatLastUpdated(lastUpdated)}
+                </span>
+              </div>
               <div className="flex flex-wrap items-baseline gap-3 mt-1">
                 <h2 className={`text-3xl font-black ${postureConfig.text}`}>
                   {postureLevel}
@@ -370,25 +465,38 @@ const Dashboard = () => {
           </div>
           <div className="flex flex-col gap-4">
             {priorityItems.map((item) => (
-              <div key={item.label} className="flex items-start gap-3">
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => item.path && navigate(item.path)}
+                disabled={!item.path}
+                className={`group flex items-start gap-3 text-left rounded-lg transition-colors ${item.path ? 'hover:bg-slate-50 dark:hover:bg-slate-800/60 -mx-2 px-2 py-2' : 'cursor-default py-1'}`}
+              >
                 <span className={`material-symbols-outlined ${item.color} text-[22px] mt-0.5`}>{item.icon}</span>
                 <div className="min-w-0">
-                  <p className="font-black text-sm text-slate-900 dark:text-white">{item.label}</p>
+                  <p className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1">
+                    {item.label}
+                    {item.path && (
+                      <span className="material-symbols-outlined text-[15px] text-slate-300 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
+                        arrow_forward
+                      </span>
+                    )}
+                  </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{item.detail}</p>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </div>
         <div className="lg:col-span-2">
-          <ActivityChart />
+          <ActivityChart refreshKey={refreshKey} />
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <ComplianceWidget />
+        <ComplianceWidget refreshKey={refreshKey} />
         <div className="lg:col-span-2">
-          <ThreatHeatmap />
+          <ThreatHeatmap refreshKey={refreshKey} />
         </div>
       </div>
 
@@ -407,12 +515,28 @@ const Dashboard = () => {
             <div>
               <p className="text-xs font-black uppercase tracking-widest text-slate-400">Readiness</p>
               <p className="text-2xl font-black text-slate-900 dark:text-white">
-              {environment ? `${environment.readiness.ready}/${environment.readiness.total}` : '...'}
+                {environmentLoading ? '--' : environment ? `${environment.readiness.ready}/${environment.readiness.total}` : '--'}
               </p>
             </div>
           </div>
         </div>
 
+        {environmentLoading ? (
+          <div className="mt-5 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 p-8 flex items-center justify-center">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-400">
+              <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
+              Checking lab readiness
+            </div>
+          </div>
+        ) : environmentError ? (
+          <EmptyState
+            icon="construction"
+            title="Lab readiness unavailable"
+            description="Scanner and lab tool status could not be reached. Check the toolchain service or refresh telemetry."
+            actionLabel="Open Toolchain"
+            onAction={() => navigate('/toolchain')}
+          />
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-5">
           {labItems.map(item => (
             <div key={item.label} className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center gap-3">
@@ -426,10 +550,11 @@ const Dashboard = () => {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       <div data-html2canvas-ignore="true">
-        <DeviceTable />
+        <DeviceTable refreshKey={refreshKey} />
       </div>
     </div>
   );

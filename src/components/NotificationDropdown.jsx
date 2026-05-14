@@ -24,6 +24,38 @@ const NotificationDropdown = ({ onClose }) => {
     return date.toLocaleDateString();
   };
 
+  const groupedNotifications = notifications.reduce((groups, notification) => {
+    const date = new Date(notification.timestamp);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    let label = 'Earlier';
+
+    if (date.toDateString() === today.toDateString()) label = 'Today';
+    else if (date.toDateString() === yesterday.toDateString()) label = 'Yesterday';
+
+    return {
+      ...groups,
+      [label]: [...(groups[label] || []), notification]
+    };
+  }, {});
+
+  const severityStyle = (notification) => {
+    const type = notification.severity || notification.type;
+    if (type === 'critical' || type === 'error') return 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400';
+    if (type === 'warning') return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
+    if (type === 'success') return 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400';
+    return 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400';
+  };
+
+  const severityIcon = (notification) => {
+    const type = notification.severity || notification.type;
+    if (type === 'critical') return 'priority_high';
+    if (type === 'error' || type === 'warning') return 'warning';
+    if (type === 'success') return 'check_circle';
+    return 'info';
+  };
+
   return (
     <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 z-50 overflow-hidden flex flex-col max-h-[500px] animate-fade-in origin-top-right">
       {/* Header */}
@@ -56,7 +88,12 @@ const NotificationDropdown = ({ onClose }) => {
           </div>
         ) : (
           <div className="flex flex-col">
-            {notifications.map((n) => (
+            {['Today', 'Yesterday', 'Earlier'].map(group => groupedNotifications[group]?.length ? (
+              <div key={group}>
+                <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-800/95 backdrop-blur px-4 py-2 text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100 dark:border-slate-700/50">
+                  {group}
+                </div>
+            {groupedNotifications[group].map((n) => (
               <div
                 key={n.id}
                 onClick={() => handleNotificationClick(n)}
@@ -68,12 +105,9 @@ const NotificationDropdown = ({ onClose }) => {
                 )}
 
                 <div className="flex gap-3 items-start">
-                  <div className={`mt-1 size-8 rounded-full flex items-center justify-center shrink-0 ${n.type === 'success' ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400' :
-                      n.type === 'error' ? 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400' :
-                        'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
-                    }`}>
+                  <div className={`mt-1 size-8 rounded-full flex items-center justify-center shrink-0 ${severityStyle(n)}`}>
                     <span className="material-symbols-outlined text-[18px]">
-                      {n.type === 'success' ? 'check_circle' : n.type === 'error' ? 'warning' : 'info'}
+                      {severityIcon(n)}
                     </span>
                   </div>
 
@@ -101,16 +135,18 @@ const NotificationDropdown = ({ onClose }) => {
                 </div>
               </div>
             ))}
+              </div>
+            ) : null)}
           </div>
         )}
       </div>
 
       {notifications.length > 0 && (
         <div
-          onClick={() => { navigate('/scans-history'); onClose(); }}
+          onClick={() => { navigate('/activity'); onClose(); }}
           className="px-4 py-3 border-t border-slate-100 dark:border-slate-700 text-center text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-primary dark:hover:text-primary cursor-pointer transition-colors"
         >
-          View all scan history
+          View activity center
         </div>
       )}
     </div>

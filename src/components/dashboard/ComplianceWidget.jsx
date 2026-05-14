@@ -1,21 +1,28 @@
 import React, { useState, useEffect } from 'react';
 
-const ComplianceWidget = () => {
+const ComplianceWidget = ({ refreshKey = 0 }) => {
   const [data, setData] = useState({ score: 100, compliantDevices: 0, nonCompliantDevices: 0, totalDevices: 0 });
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   useEffect(() => {
+    if (!hasLoaded) setLoading(true);
     fetch('http://localhost:5000/api/data/dashboard/compliance')
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to load compliance score');
+        return res.json();
+      })
       .then(result => {
         setData(result);
+        setHasLoaded(true);
         setLoading(false);
       })
       .catch(err => {
         console.error('Failed to fetch compliance score', err);
+        setHasLoaded(true);
         setLoading(false);
       });
-  }, []);
+  }, [refreshKey]);
 
   let colorClass = 'text-emerald-500';
   let bgClass = 'bg-emerald-500';

@@ -3,6 +3,8 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../context/NotificationContext';
 import NotificationDropdown from './NotificationDropdown';
+import CommandPalette from './CommandPalette';
+import SystemHealthDrawer from './SystemHealthDrawer';
 
 const Header = ({ toggleSidebar }) => {
   const navigate = useNavigate();
@@ -11,7 +13,11 @@ const Header = ({ toggleSidebar }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showSystemHealth, setShowSystemHealth] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
   const notificationRef = useRef(null);
+  const profileRef = useRef(null);
 
   useEffect(() => {
     const handleUserUpdate = () => {
@@ -23,9 +29,24 @@ const Header = ({ toggleSidebar }) => {
   }, []);
 
   useEffect(() => {
+    const handleShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setShowCommandPalette(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
+
+  useEffect(() => {
     const handleClickOutside = (event) => {
       if (notificationRef.current && !notificationRef.current.contains(event.target)) {
         setShowNotifications(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setShowProfileMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -50,7 +71,7 @@ const Header = ({ toggleSidebar }) => {
           >
             <span className="material-symbols-outlined text-xl">menu</span>
           </button>
-          <NavLink to="/dashboard" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
+          <NavLink to="/dashboard" className="flex items-center gap-3 hover:opacity-80 transition-opacity duration-100">
             <div className="size-8 flex items-center justify-center bg-primary/10 rounded-lg">
               <span className="material-symbols-outlined">shield</span>
             </div>
@@ -67,9 +88,13 @@ const Header = ({ toggleSidebar }) => {
             </div>
             <input
               className="form-input flex w-full flex-1 border-none bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-0 placeholder:text-slate-500 text-sm"
-              placeholder="Search devices or logs..."
+              placeholder="Search anything... Ctrl+K"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onFocus={() => setShowCommandPalette(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setShowCommandPalette(true);
+              }}
             />
           </div>
         </label>
@@ -77,6 +102,22 @@ const Header = ({ toggleSidebar }) => {
 
       <div className="flex flex-1 justify-end gap-6 items-center">
         <div className="flex gap-2">
+          <button
+            onClick={() => setShowCommandPalette(true)}
+            className="md:hidden flex items-center justify-center rounded-lg h-10 w-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+            aria-label="Open command palette"
+          >
+            <span className="material-symbols-outlined">search</span>
+          </button>
+
+          <button
+            onClick={() => setShowSystemHealth(true)}
+            className="flex items-center justify-center rounded-lg h-10 w-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+            aria-label="System health"
+          >
+            <span className="material-symbols-outlined">monitor_heart</span>
+          </button>
+
           <button
             onClick={toggleDarkMode}
             className="flex items-center justify-center rounded-lg h-10 w-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
@@ -112,8 +153,14 @@ const Header = ({ toggleSidebar }) => {
           </div>
         </div>
 
-        <div className="relative group">
-          <button className="bg-primary/20 rounded-full size-10 border-2 border-primary flex items-center justify-center text-primary font-bold overflow-hidden cursor-pointer">
+        <div className="relative" ref={profileRef}>
+          <button
+            type="button"
+            onClick={() => setShowProfileMenu((open) => !open)}
+            aria-expanded={showProfileMenu}
+            aria-label="Profile menu"
+            className={`bg-primary/20 rounded-full size-10 border-2 border-primary flex items-center justify-center text-primary font-bold overflow-hidden cursor-pointer transition-colors duration-100 ${showProfileMenu ? 'ring-4 ring-primary/10' : ''}`}
+          >
             {user.avatar ? (
               <img src={user.avatar} alt="Profile" className="w-full h-full object-cover" />
             ) : (
@@ -121,10 +168,12 @@ const Header = ({ toggleSidebar }) => {
             )}
           </button>
           
-          <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 transform origin-top-right scale-95 group-hover:scale-100 top-full">
+          {showProfileMenu && (
+          <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 z-50 top-full">
             <div className="py-2 flex flex-col">
               <NavLink 
                 to="/account" 
+                onClick={() => setShowProfileMenu(false)}
                 className="px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
               >
                 <span className="material-symbols-outlined text-[18px]">person</span>
@@ -132,6 +181,7 @@ const Header = ({ toggleSidebar }) => {
               </NavLink>
               <NavLink 
                 to="/security" 
+                onClick={() => setShowProfileMenu(false)}
                 className="px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-3 transition-colors"
               >
                 <span className="material-symbols-outlined text-[18px]">security</span>
@@ -141,6 +191,7 @@ const Header = ({ toggleSidebar }) => {
               <div 
                 className="px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-3 transition-colors cursor-pointer"
                 onClick={() => {
+                  setShowProfileMenu(false);
                   localStorage.removeItem('token');
                   localStorage.removeItem('user');
                   navigate('/login');
@@ -151,8 +202,17 @@ const Header = ({ toggleSidebar }) => {
               </div>
             </div>
           </div>
+          )}
         </div>
       </div>
+      <CommandPalette
+        open={showCommandPalette}
+        onClose={() => {
+          setShowCommandPalette(false);
+          setSearchQuery('');
+        }}
+      />
+      <SystemHealthDrawer open={showSystemHealth} onClose={() => setShowSystemHealth(false)} />
     </header>
   );
 };

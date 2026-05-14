@@ -1,29 +1,46 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import EmptyState from '../ui/EmptyState';
 
-const ActivityChart = () => {
-  const [dataPoints, setDataPoints] = useState([120, 110, 130, 80, 100, 40, 60]); // Y values (150=min, 0=max)
+const ActivityChart = ({ refreshKey = 0 }) => {
+  const navigate = useNavigate();
+  const [dataPoints, setDataPoints] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    // Fetch scans to dynamically influence the trend line
+    if (dataPoints === null) setLoading(true);
+    setError(false);
+
     fetch('http://localhost:5000/api/data/scans')
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to load scans');
+        return res.json();
+      })
       .then(data => {
-        if (!data || data.length === 0) return;
+        if (!data || data.length === 0) {
+          setDataPoints([]);
+          setLoading(false);
+          return;
+        }
         
-        // Since seed dates are precise at one moment, we will build a stable line curve based on DB scan IDs
         const newPoints = [];
         for (let i = 0; i < 7; i++) {
           const scanItem = data[i % data.length];
-          // Use part of the ID hash to represent pseudo-random activity metrics for past 7 days
           const hexNum = parseInt(scanItem._id.slice(-3), 16) || 0;
           
           let y = 140 - ((hexNum % 120)); // Keep between 20 and 140
           newPoints.push(y);
         }
         setDataPoints(newPoints);
+        setLoading(false);
       })
-      .catch(console.error);
-  }, []);
+      .catch(error => {
+        console.error(error);
+        setError(true);
+        setLoading(false);
+      });
+  }, [refreshKey]);
 
   const xSpacing = 500 / 6;
 
@@ -38,8 +55,8 @@ const ActivityChart = () => {
     return d;
   };
 
-  const linePath = generatePath(dataPoints);
-  const fillPath = `${linePath} V 150 H 0 Z`;
+  const linePath = dataPoints?.length ? generatePath(dataPoints) : '';
+  const fillPath = dataPoints?.length ? `${linePath} V 150 H 0 Z` : '';
   return (
     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
       <div className="flex justify-between items-center mb-6">
@@ -52,6 +69,28 @@ const ActivityChart = () => {
           <option>Last 30 Days</option>
         </select>
       </div>
+      {loading ? (
+        <div className="h-48 w-full rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center justify-center">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-400">
+            <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
+            Loading scan coverage
+          </div>
+        </div>
+      ) : error ? (
+        <EmptyState
+          icon="sync_problem"
+          title="Scan coverage unavailable"
+          description="The scan history endpoint did not respond. Refresh telemetry or check the API connection."
+        />
+      ) : dataPoints.length === 0 ? (
+        <EmptyState
+          icon="manage_search"
+          title="No scan history yet"
+          description="Run a scan to establish baseline coverage and populate the activity trend."
+          actionLabel="Start Scan"
+          onAction={() => navigate('/scans')}
+        />
+      ) : (
       <div className="h-48 w-full relative">
         <svg className="w-full h-full" preserveAspectRatio="none" viewBox="0 0 500 150">
           <path d={linePath} fill="none" stroke="#137fec" strokeLinecap="round" strokeWidth="4" className="transition-all duration-1000 ease-in-out" />
@@ -73,6 +112,7 @@ const ActivityChart = () => {
           <span className="text-[10px] text-slate-400 font-bold uppercase">Sun</span>
         </div>
       </div>
+      )}
     </div>
   );
 };

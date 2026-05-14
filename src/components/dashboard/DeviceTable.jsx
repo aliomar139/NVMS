@@ -1,16 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import EmptyState from '../ui/EmptyState';
 
-const DeviceTable = () => {
+const DeviceTable = ({ refreshKey = 0 }) => {
   const [devices, setDevices] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('health-asc');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
+    if (devices.length === 0) setLoading(true);
+    setError(false);
+
     Promise.all([
-      fetch('http://localhost:5000/api/data/devices').then(res => res.json()),
-      fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.json())
+      fetch('http://localhost:5000/api/data/devices').then(res => {
+        if (!res.ok) throw new Error('Failed to load devices');
+        return res.json();
+      }),
+      fetch('http://localhost:5000/api/data/vulnerabilities').then(res => {
+        if (!res.ok) throw new Error('Failed to load vulnerabilities');
+        return res.json();
+      })
     ])
       .then(([devicesData, vulnsData]) => {
         const enhancedDevices = devicesData.map(d => {
@@ -50,9 +62,14 @@ const DeviceTable = () => {
         // Sort devices by health (lowest first) to show riskiest devices at the top
         enhancedDevices.sort((a, b) => a.health - b.health);
         setDevices(enhancedDevices);
+        setLoading(false);
       })
-      .catch(console.error);
-  }, []);
+      .catch(error => {
+        console.error(error);
+        setError(true);
+        setLoading(false);
+      });
+  }, [refreshKey]);
 
   const filteredDevices = devices.filter(d => 
     d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -133,6 +150,38 @@ const DeviceTable = () => {
       </div>
 
       <div className="overflow-auto max-h-[400px] 2xl:max-h-[600px] relative">
+        {loading ? (
+          <div className="h-64 flex items-center justify-center">
+            <div className="flex items-center gap-2 text-sm font-bold text-slate-400">
+              <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
+              Loading device inventory
+            </div>
+          </div>
+        ) : error ? (
+          <EmptyState
+            icon="sync_problem"
+            title="Device inventory unavailable"
+            description="The device endpoint did not respond. Refresh telemetry or check the API connection."
+          />
+        ) : devices.length === 0 ? (
+          <EmptyState
+            icon="lan"
+            title="No devices discovered yet"
+            description="Run discovery to populate the asset inventory and begin tracking health."
+            actionLabel="Discover Devices"
+            onAction={() => navigate('/discovery')}
+            secondaryLabel="Start Scan"
+            onSecondary={() => navigate('/scans')}
+          />
+        ) : sortedDevices.length === 0 ? (
+          <EmptyState
+            icon="filter_alt_off"
+            title="No devices match this search"
+            description="Try a different hostname, IP address, operating system, or sort option."
+            secondaryLabel="Clear Search"
+            onSecondary={() => setSearchQuery('')}
+          />
+        ) : (
         <table className="w-full text-left border-collapse whitespace-nowrap">
           <thead className="sticky top-0 z-10">
             <tr>
@@ -177,10 +226,13 @@ const DeviceTable = () => {
             ))}
           </tbody>
         </table>
+        )}
       </div>
 
       <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between">
-        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Showing {sortedDevices.length} devices</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          {loading ? 'Loading devices' : `Showing ${sortedDevices.length} devices`}
+        </p>
       </div>
     </div>
   );

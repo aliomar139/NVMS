@@ -12,7 +12,8 @@ const MENU_GROUPS = [
     items: [
       { path: '/dashboard', icon: 'dashboard', label: 'Overview' },
       { path: '/network', icon: 'public', label: 'Network Map' },
-      { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery' }
+      { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery' },
+      { path: '/activity', icon: 'monitor_heart', label: 'Activity Center' }
     ]
   },
   {
@@ -137,9 +138,9 @@ const Sidebar = ({ isOpen }) => {
   };
 
   return (
-    <aside className={`${isOpen ? 'w-64 overflow-y-auto' : 'w-20 overflow-visible'} h-full overscroll-contain border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-8 hidden lg:flex transition-all duration-300 ease-in-out relative z-30`}>
+    <aside className={`${isOpen ? 'w-64 overflow-y-auto' : 'w-20 overflow-visible'} h-full overscroll-contain border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-8 hidden lg:flex transition-[width] duration-150 ease-out relative z-30`}>
       <div className="flex flex-col gap-2">
-        <h3 className={`text-xs font-bold text-slate-400 uppercase tracking-widest transition-all duration-300 ${isOpen ? 'opacity-100 px-3' : 'opacity-0 h-0 overflow-hidden'}`}>
+        <h3 className={`text-xs font-bold text-slate-400 uppercase tracking-widest transition-opacity duration-100 ${isOpen ? 'opacity-100 px-3' : 'opacity-0 h-0 overflow-hidden'}`}>
           {setupRequired ? 'First Use Setup' : 'Security Suite'}
         </h3>
         <nav className="flex flex-col gap-2 mt-2">
@@ -155,25 +156,25 @@ const Sidebar = ({ isOpen }) => {
                   onClick={() => toggleGroup(group.id)}
                   title={!isOpen ? group.label : undefined}
                   aria-expanded={isGroupOpen}
-                  className={`relative flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-all duration-300 ${
+                  className={`relative flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-colors duration-100 ${
                     hasActiveItem
                       ? 'bg-primary/5 text-primary'
                       : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{group.icon}</span>
-                  <span className={`text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-300 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
+                  <span className={`text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-opacity duration-100 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
                     {group.label}
                   </span>
                   {isOpen && renderBadge(groupBadge, false, 'ml-auto')}
-                  <span className={`material-symbols-outlined text-lg transition-all duration-300 ${isOpen ? 'opacity-100' : 'opacity-0 w-0 overflow-hidden'} ${groupBadge ? '' : 'ml-auto'} ${isGroupOpen ? 'rotate-180' : ''}`}>
+                  <span className={`material-symbols-outlined text-lg transition-transform duration-100 ${isOpen ? 'opacity-100' : 'opacity-0 w-0 overflow-hidden'} ${groupBadge ? '' : 'ml-auto'} ${isGroupOpen ? 'rotate-180' : ''}`}>
                     expand_more
                   </span>
                   {!isOpen && renderBadge(groupBadge, true)}
                 </button>
 
                 {!isOpen && (
-                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 ml-3 w-64 translate-x-1 opacity-0 transition-all duration-200 group-hover/sidebar-section:visible group-hover/sidebar-section:pointer-events-auto group-hover/sidebar-section:translate-x-0 group-hover/sidebar-section:opacity-100 group-focus-within/sidebar-section:visible group-focus-within/sidebar-section:pointer-events-auto group-focus-within/sidebar-section:translate-x-0 group-focus-within/sidebar-section:opacity-100">
+                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 ml-3 w-64 translate-x-1 opacity-0 transition-opacity duration-100 group-hover/sidebar-section:visible group-hover/sidebar-section:pointer-events-auto group-hover/sidebar-section:opacity-100 group-focus-within/sidebar-section:visible group-focus-within/sidebar-section:pointer-events-auto group-focus-within/sidebar-section:opacity-100">
                     <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2">
                       <div className="flex items-center gap-2 px-3 py-2 text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         <span className="material-symbols-outlined text-[18px] text-primary">{group.icon}</span>
@@ -204,7 +205,7 @@ const Sidebar = ({ isOpen }) => {
                 )}
 
                 {isOpen && (
-                <div className={`${isGroupOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'} grid transition-all duration-300 ease-in-out`}>
+                <div className={`${isGroupOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'} grid transition-[grid-template-rows] duration-150 ease-out`}>
                   <div className="overflow-hidden">
                     <div className={`flex flex-col gap-1 ${isOpen ? 'pl-4' : ''}`}>
                       {group.items.map((item) => (
@@ -213,7 +214,7 @@ const Sidebar = ({ isOpen }) => {
                           to={item.path}
                           title={!isOpen ? item.label : undefined}
                           className={({ isActive }) =>
-                            `flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-all duration-300 ${
+                            `flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-colors duration-100 ${
                               isActive
                                 ? 'bg-primary/10 text-primary'
                                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -221,7 +222,7 @@ const Sidebar = ({ isOpen }) => {
                           }
                         >
                           <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{item.icon}</span>
-                          <span className={`text-sm font-medium whitespace-nowrap transition-all duration-300 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
+                          <span className={`text-sm font-medium whitespace-nowrap transition-opacity duration-100 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
                             {item.label}
                           </span>
                           {renderBadge(itemBadges[item.path] || 0, false, 'ml-auto')}
