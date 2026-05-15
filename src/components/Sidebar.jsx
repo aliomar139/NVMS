@@ -22,6 +22,7 @@ const MENU_GROUPS = [
     icon: 'security',
     items: [
       { path: '/scans', icon: 'security', label: 'Vulnerability Scans' },
+      { path: '/findings', icon: 'bug_report', label: 'Findings Center' },
       { path: '/scans-history', icon: 'history', label: 'Scans History' }
     ]
   },

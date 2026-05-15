@@ -23,6 +23,7 @@ const NetworkMap = lazy(() => import('./pages/NetworkMap'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 const Toolchain = lazy(() => import('./pages/Toolchain'));
 const ActivityCenter = lazy(() => import('./pages/ActivityCenter'));
+const FindingsCenter = lazy(() => import('./pages/FindingsCenter'));
 
 const RouteFallback = () => (
   <PageSkeleton rows={4} />
@@ -102,6 +103,7 @@ function App() {
                   } />
                   <Route path="scans" element={<LazyPage><ScanConfiguration /></LazyPage>} />
                   <Route path="scans-history" element={<LazyPage><ScansHistory /></LazyPage>} />
+                  <Route path="findings" element={<LazyPage><FindingsCenter /></LazyPage>} />
                   <Route path="reports" element={<LazyPage><ShiftReports /></LazyPage>} />
                   <Route path="reports-history" element={<LazyPage><ShiftReportsHistory /></LazyPage>} />
                   <Route path="settings" element={<LazyPage><Settings /></LazyPage>} />

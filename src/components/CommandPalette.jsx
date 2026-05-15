@@ -6,6 +6,7 @@ const STATIC_ACTIONS = [
   { type: 'Page', icon: 'public', label: 'Network Map', detail: 'Visualize discovered assets', path: '/network' },
   { type: 'Page', icon: 'wifi_tethering_error', label: 'Device Discovery', detail: 'Discover and review network devices', path: '/discovery' },
   { type: 'Action', icon: 'security', label: 'Run Vulnerability Scan', detail: 'Open scan configuration', path: '/scans' },
+  { type: 'Page', icon: 'bug_report', label: 'Findings Center', detail: 'Triage vulnerabilities and remediation status', path: '/findings' },
   { type: 'Page', icon: 'history', label: 'Scan History', detail: 'Review completed and running scans', path: '/scans-history' },
   { type: 'Page', icon: 'gpp_maybe', label: 'Policy Management', detail: 'Configure port and protocol rules', path: '/policies', adminOnly: true },
   { type: 'Page', icon: 'content_cut', label: 'Audit Logs', detail: 'Review administrative and security events', path: '/logs' },
@@ -82,7 +83,7 @@ const CommandPalette = ({ open, onClose }) => {
           label: vuln.title || vuln.cve_id || 'Vulnerability finding',
           detail: `${vuln.severity_level || 'Unknown'} | ${vuln.device_id?.hostname || vuln.device_id?.ip_address || 'Unassigned asset'}`,
           keywords: [vuln.cve_id, vuln.service_name, vuln.port].filter(Boolean).join(' '),
-          path: '/scans-history'
+          path: '/findings'
         })),
         ...scans.slice(0, 60).map(scan => ({
           type: 'Scan',

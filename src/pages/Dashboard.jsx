@@ -229,7 +229,7 @@ const Dashboard = () => {
           label: `${severityCounts.critical || 0} critical risks open`,
           detail: highRiskCount ? `${highRiskCount} high-priority findings need triage` : 'No high-priority findings detected',
           color: (severityCounts.critical || 0) > 0 ? 'text-red-500' : 'text-emerald-500',
-          path: '/scans-history'
+          path: '/findings'
         },
         {
           icon: 'lan',

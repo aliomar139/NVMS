@@ -54,7 +54,7 @@ const ActivityCenter = () => {
       tone: (vuln.severity_level || '').toLowerCase() === 'critical' ? 'text-red-500 bg-red-50 dark:bg-red-900/20' : 'text-amber-500 bg-amber-50 dark:bg-amber-900/20',
       title: `${vuln.severity_level || 'Unknown'} finding opened`,
       detail: vuln.title || vuln.cve_id || 'Security finding',
-      path: '/scans-history'
+      path: '/findings'
     }));
 
     const deviceItems = data.devices.map(device => ({
