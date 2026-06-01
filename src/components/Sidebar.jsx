@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
 
-const SIDEBAR_GROUP_STORAGE_KEY = 'sidebar_open_groups';
+const SIDEBAR_GROUP_STORAGE_KEY = 'sidebar_open_groups_v2';
 
 const MENU_GROUPS = [
   {
@@ -107,17 +107,13 @@ const Sidebar = ({ isOpen }) => {
       const next = { ...current };
       filteredMenuGroups.forEach((group) => {
         if (next[group.id] === undefined) {
-          next[group.id] = setupRequired || group.id === activeGroupId;
+          next[group.id] = group.id === filteredMenuGroups[0]?.id;
         }
       });
 
-      if (activeGroupId) {
-        next[activeGroupId] = true;
-      }
-
       return next;
     });
-  }, [activeGroupId, filteredMenuGroups, setupRequired]);
+  }, [filteredMenuGroups]);
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_GROUP_STORAGE_KEY, JSON.stringify(openGroups));
@@ -145,8 +141,8 @@ const Sidebar = ({ isOpen }) => {
           {setupRequired ? 'First Use Setup' : 'Security Suite'}
         </h3>
         <nav className="flex flex-col gap-2 mt-2">
-          {filteredMenuGroups.map((group) => {
-            const isGroupOpen = openGroups[group.id] ?? (setupRequired || group.id === activeGroupId);
+          {filteredMenuGroups.map((group, index) => {
+            const isGroupOpen = openGroups[group.id] ?? index === 0;
             const hasActiveItem = group.id === activeGroupId;
             const groupBadge = groupBadges[group.id] || 0;
 

@@ -160,10 +160,24 @@ function zapApi(pathname, params = {}) {
     }
 
     if (!response.ok) {
-      throw new Error(`ZAP API returned ${response.status}: ${text.slice(0, 300)}`);
+      const query = Object.entries(params)
+        .map(([key, value]) => `${key}=${String(value).slice(0, 120)}`)
+        .join(', ');
+      throw new Error(`ZAP API ${pathname}${query ? ` (${query})` : ''} returned ${response.status}: ${text.slice(0, 300)}`);
     }
     return data;
   });
+}
+
+async function zapApiOrLog(scanId, pathname, params = {}, context = 'ZAP') {
+  try {
+    return await zapApi(pathname, params);
+  } catch (error) {
+    const detail = `[ZAP] ${context} failed: ${error.message}`;
+    console.warn(detail);
+    await Scan.findByIdAndUpdate(scanId, { $push: { live_logs: detail } }).catch(() => {});
+    return null;
+  }
 }
 
 function wait(ms) {
@@ -336,7 +350,7 @@ const TOOLCHAIN_TOOLS = [
   {
     key: 'zap',
     name: 'OWASP ZAP',
-    command: process.env.ZAP_PATH || 'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat',
+    command: process.env.ZAP_PATH || 'C:\\Tools\\ZAP\\Zed Attack Proxy\\zap.bat',
     args: ['-version'],
     downloadUrl: 'https://www.zaproxy.org/download/',
     installCommand: 'winget install ZAP.ZAP',
@@ -403,11 +417,42 @@ function getZapLaunchPath() {
   const configured = process.env.ZAP_EXE_PATH || process.env.ZAP_PATH;
   const candidates = [
     configured,
+    'C:\\Tools\\ZAP\\Zed Attack Proxy\\ZAP.exe',
+    'C:\\Tools\\ZAP\\Zed Attack Proxy\\zap.bat',
     'C:\\Program Files\\ZAP\\Zed Attack Proxy\\ZAP.exe',
     'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat'
   ].filter(Boolean);
 
   return candidates.find(candidate => fs.existsSync(candidate)) || candidates[candidates.length - 1];
+}
+
+function getDockerDesktopLaunchPath() {
+  const configured = process.env.DOCKER_DESKTOP_PATH;
+  const candidates = [
+    configured,
+    'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Docker', 'Docker Desktop.exe')
+  ].filter(Boolean);
+
+  return candidates.find(candidate => fs.existsSync(candidate)) || candidates[0];
+}
+
+function launchWindowsGuiApp(executablePath, args = []) {
+  if (!executablePath || !fs.existsSync(executablePath)) {
+    throw new Error(`Executable not found: ${executablePath || 'Unknown path'}`);
+  }
+
+  const isBatch = /\.cmd$|\.bat$/i.test(executablePath);
+  const command = isBatch ? 'cmd.exe' : executablePath;
+  const finalArgs = isBatch ? ['/c', 'start', '', executablePath, ...args] : args;
+
+  const proc = spawn(command, finalArgs, {
+    cwd: path.dirname(executablePath),
+    detached: true,
+    windowsHide: false,
+    stdio: 'ignore'
+  });
+  proc.unref();
 }
 
 function firstVersionLine(text) {
@@ -441,6 +486,30 @@ async function getContainerStatus() {
       portsText: portsText || ''
     };
   });
+}
+
+async function waitForDockerEngine(timeoutMs = 120000) {
+  const startedAt = Date.now();
+  let lastError = null;
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const result = await execFileSafe('docker', ['info'], { timeout: 10000 });
+    if (result.ok) return result;
+    lastError = result.error || firstVersionLine(result.stderr || result.stdout);
+    await wait(3000);
+  }
+
+  throw new Error(`Docker Desktop did not become ready in time.${lastError ? ` Last error: ${lastError}` : ''}`);
+}
+
+async function ensureDockerDesktopReady() {
+  const current = await execFileSafe('docker', ['info'], { timeout: 10000 });
+  if (current.ok) return { launched: false, ready: true };
+
+  const dockerDesktopPath = getDockerDesktopLaunchPath();
+  launchWindowsGuiApp(dockerDesktopPath);
+  await waitForDockerEngine();
+  return { launched: true, ready: true, dockerDesktopPath };
 }
 
 async function getZapStatus() {
@@ -521,6 +590,19 @@ async function ensureLabContainer(lab) {
   return execFileSafe('docker', args, { timeout: 120000 });
 }
 
+function getZapLaunchArgs() {
+  const args = [];
+  if (process.env.ZAP_PORT) args.push('-port', process.env.ZAP_PORT);
+  if (process.env.ZAP_API_KEY) args.push('-config', `api.key=${process.env.ZAP_API_KEY}`);
+  return args;
+}
+
+function launchZapDesktop() {
+  const zapPath = getZapLaunchPath();
+  launchWindowsGuiApp(zapPath, getZapLaunchArgs());
+  return zapPath;
+}
+
 router.get('/toolchain/status', async (req, res) => {
   try {
     res.json(await getToolchainSnapshot());
@@ -563,12 +645,18 @@ router.post('/toolchain/setup-complete', async (req, res) => {
 
 router.post('/toolchain/labs/start', async (req, res) => {
   try {
+    const docker = await ensureDockerDesktopReady();
     const results = [];
     for (const lab of LAB_CONTAINERS) {
       const result = await ensureLabContainer(lab);
       results.push({ lab: lab.key, ok: result.ok, output: firstVersionLine(result.stdout || result.stderr), error: result.error });
     }
-    res.json({ message: 'Lab startup requested.', results, containers: await getContainerStatus() });
+    res.json({
+      message: docker.launched ? 'Docker Desktop was opened and lab startup was requested.' : 'Lab startup requested.',
+      docker,
+      results,
+      containers: await getContainerStatus()
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -581,17 +669,9 @@ router.post('/toolchain/zap/start', async (req, res) => {
       return res.json({ message: 'ZAP API is already online.', zap: zapStatus });
     }
 
-    const zapPath = getZapLaunchPath();
-    const zapCwd = path.dirname(zapPath);
-    const proc = spawn(zapPath, [], {
-      cwd: zapCwd,
-      detached: true,
-      windowsHide: true,
-      stdio: 'ignore'
-    });
-    proc.unref();
+    const zapPath = launchZapDesktop();
 
-    res.json({ message: 'ZAP launch requested. It may take 30-60 seconds for the API to become available.', zapPath });
+    res.json({ message: 'ZAP Desktop launch requested. It may take 30-60 seconds for the API to become available.', zapPath });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -599,6 +679,7 @@ router.post('/toolchain/zap/start', async (req, res) => {
 
 router.post('/toolchain/demo/start', async (req, res) => {
   try {
+    const docker = await ensureDockerDesktopReady();
     const labResults = [];
     for (const lab of LAB_CONTAINERS) {
       const result = await ensureLabContainer(lab);
@@ -606,21 +687,17 @@ router.post('/toolchain/demo/start', async (req, res) => {
     }
 
     const zapStatus = await getZapStatus();
+    let zapLaunchPath = null;
     if (!zapStatus.online) {
-      const zapPath = getZapLaunchPath();
-      const proc = spawn(zapPath, [], {
-        cwd: path.dirname(zapPath),
-        detached: true,
-        windowsHide: true,
-        stdio: 'ignore'
-      });
-      proc.unref();
+      zapLaunchPath = launchZapDesktop();
     }
 
     res.json({
       message: 'Demo environment startup requested.',
+      docker,
       labResults,
       zap: zapStatus.online ? 'Already online' : 'Launch requested',
+      zapLaunchPath,
       containers: await getContainerStatus()
     });
   } catch (error) {
@@ -2274,46 +2351,28 @@ async function runPortScan(scanId, target, deviceId) {
 }
 
 /**
- * REFACTORED: runFullPortScan
- * Now does discovery ONCE (not 5 passes) to find live hosts,
- * then probes each host for ports/OS using the shared probePortsAndOS helper.
+ * Full Scan (Ports & OS)
+ * Uses the devices already present in inventory and probes each one directly.
  */
 async function runFullPortScan(scanId, target) {
   try {
     console.log('\n==============================================');
-    console.log('[FULL SCAN] Starting Full Scan (Ports & OS) on:', target);
+    console.log('[FULL SCAN] Starting Full Scan (Ports & OS) for current inventory. Requested target:', target);
     console.log('[FULL SCAN] Scan ID:', scanId.toString());
 
     await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 5 });
 
-    // ── PHASE 1: SINGLE DISCOVERY PASS TO FIND LIVE HOSTS ──────────────────
-    console.log('[FULL SCAN] ── Discovery Phase (single pass) ──');
-    const { hosts: discoveryHosts, fatalError } = await executeNmapScan(target, scanId);
+    console.log('[FULL SCAN] Loading current inventory devices.');
+    const inventoryDevices = await Device.find({
+      ip_address: { $exists: true, $nin: [null, ''] }
+    }).sort({ ip_address: 1 });
 
-    if (fatalError) {
-      console.error('[FULL SCAN] Failed during discovery:', fatalError);
-      await Scan.findByIdAndUpdate(scanId, {
-        status: 'Failed',
-        error_message: 'Failed to discover hosts: ' + fatalError,
-        ended_at: new Date()
-      });
-      notifyScanUser(scanId);
-      return;
-    }
-
-    // Extract unique live IPs from discovery
-    const mergedDevices = mergeHosts(discoveryHosts);
-    const upIps = mergedDevices.map(d => d.ipAddress).filter(Boolean);
-    const uniqueUps = Array.from(new Set(upIps));
-
-    console.log(`[FULL SCAN] Discovery found ${uniqueUps.length} live IP(s). Moving to port probing.`);
-
-    if (uniqueUps.length === 0) {
-      console.log('[FULL SCAN] No active devices found. Completing scan.');
+    if (inventoryDevices.length === 0) {
+      console.log('[FULL SCAN] No inventory devices found. Completing scan.');
       await Scan.findByIdAndUpdate(scanId, {
         status: 'Completed',
         progress: 100,
-        result_summary: 'Found 0 active device(s) during discovery.',
+        result_summary: 'No current inventory devices to scan.',
         devices: [],
         ended_at: new Date()
       });
@@ -2321,40 +2380,41 @@ async function runFullPortScan(scanId, target) {
       return;
     }
 
-    await Scan.findByIdAndUpdate(scanId, { progress: 25 });
+    console.log(`[FULL SCAN] Found ${inventoryDevices.length} inventory device(s). Starting direct port/OS probes.`);
+    await Scan.findByIdAndUpdate(scanId, { progress: 10 });
 
-    // ── PHASE 2: PROBE EACH HOST FOR PORTS & OS (using shared helper) ──────
-    let discoveredCount = 0;
+    let scannedCount = 0;
+    let failedCount = 0;
     let totalViolations = 0;
     const discoveredDeviceIds = [];
 
-    for (let i = 0; i < uniqueUps.length; i++) {
-      const ip = uniqueUps[i];
-      console.log(`[FULL SCAN] Probing host ${i + 1}/${uniqueUps.length}: ${ip}`);
+    for (let i = 0; i < inventoryDevices.length; i++) {
+      const inventoryDevice = inventoryDevices[i];
+      const ip = inventoryDevice.ip_address;
+      console.log(`[FULL SCAN] Probing inventory device ${i + 1}/${inventoryDevices.length}: ${ip}`);
 
-      // Use shared helper to probe this host
-      const { device, violationCount, error } = await probePortsAndOS(scanId, ip, null, `FULL SCAN [${i + 1}/${uniqueUps.length}]`);
+      const { device, violationCount, error } = await probePortsAndOS(scanId, ip, inventoryDevice._id, `FULL SCAN [${i + 1}/${inventoryDevices.length}]`);
 
       if (!error && device) {
-        discoveredCount++;
+        scannedCount++;
         totalViolations += violationCount;
         discoveredDeviceIds.push(device._id);
         console.log(`[FULL SCAN] Host ${ip}: ${device.open_ports ? device.open_ports.length : 0} ports, ${violationCount} violations`);
       } else {
+        failedCount++;
         console.warn(`[FULL SCAN] Failed to probe ${ip}: ${error || 'unknown error'}`);
       }
 
-      // Update progress
-      const progressPercent = 25 + Math.floor((i + 1) / uniqueUps.length * 70);
+      const progressPercent = 10 + Math.floor((i + 1) / inventoryDevices.length * 85);
       await Scan.findByIdAndUpdate(scanId, { progress: progressPercent });
     }
 
-    console.log(`[FULL SCAN] Done. Devices: ${discoveredCount} | Policy violations: ${totalViolations}`);
+    console.log(`[FULL SCAN] Done. Devices scanned: ${scannedCount}/${inventoryDevices.length} | Failed: ${failedCount} | Policy violations: ${totalViolations}`);
 
     await Scan.findByIdAndUpdate(scanId, {
       status: 'Completed',
       progress: 100,
-      result_summary: `Discovered ${discoveredCount} device(s) with ${totalViolations} policy violation(s). Scanned all ports for services and OS.`,
+      result_summary: `Scanned ${scannedCount}/${inventoryDevices.length} current device(s) for ports and OS with ${totalViolations} policy violation(s).${failedCount ? ` ${failedCount} device(s) failed to scan.` : ''}`,
       devices: discoveredDeviceIds,
       ended_at: new Date()
     });
@@ -2515,7 +2575,12 @@ async function runWebAssessmentScan(scanId, payload) {
       await zapApi('/JSON/core/view/version/');
 
       for (const targetUrl of zapTargets) {
-        await zapApi('/JSON/core/action/accessUrl/', { url: targetUrl, followRedirects: 'true' });
+        await zapApiOrLog(
+          scanId,
+          '/JSON/core/action/accessUrl/',
+          { url: targetUrl, followRedirects: 'true' },
+          `Access URL ${targetUrl}`
+        );
       }
 
       await Scan.findByIdAndUpdate(scanId, { progress: 45, $push: { live_logs: '[ZAP] Target URLs loaded into the Sites tree.' } });
@@ -2525,16 +2590,23 @@ async function runWebAssessmentScan(scanId, payload) {
 
     if (profile.zapSpider) {
       for (const targetUrl of baseTargets) {
-        const spider = await zapApi('/JSON/spider/action/scan/', {
+        const spider = await zapApiOrLog(scanId, '/JSON/spider/action/scan/', {
           url: targetUrl,
           maxChildren: payload.intensity === 'aggressive' ? '20' : String(profile.spiderChildren),
           recurse: 'true'
-        });
+        }, `Spider start ${targetUrl}`);
+        if (!spider || !spider.scan) continue;
         const spiderId = spider.scan;
         let status = 0;
         while (status < 100) {
           await wait(2000);
-          const statusResponse = await zapApi('/JSON/spider/view/status/', { scanId: spiderId });
+          const statusResponse = await zapApiOrLog(
+            scanId,
+            '/JSON/spider/view/status/',
+            { scanId: spiderId },
+            `Spider status ${targetUrl}`
+          );
+          if (!statusResponse) break;
           status = parseInt(statusResponse.status || '100', 10);
           await Scan.findByIdAndUpdate(scanId, {
             progress: Math.min(60, 45 + Math.floor(status * 0.15)),
@@ -2550,16 +2622,23 @@ async function runWebAssessmentScan(scanId, payload) {
       await Scan.findByIdAndUpdate(scanId, { progress: 62, $push: { live_logs: '[ZAP] Starting active scan phase.' } });
 
       for (const targetUrl of baseTargets) {
-        const activeScan = await zapApi('/JSON/ascan/action/scan/', {
+        const activeScan = await zapApiOrLog(scanId, '/JSON/ascan/action/scan/', {
           url: targetUrl,
           recurse: 'true',
           inScopeOnly: 'false'
-        });
+        }, `Active scan start ${targetUrl}`);
+        if (!activeScan || !activeScan.scan) continue;
         const activeScanId = activeScan.scan;
         let status = 0;
         while (status < 100) {
           await wait(3000);
-          const statusResponse = await zapApi('/JSON/ascan/view/status/', { scanId: activeScanId });
+          const statusResponse = await zapApiOrLog(
+            scanId,
+            '/JSON/ascan/view/status/',
+            { scanId: activeScanId },
+            `Active scan status ${targetUrl}`
+          );
+          if (!statusResponse) break;
           status = parseInt(statusResponse.status || '100', 10);
           await Scan.findByIdAndUpdate(scanId, {
             progress: Math.min(88, 62 + Math.floor(status * 0.26)),
@@ -2576,11 +2655,12 @@ async function runWebAssessmentScan(scanId, payload) {
     const alertMap = new Map();
     if (profile.zapAccess || profile.zapSpider || profile.zapActive) {
       for (const targetUrl of baseTargets) {
-        const response = await zapApi('/JSON/core/view/alerts/', {
+        const response = await zapApiOrLog(scanId, '/JSON/core/view/alerts/', {
           baseurl: targetUrl,
           start: '0',
           count: '9999'
-        });
+        }, `Collect alerts ${targetUrl}`);
+        if (!response) continue;
         for (const alert of response.alerts || []) {
           const key = `${alert.alert}|${alert.risk}|${alert.url}|${alert.param || ''}`;
           if (!alertMap.has(key)) alertMap.set(key, alert);

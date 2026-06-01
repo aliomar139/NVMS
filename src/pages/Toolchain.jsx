@@ -342,7 +342,7 @@ const Toolchain = () => {
                 <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Manual Fallback</h3>
                 <pre className="p-4 rounded-xl bg-slate-950 text-slate-200 text-xs overflow-x-auto">{`docker start dvwa
 docker start juice-shop
-"C:\\Program Files\\ZAP\\Zed Attack Proxy\\ZAP.exe"`}</pre>
+"C:\\Tools\\ZAP\\Zed Attack Proxy\\ZAP.exe"`}</pre>
               </div>
             </div>
           </section>
