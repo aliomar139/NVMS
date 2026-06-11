@@ -17,10 +17,14 @@ const { sendScanNotification } = require('../services/emailService');
 const { requireAdmin } = require('../middleware/auth');
 const { isValidTarget } = require('../utils/validateTarget');
 
-// Nmap executable. Defaults to bare 'nmap' (found via PATH); set NMAP_PATH in
-// .env to an absolute path (e.g. C:\Program Files (x86)\Nmap\nmap.exe) if nmap
-// is not on PATH for the process running the server.
+// Scanner executables. Each defaults to the bare command (found via the server
+// process's PATH); set the matching *_PATH var in .env to an absolute path if
+// the tool isn't resolvable by the process running the server (e.g. when it was
+// launched from an editor with a stale PATH). These are used for BOTH toolchain
+// detection and the actual scans, so setting them fixes both.
 const NMAP_CMD = process.env.NMAP_PATH || 'nmap';
+const FFUF_CMD = process.env.FFUF_PATH || 'ffuf';
+const NUCLEI_CMD = process.env.NUCLEI_PATH || 'nuclei';
 
 // Diagnostic logger. Off by default — set DEBUG=true in .env to enable. Never
 // pass request bodies here (they may contain credentials or scan data); log
@@ -376,7 +380,7 @@ const TOOLCHAIN_TOOLS = [
   {
     key: 'ffuf',
     name: 'ffuf',
-    command: 'ffuf',
+    command: FFUF_CMD,
     args: ['-V'],
     downloadUrl: 'https://github.com/ffuf/ffuf/releases',
     installCommand: 'go install github.com/ffuf/ffuf/v2@latest',
@@ -385,7 +389,7 @@ const TOOLCHAIN_TOOLS = [
   {
     key: 'nuclei',
     name: 'Nuclei',
-    command: 'nuclei',
+    command: NUCLEI_CMD,
     args: ['-version'],
     downloadUrl: 'https://github.com/projectdiscovery/nuclei/releases',
     installCommand: 'go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest',
@@ -394,7 +398,7 @@ const TOOLCHAIN_TOOLS = [
   {
     key: 'nmap',
     name: 'Nmap',
-    command: 'nmap',
+    command: NMAP_CMD,
     args: ['--version'],
     downloadUrl: 'https://nmap.org/download.html',
     installCommand: 'winget install Insecure.Nmap',
@@ -2578,7 +2582,7 @@ async function runWebAssessmentScan(scanId, payload) {
         ];
 
         Scan.findByIdAndUpdate(scanId, { $push: { live_logs: `[ffuf] Discovering paths on ${targetUrl}` } }).catch(() => {});
-        const proc = spawn('ffuf', args);
+        const proc = spawn(FFUF_CMD, args);
         trackProcess(scanId, proc);
 
         let stderr = '';
@@ -3060,7 +3064,7 @@ async function runNucleiTargetedScan(scanId, payload) {
         const cmdStr = `nuclei ${finalArgs.join(' ')}`;
         console.log(`[NUCLEI SCAN] Executing on ${kind} targets: ${cmdStr}`);
         Scan.findByIdAndUpdate(scanId, { $push: { live_logs: `[SYS] Launched command: ${cmdStr}` } }).catch(() => {});
-        const proc = spawn('nuclei', finalArgs);
+        const proc = spawn(NUCLEI_CMD, finalArgs);
         
         // Push this independent process to the universally tracked structure
         trackProcess(scanId, proc);
