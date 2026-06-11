@@ -5,12 +5,16 @@ import { PageSkeleton } from '../components/ui/Skeleton';
 
 const formatTime = (value) => {
   if (!value) return 'Unknown time';
+  const date = new Date(value);
+  if (isNaN(date.getTime())) {
+    return String(value);
+  }
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit'
-  }).format(new Date(value));
+  }).format(date);
 };
 
 const ActivityCenter = () => {
@@ -69,7 +73,7 @@ const ActivityCenter = () => {
 
     const policyItems = data.policies.map(policy => ({
       id: `policy-${policy._id}`,
-      time: policy.updatedAt || policy.last_modified || policy.createdAt,
+      time: policy.created_at || policy.updatedAt || policy.createdAt || policy.last_modified,
       icon: 'rule',
       tone: 'text-primary bg-primary/10',
       title: `Policy ${policy.policy_id || policy.port || ''} active`,
@@ -79,7 +83,15 @@ const ActivityCenter = () => {
 
     return [...scanItems, ...findingItems, ...deviceItems, ...policyItems]
       .filter(item => item.time)
-      .sort((a, b) => new Date(b.time) - new Date(a.time))
+      .sort((a, b) => {
+        const timeA = new Date(a.time).getTime();
+        const timeB = new Date(b.time).getTime();
+        const isValidA = !isNaN(timeA);
+        const isValidB = !isNaN(timeB);
+        if (isValidA && isValidB) return timeB - timeA;
+        if (!isValidA && !isValidB) return 0;
+        return isValidA ? -1 : 1;
+      })
       .slice(0, 80);
   }, [data]);
 
