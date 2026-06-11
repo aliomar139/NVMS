@@ -1,24 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useToast } from '../context/ToastContext';
 
-const ToggleSwitch = ({ id, checked, onChange, disabled = false }) => (
-  <button
-    id={id}
-    role="switch"
-    aria-checked={checked}
-    onClick={() => !disabled && onChange(!checked)}
-    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 dark:focus:ring-offset-slate-900 ${
-      disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'
-    } ${checked ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-600'}`}
-  >
-    <span
-      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform ${
-        checked ? 'translate-x-6' : 'translate-x-1'
-      }`}
-    />
-  </button>
-);
-
 const Account = () => {
   const { showToast } = useToast();
   const [user, setUser] = useState({ name: '', email: '', role: '', avatar: '' });
@@ -31,32 +13,12 @@ const Account = () => {
     newPassword: '',
     confirmPassword: ''
   });
-  const [notifPrefs, setNotifPrefs] = useState({
-    emailNotificationsEnabled: true,
-    emailOnSuccess: true,
-    emailOnFailure: true,
-    emailOnCriticalVuln: true,
-  });
-  const [savingNotif, setSavingNotif] = useState(false);
 
   useEffect(() => {
     const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
     setUser(storedUser);
     setFormData({ name: storedUser.name || '' });
     setAvatarUrl(storedUser.avatar || '');
-
-    // Fetch up-to-date notification prefs from DB
-    const uid = storedUser._id || storedUser.id;
-    if (uid) {
-      fetch(`http://localhost:5000/api/auth/users/${uid}/preferences`)
-        .then(r => r.ok ? r.json() : null)
-        .then(data => {
-          if (data?.notificationPreferences) {
-            setNotifPrefs(prev => ({ ...prev, ...data.notificationPreferences }));
-          }
-        })
-        .catch(() => {});
-    }
   }, []);
 
   const handleImageUpload = (e) => {
@@ -108,24 +70,6 @@ const Account = () => {
     }
   };
 
-  const handleNotifChange = async (key, value) => {
-    const updated = { ...notifPrefs, [key]: value };
-    setNotifPrefs(updated);
-    setSavingNotif(true);
-    const uid = user._id || user.id;
-    try {
-      await fetch(`http://localhost:5000/api/auth/users/${uid}/preferences`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notificationPreferences: updated }),
-      });
-    } catch (err) {
-      console.error('Failed to save notification prefs:', err);
-    } finally {
-      setSavingNotif(false);
-    }
-  };
-
   const getRoleBadge = (role) => {
     switch (role) {
       case 'admin':
@@ -136,12 +80,6 @@ const Account = () => {
         return <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-xs font-bold uppercase tracking-wider border border-slate-200 dark:border-slate-700">Standard User</span>;
     }
   };
-
-  const notifRows = [
-    { key: 'emailOnSuccess', label: 'Scan Completed', desc: 'Email when a scan finishes successfully' },
-    { key: 'emailOnFailure', label: 'Scan Failed / Cancelled', desc: 'Email when a scan errors out or is cancelled' },
-    { key: 'emailOnCriticalVuln', label: 'Critical Vulnerability', desc: 'Future alerts for critical findings (reserved)' },
-  ];
 
   return (
     <div className="flex flex-col gap-8 max-w-4xl mx-auto animate-fade-in pb-10">
@@ -155,7 +93,7 @@ const Account = () => {
         </div>
         <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">My Account</h1>
         <p className="text-slate-500 dark:text-slate-400">
-          Manage your personal profile, security settings, and notification preferences.
+          Manage your personal profile and security settings.
         </p>
       </div>
 
@@ -316,61 +254,6 @@ const Account = () => {
               </div>
             </div>
           )}
-        </div>
-      </div>
-
-      {/* ── Email Notification Preferences Card ──────────────────────── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-        {/* Header row with master toggle */}
-        <div className="px-8 py-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center">
-              <span className="material-symbols-outlined text-primary">mail</span>
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">Email Notifications</h2>
-              <p className="text-xs text-slate-500">
-                Emails sent to{' '}
-                <span className="font-semibold text-slate-700 dark:text-slate-300">{user.email || '—'}</span>
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {savingNotif && <span className="text-xs text-slate-400 animate-pulse">Saving…</span>}
-            <ToggleSwitch
-              id="master-notif-toggle"
-              checked={notifPrefs.emailNotificationsEnabled}
-              onChange={(val) => handleNotifChange('emailNotificationsEnabled', val)}
-            />
-          </div>
-        </div>
-
-        {/* Muted warning banner */}
-        <div className="px-8 py-2">
-          {!notifPrefs.emailNotificationsEnabled && (
-            <div className="my-4 flex items-center gap-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 text-amber-700 dark:text-amber-400">
-              <span className="material-symbols-outlined text-lg shrink-0">notifications_off</span>
-              <p className="text-xs font-semibold">All email notifications are muted for this account. Toggle above to re-enable.</p>
-            </div>
-          )}
-
-          {/* Per-event rows */}
-          <div className={`divide-y divide-slate-100 dark:divide-slate-800 transition-opacity duration-200 ${!notifPrefs.emailNotificationsEnabled ? 'opacity-40 pointer-events-none select-none' : ''}`}>
-            {notifRows.map(({ key, label, desc }) => (
-              <div key={key} className="flex items-center justify-between py-4">
-                <div>
-                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{label}</p>
-                  <p className="text-xs text-slate-500 mt-0.5">{desc}</p>
-                </div>
-                <ToggleSwitch
-                  id={`notif-${key}`}
-                  checked={notifPrefs[key]}
-                  onChange={(val) => handleNotifChange(key, val)}
-                  disabled={!notifPrefs.emailNotificationsEnabled}
-                />
-              </div>
-            ))}
-          </div>
         </div>
       </div>
 

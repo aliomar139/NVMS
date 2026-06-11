@@ -50,12 +50,6 @@ const Settings = () => {
   const [user, setUser] = useState({ id: '', name: 'Loading...', email: '', role: 'user', notificationPreferences: {} });
 
   // --- Form States ---
-  const [securitySettings, setSecuritySettings] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-  });
-
   const [scanSettings, setScanSettings] = useState({
     defaultScanType: 'Quick',
     targetRange: '192.168.0.0/24',
@@ -150,37 +144,6 @@ const Settings = () => {
   };
 
   // --- Submissions ---
-  const handlePasswordChange = async () => {
-    if (!securitySettings.currentPassword || !securitySettings.newPassword) {
-      showNotification('Please fill all password fields.', 'error');
-      return;
-    }
-    if (securitySettings.newPassword !== securitySettings.confirmPassword) {
-      showNotification('New passwords do not match.', 'error');
-      return;
-    }
-    
-    try {
-      const response = await fetch('http://localhost:5000/api/auth/change-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: user.email,
-          currentPassword: securitySettings.currentPassword,
-          newPassword: securitySettings.newPassword
-        })
-      });
-      
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Failed to change password');
-      
-      showNotification('Password updated successfully!', 'success');
-      setSecuritySettings({ currentPassword: '', newPassword: '', confirmPassword: '' });
-    } catch (error) {
-       showNotification(error.message, 'error');
-    }
-  };
-
   const handleSaveNotificationPrefs = async () => {
     const userId = user.id || user._id;
     if (!userId) return;
@@ -319,7 +282,7 @@ const Settings = () => {
 
   // --- UI Layouts ---
   const tabs = [
-    { id: 'profile', label: 'Profile & Security', icon: 'shield_person' },
+    { id: 'profile', label: 'Profile', icon: 'shield_person' },
     { id: 'scan', label: 'Scan Preferences', icon: 'radar' },
     { id: 'notifications', label: 'Notifications & Email', icon: 'mark_email_unread' },
     { id: 'system', label: 'System Config', icon: 'settings_suggest' },
@@ -369,7 +332,7 @@ const Settings = () => {
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
                 <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
                   <span className="material-symbols-outlined text-primary text-[28px]">shield_person</span>
-                  Profile & Security
+                  Profile
                 </h2>
 
                 <div className="flex items-center gap-5 p-6 bg-slate-50 dark:bg-slate-800/40 rounded-3xl border border-slate-200 dark:border-slate-700/50 mb-8">
@@ -402,43 +365,11 @@ const Settings = () => {
                   </div>
                 </div>
 
-                <div className="space-y-4 max-w-md">
-                  <h3 className="font-bold text-slate-800 dark:text-slate-200 mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">Change Password</h3>
-                  <InputField label="Current Password">
-                    <input 
-                      type="password" 
-                      placeholder="••••••••"
-                      value={securitySettings.currentPassword}
-                      onChange={(e) => setSecuritySettings({...securitySettings, currentPassword: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
-                    />
-                  </InputField>
-                  <InputField label="New Password">
-                    <input 
-                      type="password" 
-                      placeholder="••••••••"
-                      value={securitySettings.newPassword}
-                      onChange={(e) => setSecuritySettings({...securitySettings, newPassword: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
-                    />
-                  </InputField>
-                  <InputField label="Confirm New Password">
-                    <input 
-                      type="password" 
-                      placeholder="••••••••"
-                      value={securitySettings.confirmPassword}
-                      onChange={(e) => setSecuritySettings({...securitySettings, confirmPassword: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
-                    />
-                  </InputField>
-                  
-                  <button 
-                    onClick={handlePasswordChange}
-                    className="mt-6 bg-slate-900 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 font-bold py-3 px-6 rounded-xl transition-colors flex items-center justify-center gap-2 shadow-lg"
-                  >
-                    <span className="material-symbols-outlined text-sm">lock_reset</span>
-                    Update Password
-                  </button>
+                <div className="max-w-md p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/50 flex items-start gap-3">
+                  <span className="material-symbols-outlined text-slate-400 mt-0.5">lock</span>
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    To change your password, go to <span className="font-semibold text-slate-700 dark:text-slate-300">My Account</span>.
+                  </p>
                 </div>
               </div>
             )}
