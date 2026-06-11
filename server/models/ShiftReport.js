@@ -29,6 +29,14 @@ const ShiftReportSchema = new mongoose.Schema({
   // Assuming there might be an Alert model in the future or we just store IDs
   linkedAlerts: [{
     type: String
+  }],
+  // Evidentiary files stored inline (base64). Suitable for small files in a
+  // local deployment; for production this would move to object storage.
+  attachments: [{
+    filename: { type: String, required: true },
+    mimetype: { type: String },
+    size:     { type: Number },
+    dataBase64: { type: String, required: true }
   }]
 }, { timestamps: true });
 

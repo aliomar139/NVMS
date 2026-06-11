@@ -6,6 +6,7 @@ const pendingUserSchema = new mongoose.Schema({
   password_hash: { type: String, required: true },
   role:          { type: String, default: 'user' },
   otp:           { type: String, required: true },
+  attempts:      { type: Number, default: 0 },
   // Auto-delete after 10 minutes
   expiresAt:     { type: Date, default: () => new Date(Date.now() + 10 * 60 * 1000), index: { expires: 0 } }
 });

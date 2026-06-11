@@ -4,10 +4,21 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const PendingUser = require('../models/PendingUser');
 const { sendOtpEmail } = require('../services/emailService');
+const { verifyToken } = require('../middleware/auth');
+const rateLimit = require('express-rate-limit');
 
 const router = express.Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'REMOVED';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+// Throttle credential-guessing on the public auth endpoints.
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,                  // 10 attempts per IP per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many attempts. Please try again in 15 minutes.' },
+});
 
 function publicUser(user) {
   return {
@@ -33,7 +44,7 @@ const generateOtp = () =>
   Math.floor(100000 + Math.random() * 900000).toString();
 
 // ─── Signup Step 1 – Request OTP ────────────────────────────────────────────
-router.post('/signup-request', async (req, res) => {
+router.post('/signup-request', authLimiter, async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
@@ -82,7 +93,7 @@ router.post('/signup-request', async (req, res) => {
 });
 
 // ─── Signup Step 2 – Verify OTP & Create Account ────────────────────────────
-router.post('/verify-otp', async (req, res) => {
+router.post('/verify-otp', authLimiter, async (req, res) => {
   try {
     const { email, otp } = req.body;
 
@@ -94,8 +105,23 @@ router.post('/verify-otp', async (req, res) => {
     if (!pending)
       return res.status(400).json({ error: 'No pending registration found. The code may have expired.' });
 
-    if (pending.otp !== otp.toString().trim())
-      return res.status(400).json({ error: 'Invalid verification code. Please try again.' });
+    // Lock out after too many wrong codes so a 6-digit OTP can't be brute-forced.
+    const MAX_OTP_ATTEMPTS = 5;
+    if (pending.attempts >= MAX_OTP_ATTEMPTS) {
+      await PendingUser.deleteOne({ _id: pending._id });
+      return res.status(429).json({ error: 'Too many incorrect codes. Please request a new verification code.' });
+    }
+
+    if (pending.otp !== otp.toString().trim()) {
+      pending.attempts += 1;
+      await pending.save();
+      const remaining = MAX_OTP_ATTEMPTS - pending.attempts;
+      return res.status(400).json({
+        error: remaining > 0
+          ? `Invalid verification code. ${remaining} attempt(s) remaining.`
+          : 'Invalid verification code. Please request a new code.',
+      });
+    }
 
     // Create the real user
     const newUser = new User({
@@ -132,29 +158,15 @@ router.post('/verify-otp', async (req, res) => {
 });
 
 // ─── Login ───────────────────────────────────────────────────────────────────
-router.post('/login', async (req, res) => {
+router.post('/login', authLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     const user = await User.findOne({ email: email?.toLowerCase() });
 
-    // Auto-create test user if DB is empty
+    // No account => invalid credentials. (Initial accounts are created by the
+    // seed script: `npm run db:import` / `node server/seed.js`.) We deliberately
+    // no longer auto-provision an admin on first login.
     if (!user) {
-      const userCount = await User.countDocuments();
-      if (userCount === 0) {
-        const password_hash = await bcrypt.hash(password, 10);
-        const newUser = new User({
-          name: 'Admin User',
-          email: email.toLowerCase(),
-          password_hash,
-          role: 'admin',
-          last_session_at: new Date(),
-          environment_setup_required: true,
-          environment_setup_completed: false,
-        });
-        await newUser.save();
-        const token = jwt.sign({ id: newUser._id, role: newUser.role }, JWT_SECRET, { expiresIn: '1d' });
-        return res.json({ token, user: publicUser(newUser) });
-      }
       return res.status(400).json({ error: 'Invalid credentials' });
     }
 
@@ -173,10 +185,14 @@ router.post('/login', async (req, res) => {
 });
 
 // ─── Change Password ─────────────────────────────────────────────────────────
-router.post('/change-password', async (req, res) => {
+router.post('/change-password', verifyToken, async (req, res) => {
   try {
-    const { email, currentPassword, newPassword } = req.body;
-    const user = await User.findOne({ email });
+    const { currentPassword, newPassword } = req.body;
+    if (!newPassword || newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters long.' });
+    }
+    // Identify the user from the verified token, never from the request body.
+    const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     const isMatch = await bcrypt.compare(currentPassword, user.password_hash);

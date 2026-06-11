@@ -14,8 +14,19 @@ const xml2js = require('xml2js');
 const fs = require('fs');
 const path = require('path');
 const { sendScanNotification } = require('../services/emailService');
+const { requireAdmin } = require('../middleware/auth');
+const { isValidTarget } = require('../utils/validateTarget');
 
+// Nmap executable. Defaults to bare 'nmap' (found via PATH); set NMAP_PATH in
+// .env to an absolute path (e.g. C:\Program Files (x86)\Nmap\nmap.exe) if nmap
+// is not on PATH for the process running the server.
+const NMAP_CMD = process.env.NMAP_PATH || 'nmap';
+
+// Diagnostic logger. Off by default — set DEBUG=true in .env to enable. Never
+// pass request bodies here (they may contain credentials or scan data); log
+// only the method, path, and non-sensitive context.
 function debugLog(msg) {
+  if (process.env.DEBUG !== 'true') return;
   const logMsg = `[${new Date().toISOString()}] ${msg}\n`;
   fs.appendFileSync(path.join(__dirname, '../api_debug.log'), logMsg);
 }
@@ -268,7 +279,8 @@ router.get('/devices', async (req, res) => {
     const devices = await Device.find();
     res.json(devices);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -278,7 +290,8 @@ router.delete('/devices/:id', async (req, res) => {
     if (!deleted) return res.status(404).json({ error: 'Device not found.' });
     res.json({ message: 'Device deleted successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -293,7 +306,8 @@ router.patch('/devices/:id', async (req, res) => {
     if (!updated) return res.status(404).json({ error: 'Device not found.' });
     res.json(updated);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -302,7 +316,8 @@ router.get('/scans', async (req, res) => {
     const scans = await Scan.find().populate('devices').populate('triggered_by', 'name email role');
     res.json(scans);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -311,7 +326,8 @@ router.get('/vulnerabilities', async (req, res) => {
     const vulns = await Vulnerability.find().populate('device_id').populate('scan_id').populate('policy_id');
     res.json(vulns);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -331,7 +347,8 @@ router.patch('/vulnerabilities/:id/status', async (req, res) => {
     if (!vuln) return res.status(404).json({ error: 'Vulnerability not found.' });
     res.json(vuln);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -607,7 +624,8 @@ router.get('/toolchain/status', async (req, res) => {
   try {
     res.json(await getToolchainSnapshot());
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -639,7 +657,8 @@ router.post('/toolchain/setup-complete', async (req, res) => {
     if (!updated) return res.status(404).json({ error: 'User not found.' });
     res.json({ message: 'Environment setup completed.', user: updated });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -658,7 +677,8 @@ router.post('/toolchain/labs/start', async (req, res) => {
       containers: await getContainerStatus()
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -673,7 +693,8 @@ router.post('/toolchain/zap/start', async (req, res) => {
 
     res.json({ message: 'ZAP Desktop launch requested. It may take 30-60 seconds for the API to become available.', zapPath });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -701,7 +722,8 @@ router.post('/toolchain/demo/start', async (req, res) => {
       containers: await getContainerStatus()
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -710,11 +732,12 @@ router.get('/users', async (req, res) => {
     const users = await User.find().select('-password_hash');
     res.json(users);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
-router.post('/users', async (req, res) => {
+router.post('/users', requireAdmin, async (req, res) => {
   try {
     const { name, email, password, role } = req.body;
     if (!name || !email || !password || !role) {
@@ -732,11 +755,12 @@ router.post('/users', async (req, res) => {
     delete userToReturn.password_hash;
     res.status(201).json(userToReturn);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
-router.put('/users/:id/role', async (req, res) => {
+router.put('/users/:id/role', requireAdmin, async (req, res) => {
   try {
     const { role } = req.body;
     if (!['admin', 'analyst', 'user'].includes(role)) {
@@ -753,11 +777,12 @@ router.put('/users/:id/role', async (req, res) => {
     }
     res.json(updatedUser);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
-router.delete('/users/:id', async (req, res) => {
+router.delete('/users/:id', requireAdmin, async (req, res) => {
   try {
     const deletedUser = await User.findByIdAndDelete(req.params.id);
     if (!deletedUser) {
@@ -765,7 +790,8 @@ router.delete('/users/:id', async (req, res) => {
     }
     res.json({ message: 'User deleted successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -777,16 +803,36 @@ router.get('/reports', async (req, res) => {
       .sort({ createdAt: -1 });
     res.json(reports);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
 router.post('/reports', async (req, res) => {
   try {
-    const { officerId, officerName, shiftDateTime, activityLog, review, linkedScans, linkedAlerts } = req.body;
-    
+    const { officerId, officerName, shiftDateTime, activityLog, review, linkedScans, linkedAlerts, attachments } = req.body;
+
     if (!officerName || !shiftDateTime || !activityLog) {
       return res.status(400).json({ error: 'Name, Date, and Activity Log are required.' });
+    }
+
+    // Guard attachment size — files are stored inline as base64, so cap them to
+    // keep documents reasonable and stay under the JSON body limit.
+    const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB per file
+    let safeAttachments = [];
+    if (Array.isArray(attachments)) {
+      for (const a of attachments) {
+        if (!a || !a.filename || !a.dataBase64) continue;
+        if (typeof a.size === 'number' && a.size > MAX_FILE_BYTES) {
+          return res.status(400).json({ error: `Attachment "${a.filename}" exceeds the 5 MB limit.` });
+        }
+        safeAttachments.push({
+          filename: a.filename,
+          mimetype: a.mimetype || 'application/octet-stream',
+          size: a.size,
+          dataBase64: a.dataBase64
+        });
+      }
     }
 
     const newReport = new ShiftReport({
@@ -796,13 +842,15 @@ router.post('/reports', async (req, res) => {
       activityLog,
       review,
       linkedScans,
-      linkedAlerts
+      linkedAlerts,
+      attachments: safeAttachments
     });
 
     await newReport.save();
     res.status(201).json(newReport);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -812,11 +860,12 @@ router.get('/policies', async (req, res) => {
     const policies = await Policy.find();
     res.json(policies);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
-router.post('/policies', async (req, res) => {
+router.post('/policies', requireAdmin, async (req, res) => {
   try {
     const { port, protocol } = req.body;
     const existingPolicy = await Policy.findOne({ port, protocol });
@@ -828,11 +877,12 @@ router.post('/policies', async (req, res) => {
     await newPolicy.save();
     res.status(201).json(newPolicy);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
-router.put('/policies/:id', async (req, res) => {
+router.put('/policies/:id', requireAdmin, async (req, res) => {
   try {
     const oldPolicy = await Policy.findById(req.params.id);
     if (!oldPolicy) {
@@ -914,11 +964,12 @@ router.put('/policies/:id', async (req, res) => {
 
     res.json(updatedPolicy);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
-router.delete('/policies/:id', async (req, res) => {
+router.delete('/policies/:id', requireAdmin, async (req, res) => {
   try {
     const deletedPolicy = await Policy.findByIdAndDelete(req.params.id);
     if (!deletedPolicy) {
@@ -932,18 +983,20 @@ router.delete('/policies/:id', async (req, res) => {
 
     res.json({ message: 'Policy deleted successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
 // Bulk delete all policies (also removes all policy-violation vulnerabilities)
-router.delete('/policies', async (req, res) => {
+router.delete('/policies', requireAdmin, async (req, res) => {
   try {
     await Policy.deleteMany({});
     await Vulnerability.deleteMany({ cve_id: { $regex: /^POLICY-/ } });
     res.json({ message: 'All policies deleted successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -955,7 +1008,8 @@ router.delete('/devices', async (req, res) => {
     await Scan.deleteMany({});
     res.json({ message: 'All devices deleted successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -964,10 +1018,13 @@ router.delete('/devices', async (req, res) => {
 // 1. Start a scan asynchronously
 router.post('/scans/start', async (req, res) => {
   try {
-    debugLog(`POST /scans/start body: ${JSON.stringify(req.body)}`);
+    debugLog(`POST /scans/start target=${req.body?.target} type=${req.body?.scanType}`);
     const { target, scanType, triggeredBy, triggeredByEmail, scheduledTime } = req.body;
     if (!target) {
       return res.status(400).json({ error: 'Target is required.' });
+    }
+    if (!isValidTarget(target)) {
+      return res.status(400).json({ error: 'Invalid target. Use an IP, CIDR range (e.g. 192.168.1.0/24), hostname, or URL.' });
     }
 
     // Map each UI option to its metadata and runner
@@ -1008,7 +1065,8 @@ router.post('/scans/start', async (req, res) => {
       scanId: newScan._id
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -1016,7 +1074,7 @@ router.post('/scans/start', async (req, res) => {
 // 1b. Start a Vulnerability Target scan asynchronously
 router.post('/scans/nuclei/start', async (req, res) => {
   try {
-    debugLog(`POST /scans/nuclei/start body: ${JSON.stringify(req.body)}`);
+    debugLog(`POST /scans/nuclei/start target=${req.body?.target} type=${req.body?.scanType}`);
     const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds } = req.body;
     
     if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
@@ -1056,14 +1114,15 @@ router.post('/scans/nuclei/start', async (req, res) => {
       scanId: newScan._id
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
 // 1c. Start a combined ffuf + ZAP web assessment asynchronously
 router.post('/scans/web-assessment/start', async (req, res) => {
   try {
-    debugLog(`POST /scans/web-assessment/start body: ${JSON.stringify(req.body)}`);
+    debugLog(`POST /scans/web-assessment/start target=${req.body?.target} type=${req.body?.scanType}`);
     const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds } = req.body;
 
     if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
@@ -1098,7 +1157,8 @@ router.post('/scans/web-assessment/start', async (req, res) => {
       scanId: newScan._id
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -1108,7 +1168,8 @@ router.delete('/scans', async (req, res) => {
     await Scan.deleteMany({});
     res.json({ message: 'All scans deleted successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -1121,7 +1182,8 @@ router.get('/scans/:id/status', async (req, res) => {
     }
     res.json(scan);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -1138,7 +1200,8 @@ router.get('/scans/:id/details', async (req, res) => {
       .populate('device_id', 'ip_address hostname');
     res.json({ scan, vulnerabilities });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -1167,7 +1230,8 @@ router.post('/scans/:id/cancel', async (req, res) => {
 
     res.json({ message: 'Scan cancelled successfully' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -1184,7 +1248,7 @@ async function runQuickScan(scanId, target) {
 
     const args = ['-sn', '-oX', '-', target];
     console.log('[QUICK SCAN] Executing: nmap', args.join(' '));
-    const nmapProcess = spawn('nmap', args);
+    const nmapProcess = spawn(NMAP_CMD,args);
     trackProcess(scanId, nmapProcess);
 
     let xmlOutput = '';
@@ -1375,7 +1439,7 @@ async function runDeepDiscoveryScan(scanId, target) {
         const command = ['-A', '--open', '-T4', '-oX', '-', ipAddress];
         
         const { code, xmlOutput, errorOutput, aborted } = await new Promise((resolve) => {
-             const nmapProcess = spawn('nmap', command);
+             const nmapProcess = spawn(NMAP_CMD,command);
              trackProcess(scanId, nmapProcess);
 
              let xml = '';
@@ -1611,7 +1675,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
 
     // --- PHASE 2: TARGETED PORT SCAN --- //
     console.log(`[${label}] Executing targeted nmap scan: nmap ${command.join(' ')}`);
-    const nmapProcess = spawn('nmap', command);
+    const nmapProcess = spawn(NMAP_CMD,command);
     trackProcess(scanId, nmapProcess);
 
     let xmlOutput = '';
@@ -1853,7 +1917,7 @@ function executeNmapScan(target, scanId) {
     ];
 
     console.log('[FULL SCAN] Executing: nmap', args.join(' '));
-    const nmapProcess = spawn('nmap', args);
+    const nmapProcess = spawn(NMAP_CMD,args);
     if (scanId) trackProcess(scanId, nmapProcess);
 
     let xmlOutput = '';
@@ -2066,9 +2130,12 @@ async function runFullDiscoveryScan(scanId, target) {
 // 1. Start a port scan on a single device IP
 router.post('/scans/portscan', async (req, res) => {
   try {
-    debugLog(`POST /scans/portscan body: ${JSON.stringify(req.body)}`);
+    debugLog(`POST /scans/portscan target=${req.body?.target}`);
     const { target, deviceId, triggeredBy } = req.body;
     if (!target) return res.status(400).json({ error: 'Target IP is required.' });
+    if (!isValidTarget(target)) {
+      return res.status(400).json({ error: 'Invalid target. Use an IP, CIDR range, hostname, or URL.' });
+    }
 
     const newScan = new Scan({
       scan_type: 'Port Scan',
@@ -2086,7 +2153,8 @@ router.post('/scans/portscan', async (req, res) => {
 
     res.status(201).json({ message: 'Port scan started', scanId: newScan._id });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -2107,7 +2175,7 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
       console.log(`\n[${label}] Probing: ${target}`);
       
       // Run: nmap -p- (all ports) -sV (service version) -O (OS detection) --open (filter to open only)
-      const nmapProcess = spawn('nmap', ['-p-', '-sV', '-O', '--open', '-oX', '-', target]);
+      const nmapProcess = spawn(NMAP_CMD,['-p-', '-sV', '-O', '--open', '-oX', '-', target]);
       trackProcess(scanId, nmapProcess);
 
       let xmlOutput = '';
@@ -3307,7 +3375,8 @@ router.get('/system/config', async (req, res) => {
     }
     res.json(settings);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -3332,7 +3401,8 @@ router.put('/system/config', async (req, res) => {
     await settings.save();
     res.json(settings);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
@@ -3395,13 +3465,14 @@ router.get('/dashboard/compliance', async (req, res) => {
       nonCompliantDevices
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
 // ========== SYSTEM IMPORT / EXPORT ========== //
 
-router.get('/system/export', async (req, res) => {
+router.get('/system/export', requireAdmin, async (req, res) => {
   try {
     const data = {
       users: await User.find({}),
@@ -3412,31 +3483,52 @@ router.get('/system/export', async (req, res) => {
     };
     res.json(data);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 
-router.post('/system/import', async (req, res) => {
+router.post('/system/import', requireAdmin, async (req, res) => {
   try {
     const data = req.body;
-    
+
+    // Validate the payload shape BEFORE wiping anything. A malformed or empty
+    // body must never be allowed to clear the database.
+    const collections = ['users', 'devices', 'scans', 'vulnerabilities', 'policies'];
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return res.status(400).json({ error: 'Invalid import file: expected a JSON object.' });
+    }
+    const hasAnyValidCollection = collections.some(
+      (key) => Array.isArray(data[key])
+    );
+    if (!hasAnyValidCollection) {
+      return res.status(400).json({ error: 'Invalid import file: no recognizable data collections found.' });
+    }
+    // Any provided collection must be an array (reject mixed/garbage shapes).
+    for (const key of collections) {
+      if (data[key] !== undefined && !Array.isArray(data[key])) {
+        return res.status(400).json({ error: `Invalid import file: "${key}" must be a list.` });
+      }
+    }
+
     // Clear existing local data to cleanly overwrite
     await User.deleteMany({});
     await Device.deleteMany({});
     await Scan.deleteMany({});
     await Vulnerability.deleteMany({});
     await Policy.deleteMany({});
-    
+
     // Re-insert exact data mappings exported
     if (data.users && data.users.length > 0) await User.insertMany(data.users);
     if (data.devices && data.devices.length > 0) await Device.insertMany(data.devices);
     if (data.scans && data.scans.length > 0) await Scan.insertMany(data.scans);
     if (data.vulnerabilities && data.vulnerabilities.length > 0) await Vulnerability.insertMany(data.vulnerabilities);
     if (data.policies && data.policies.length > 0) await Policy.insertMany(data.policies);
-    
+
     res.json({ message: 'Database imported successfully.' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
   }
 });
 

@@ -22,10 +22,11 @@ const seedDatabase = async () => {
     console.log('Cleared existing platform data (Devices, Scans, Vulns, Policies)');
 
     const userCount = await User.countDocuments();
+    let users = []; // declared in outer scope so the summary log below can't throw
     if (userCount === 0) {
       console.log('No Users detected, seeding initial default accounts...');
-      
-      const users = [
+
+      users = [
         { name: 'Admin User', email: 'admin@cyberguard.com', password: 'adminpassword123', role: 'admin' },
         { name: 'Security Analyst', email: 'analyst@cyberguard.com', password: 'analystpassword123', role: 'analyst' },
         { name: 'Standard User', email: 'user@cyberguard.com', password: 'userpassword123', role: 'user' }
@@ -89,10 +90,14 @@ const seedDatabase = async () => {
 
     console.log('\nSeed process completed successfully!');
     console.log('------------------------------------------------');
-    console.log('You can now log in with the following credentials:');
-    users.forEach(u => {
-      console.log(`Email: ${u.email} | Password: ${u.password} | Role: ${u.role}`);
-    });
+    if (users.length) {
+      console.log('You can now log in with the following credentials:');
+      users.forEach(u => {
+        console.log(`Email: ${u.email} | Password: ${u.password} | Role: ${u.role}`);
+      });
+    } else {
+      console.log('Existing users preserved — use your existing credentials to log in.');
+    }
     console.log('------------------------------------------------\n');
 
   } catch (error) {

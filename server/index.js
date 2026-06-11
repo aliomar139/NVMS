@@ -3,6 +3,13 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 
+// Fail fast if the JWT signing secret is missing — without it, tokens would
+// fall back to a guessable hardcoded value, so we refuse to start instead.
+if (!process.env.JWT_SECRET) {
+  console.error('FATAL: JWT_SECRET is not set. Add it to your .env file before starting the server.');
+  process.exit(1);
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/cyberguard';
@@ -26,9 +33,12 @@ mongoose.connect(MONGO_URI)
 // Routes
 const authRoutes = require('./routes/auth');
 const apiRoutes = require('./routes/api');
+const { verifyToken } = require('./middleware/auth');
 
+// Auth routes (login/signup) are public; everything under /api/data now
+// requires a valid JWT.
 app.use('/api/auth', authRoutes);
-app.use('/api/data', apiRoutes);
+app.use('/api/data', verifyToken, apiRoutes);
 
 // Basic route
 app.get('/api/health', (req, res) => {

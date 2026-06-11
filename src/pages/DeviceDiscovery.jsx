@@ -31,8 +31,6 @@ const DeviceDiscovery = () => {
   const [scanState, setScanState] = useState({
     status: 'Idle',
     progress: 0,
-    hostsScanned: 0,
-    totalHosts: 254,
     method: 'Ping Sweep',
     startTime: '-',
     lastCompleted: 'Yesterday, 10:34 AM',
@@ -616,7 +614,6 @@ const DeviceDiscovery = () => {
           <div className="flex flex-col gap-2">
             <div className="flex justify-between text-sm">
               <span className="font-semibold text-slate-700 dark:text-slate-300">Progress: {scanState.progress}%</span>
-              <span className="font-medium text-slate-500 dark:text-slate-400">Hosts scanned: {scanState.hostsScanned} / {scanState.totalHosts}</span>
             </div>
             <div className="w-full bg-slate-100 dark:bg-slate-800/80 rounded-full h-2.5 overflow-hidden">
               <div 
