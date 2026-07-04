@@ -1,11 +1,11 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
-const User = require('./models/User');
-const Device = require('./models/Device');
-const Scan = require('./models/Scan');
-const Vulnerability = require('./models/Vulnerability');
-const Policy = require('./models/Policy');
+const User = require('../models/User');
+const Device = require('../models/Device');
+const Scan = require('../models/Scan');
+const Vulnerability = require('../models/Vulnerability');
+const Policy = require('../models/Policy');
 
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/cyberguard';
 

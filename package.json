@@ -41,8 +41,8 @@
     "start": "concurrently \"npm run start:backend\" \"npm run start:frontend\"",
     "start:backend": "nodemon server/index.js",
     "start:frontend": "react-scripts start",
-    "db:export": "node server/exportDb.js",
-    "db:import": "node server/importDb.js",
+    "db:export": "node server/scripts/exportDb.js",
+    "db:import": "node server/scripts/importDb.js",
     "build": "react-scripts build",
     "test": "react-scripts test",
     "eject": "react-scripts eject"
