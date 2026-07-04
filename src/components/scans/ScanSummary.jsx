@@ -264,8 +264,8 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
       {/* Result Modal */}
       {showModal && scanResults && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-700 animate-in zoom-in-95 duration-200">
-            <div className="bg-primary p-6 text-white relative">
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700 animate-in zoom-in-95 duration-200">
+            <div className="bg-primary p-6 text-white relative shrink-0">
               <button 
                 onClick={() => setShowModal(false)}
                 className="absolute top-4 right-4 text-white/60 hover:text-white transition-colors"
@@ -283,7 +283,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
               </div>
             </div>
 
-            <div className="p-6">
+            <div className="p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl mb-6">
                 <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">
                   <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Findings Summary</span>

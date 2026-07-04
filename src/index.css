@@ -96,3 +96,19 @@ body {
   -webkit-font-smoothing: antialiased;
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
+
+/*
+ * Accessibility: honor the OS "reduce motion" setting (WCAG 2.3.3).
+ * Near-instant transitions/animations for users who opt out of motion,
+ * while still allowing state changes to complete so nothing gets stuck.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

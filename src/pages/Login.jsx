@@ -58,6 +58,22 @@ function OtpInput({ value, onChange }) {
     }
   };
 
+  // Source-of-truth handler so keyboard autofill / SMS one-time-code (which fire
+  // `input` rather than discrete keydowns) still populate the boxes.
+  const handleChange = (i, e) => {
+    const raw = e.target.value.replace(/\D/g, '');
+    if (!raw) return; // deletions are handled by handleKey (Backspace)
+    if (raw.length > 1) {
+      // Autofilled full code landed in one box — spread it across all six.
+      onChange(raw.slice(0, 6));
+      refs[Math.min(raw.length - 1, 5)].current.focus();
+      return;
+    }
+    const next = digits.slice(); next[i] = raw;
+    onChange(next.join(''));
+    if (i < 5) refs[i + 1].current.focus();
+  };
+
   const handlePaste = (e) => {
     const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
     onChange(pasted.padEnd(6, '').slice(0, 6));
@@ -73,17 +89,20 @@ function OtpInput({ value, onChange }) {
           ref={refs[i]}
           type="text"
           inputMode="numeric"
+          autoComplete={i === 0 ? 'one-time-code' : 'off'}
           maxLength={1}
           value={d}
-          onChange={() => {}}
+          onChange={(e) => handleChange(i, e)}
           onKeyDown={(e) => handleKey(i, e)}
           onPaste={handlePaste}
           id={`otp-digit-${i}`}
+          aria-label={`Verification code digit ${i + 1} of 6`}
+          className="focus:border-primary focus:ring-2 focus:ring-primary/20"
           style={{
             width: 48, height: 56, textAlign: 'center', fontSize: 24, fontWeight: 700,
             border: `2px solid ${d ? 'var(--primary, #3b82f6)' : '#e2e8f0'}`,
             borderRadius: 12, outline: 'none', background: 'transparent',
-            transition: 'border-color 0.2s',
+            transition: 'border-color 0.2s, box-shadow 0.2s',
           }}
         />
       ))}
@@ -92,7 +111,7 @@ function OtpInput({ value, onChange }) {
 }
 
 /* ── shared UI atoms (must be at module scope – never inside a component) ── */
-const Input = ({ icon, type, value, onChange, placeholder, id, required }) => (
+const Input = ({ icon, type, value, onChange, placeholder, id, required, autoComplete }) => (
   <div className="relative group">
     <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors">
       {icon}
@@ -104,19 +123,20 @@ const Input = ({ icon, type, value, onChange, placeholder, id, required }) => (
       onChange={onChange}
       placeholder={placeholder}
       required={required}
+      autoComplete={autoComplete}
       className="w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
     />
   </div>
 );
 
 const ErrorBox = ({ msg }) => msg ? (
-  <div className="bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 p-3 rounded-lg text-sm text-center font-medium border border-red-200 dark:border-red-800">
+  <div role="alert" className="bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 p-3 rounded-lg text-sm text-center font-medium border border-red-200 dark:border-red-800">
     {msg}
   </div>
 ) : null;
 
 const InfoBox = ({ msg }) => msg ? (
-  <div className="bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 p-3 rounded-lg text-sm text-center font-medium border border-blue-200 dark:border-blue-800">
+  <div aria-live="polite" className="bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 p-3 rounded-lg text-sm text-center font-medium border border-blue-200 dark:border-blue-800">
     {msg}
   </div>
 ) : null;
@@ -277,7 +297,7 @@ const Login = () => {
 
   /* ── render ── */
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-background-light dark:bg-background-dark">
+    <div className="h-[100dvh] overflow-hidden flex flex-col bg-background-light dark:bg-background-dark">
       {/* ── header ── */}
       <header className="flex-shrink-0 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 py-4 lg:px-10">
         <div className="flex items-center gap-3">
@@ -358,18 +378,25 @@ const Login = () => {
                   <form onSubmit={handleLogin} className="space-y-5">
                     <ErrorBox msg={loginError} />
                     <div className="space-y-2">
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Email Address</label>
+                      <label htmlFor="login-email" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Email Address</label>
                       <Input
                         id="login-email"
                         icon="mail" type="email" placeholder="name@company.com" required
+                        autoComplete="email"
                         value={loginData.email}
                         onChange={(e) => setLoginData({ ...loginData, email: e.target.value })}
                       />
                     </div>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Password</label>
-                        <a href="#" className="text-xs font-bold text-primary hover:underline">Forgot password?</a>
+                        <label htmlFor="login-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Password</label>
+                        <button
+                          type="button"
+                          onClick={() => setLoginError('Password reset isn’t self-service yet — please contact your administrator to reset your password.')}
+                          className="text-xs font-bold text-primary hover:underline"
+                        >
+                          Forgot password?
+                        </button>
                       </div>
                       <div className="relative group">
                         <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors">lock</span>
@@ -377,6 +404,7 @@ const Login = () => {
                           id="login-password" type={showLoginPw ? 'text' : 'password'}
                           value={loginData.password}
                           onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
+                          autoComplete="current-password"
                           className="w-full pl-12 pr-12 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                           placeholder="••••••••" required
                         />
@@ -424,28 +452,31 @@ const Login = () => {
 
                     {/* Name */}
                     <div className="space-y-2">
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Full Name</label>
+                      <label htmlFor="signup-name" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Full Name</label>
                       <Input id="signup-name" icon="person" type="text" placeholder="Jane Smith" required
+                        autoComplete="name"
                         value={signupData.name}
                         onChange={(e) => setSignupData({ ...signupData, name: e.target.value })} />
                     </div>
 
                     {/* Email */}
                     <div className="space-y-2">
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Email Address</label>
+                      <label htmlFor="signup-email" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Email Address</label>
                       <Input id="signup-email" icon="mail" type="email" placeholder="name@company.com" required
+                        autoComplete="email"
                         value={signupData.email}
                         onChange={(e) => setSignupData({ ...signupData, email: e.target.value })} />
                     </div>
 
                     {/* Password */}
                     <div className="space-y-2">
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Password <span className="font-normal text-slate-400">(min. 8 characters)</span></label>
+                      <label htmlFor="signup-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Password <span className="font-normal text-slate-400">(min. 8 characters)</span></label>
                       <div className="relative group">
                         <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors">lock</span>
                         <input id="signup-password" type={showSignupPw ? 'text' : 'password'}
                           value={signupData.password}
                           onChange={(e) => setSignupData({ ...signupData, password: e.target.value })}
+                          autoComplete="new-password"
                           className="w-full pl-12 pr-12 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                           placeholder="••••••••" required minLength={8} />
                         <button type="button" onClick={() => setShowSignupPw(!showSignupPw)}
@@ -459,12 +490,13 @@ const Login = () => {
 
                     {/* Confirm */}
                     <div className="space-y-2">
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Confirm Password</label>
+                      <label htmlFor="signup-confirm" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Confirm Password</label>
                       <div className="relative group">
                         <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors">lock_reset</span>
                         <input id="signup-confirm" type="password"
                           value={signupData.confirm}
                           onChange={(e) => setSignupData({ ...signupData, confirm: e.target.value })}
+                          autoComplete="new-password"
                           className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-900 border rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none ${
                             signupData.confirm && signupData.confirm !== signupData.password
                               ? 'border-red-400 dark:border-red-500'
@@ -551,7 +583,7 @@ const Login = () => {
 
       <footer className="flex-shrink-0 p-6 text-center border-t border-slate-200 dark:border-slate-800">
         <p className="text-xs text-slate-500 dark:text-slate-600">
-          © 2024 CyberGuard Infrastructure Inc. All rights reserved. Secured by 256-bit AES Encryption.
+          © {new Date().getFullYear()} CyberGuard Infrastructure Inc. All rights reserved. Secured by 256-bit AES Encryption.
         </p>
       </footer>
     </div>
