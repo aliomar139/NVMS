@@ -124,7 +124,7 @@ const Input = ({ icon, type, value, onChange, placeholder, id, required, autoCom
       placeholder={placeholder}
       required={required}
       autoComplete={autoComplete}
-      className="w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
+      className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
     />
   </div>
 );
@@ -297,83 +297,61 @@ const Login = () => {
 
   /* ── render ── */
   return (
-    <div className="h-[100dvh] overflow-hidden flex flex-col bg-background-light dark:bg-background-dark">
-      {/* ── header ── */}
-      <header className="flex-shrink-0 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-6 py-4 lg:px-10">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 text-primary">
-            <svg fill="currentColor" viewBox="0 0 48 48">
+    <div className="relative h-[100dvh] overflow-hidden flex flex-col bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100">
+      {/* soft aurora glow (decorative, non-interactive) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -top-40 -left-24 w-[38rem] h-[38rem] rounded-full bg-primary/20 dark:bg-primary/25 blur-[130px]" />
+        <div className="absolute top-1/3 -right-28 w-[34rem] h-[34rem] rounded-full bg-sky-400/15 dark:bg-indigo-500/20 blur-[130px]" />
+      </div>
+      {/* decorative hairline grid backdrop (theme-aware, non-interactive) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-70 dark:opacity-100"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(100,116,139,0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(100,116,139,0.10) 1px, transparent 1px)',
+          backgroundSize: '44px 44px',
+          maskImage: 'radial-gradient(100% 80% at 50% 0%, #000 30%, transparent 100%)',
+          WebkitMaskImage: 'radial-gradient(100% 80% at 50% 0%, #000 30%, transparent 100%)',
+        }}
+      />
+
+      {/* ── sticky top bar: brand (stays visible while the card scrolls) + theme toggle ── */}
+      <header className="relative z-20 shrink-0 flex items-center justify-between h-16 px-5 sm:px-8 border-b border-slate-200/70 dark:border-slate-800/70 bg-background-light/70 dark:bg-background-dark/70 backdrop-blur-md">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-sm shadow-primary/30">
+            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 48 48" aria-hidden="true">
               <path d="M36.7273 44C33.9891 44 31.6043 39.8386 30.3636 33.69C29.123 39.8386 26.7382 44 24 44C21.2618 44 18.877 39.8386 17.6364 33.69C16.3957 39.8386 14.0109 44 11.2727 44C7.25611 44 4 35.0457 4 24C4 12.9543 7.25611 4 11.2727 4C14.0109 4 16.3957 8.16144 17.6364 14.31C18.877 8.16144 21.2618 4 24 4C26.7382 4 29.123 8.16144 30.3636 14.31C31.6043 8.16144 33.9891 4 36.7273 4C40.7439 4 44 12.9543 44 24C44 35.0457 40.7439 44 36.7273 44Z" />
             </svg>
           </div>
-          <h2 className="text-xl font-bold tracking-tight">CyberGuard</h2>
+          <div className="leading-none">
+            <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">CyberGuard</p>
+            <p className="hidden sm:block text-[10px] font-mono uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400 mt-1">NVMS</p>
+          </div>
         </div>
         <button
           onClick={toggleDarkMode}
-          className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-lg text-sm font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+          title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
         >
-          <span className="material-symbols-outlined">{darkMode ? 'light_mode' : 'dark_mode'}</span>
-          {darkMode ? 'Light Mode' : 'Dark Mode'}
+          <span className="material-symbols-outlined text-[22px]">{darkMode ? 'light_mode' : 'dark_mode'}</span>
         </button>
       </header>
 
-      <main className="flex-1 min-h-0 overflow-y-auto">
-        <div className="flex w-full min-h-full">
-          {/* ── left panel ── */}
-          <div className="hidden lg:flex lg:w-1/2 flex-col justify-center px-12 xl:px-24 bg-primary/5 dark:bg-primary/10 relative overflow-hidden">
-            <div className="relative z-10">
-              <div className="mb-8 p-4 bg-primary/20 rounded-2xl w-fit">
-                <span className="material-symbols-outlined text-primary text-5xl">shield_lock</span>
-              </div>
-              <h1 className="text-4xl xl:text-5xl font-black leading-tight tracking-tight mb-6">
-                Secure Network <br /> Monitoring
-              </h1>
-              <p className="text-lg text-slate-600 dark:text-slate-400 max-w-md leading-relaxed">
-                Access your vulnerability scanning dashboard and monitor real-time threats with
-                enterprise-grade security protocols.
-              </p>
-              <div className="grid grid-cols-2 gap-4 mt-12">
-                <div className="p-4 bg-white/50 dark:bg-slate-800/50 backdrop-blur rounded-xl border border-slate-200 dark:border-slate-700">
-                  <p className="text-xs uppercase tracking-wider font-bold text-slate-500 mb-1">Threats Blocked</p>
-                  <p className="text-2xl font-bold text-primary">1.2M+</p>
-                </div>
-                <div className="p-4 bg-white/50 dark:bg-slate-800/50 backdrop-blur rounded-xl border border-slate-200 dark:border-slate-700">
-                  <p className="text-xs uppercase tracking-wider font-bold text-slate-500 mb-1">Uptime</p>
-                  <p className="text-2xl font-bold text-primary">99.99%</p>
-                </div>
-              </div>
-            </div>
-            <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-primary/10 rounded-full blur-3xl" />
-          </div>
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto">
+        <div className="min-h-full flex items-center justify-center px-4 py-8">
+          <div className="w-full max-w-[420px]">
 
-          {/* ── right panel ── */}
-          <div className="w-full lg:w-1/2 flex items-start justify-center px-6 py-8 sm:py-10 lg:px-12 lg:py-12">
-            <div className="max-w-md w-full">
-
-              {/* ── tab switcher ── */}
-              <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl mb-8">
-                {['login', 'signup'].map((t) => (
-                  <button
-                    key={t}
-                    id={`tab-${t}`}
-                    onClick={() => { setTab(t); setLoginError(''); setSignupError(''); setSignupStep('form'); setOtpValue(''); }}
-                    className={`flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all ${
-                      tab === t
-                        ? 'bg-white dark:bg-slate-900 shadow text-primary'
-                        : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-                    }`}
-                  >
-                    {t === 'login' ? 'Sign In' : 'Create Account'}
-                  </button>
-                ))}
-              </div>
+            {/* ── card ── */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/[0.04] dark:shadow-black/30 p-7 sm:p-8">
 
               {/* ── LOGIN FORM ── */}
               {tab === 'login' && (
                 <>
-                  <div className="mb-8">
-                    <h2 className="text-3xl font-bold mb-2">Welcome back</h2>
-                    <p className="text-slate-600 dark:text-slate-400">Enter your credentials to access the terminal.</p>
+                  <div className="mb-6">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Sign in</h1>
+                    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Welcome back. Enter your credentials to continue.</p>
                   </div>
                   <form onSubmit={handleLogin} className="space-y-5">
                     <ErrorBox msg={loginError} />
@@ -405,7 +383,7 @@ const Login = () => {
                           value={loginData.password}
                           onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
                           autoComplete="current-password"
-                          className="w-full pl-12 pr-12 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
+                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
                           placeholder="••••••••" required
                         />
                         <button type="button" onClick={() => setShowLoginPw(!showLoginPw)}
@@ -422,30 +400,41 @@ const Login = () => {
                       <label htmlFor="remember" className="text-sm text-slate-600 dark:text-slate-400 cursor-pointer">Stay signed in for 30 days</label>
                     </div>
                     <button id="login-submit" type="submit" disabled={loginLoading}
-                      className="w-full py-4 bg-primary text-white font-bold rounded-xl shadow-lg shadow-primary/20 hover:bg-primary/90 disabled:opacity-60 transition-all flex items-center justify-center gap-2">
+                      className="w-full py-3.5 bg-primary text-white font-semibold rounded-lg shadow-sm shadow-primary/25 hover:bg-primary/90 motion-safe:active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2">
                       {loginLoading
                         ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
                         : <span className="material-symbols-outlined text-[20px]">login</span>}
-                      {loginLoading ? 'Signing in…' : 'Sign In to Dashboard'}
+                      {loginLoading ? 'Signing in…' : 'Sign in'}
                     </button>
                   </form>
+
+                  <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    New to CyberGuard?{' '}
+                    <button
+                      type="button"
+                      onClick={() => { setTab('signup'); setLoginError(''); setSignupError(''); setSignupStep('form'); setOtpValue(''); }}
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      Create an account
+                    </button>
+                  </p>
                 </>
               )}
 
               {/* ── SIGNUP FORM ── */}
               {tab === 'signup' && signupStep === 'form' && (
                 <>
-                  <div className="mb-8">
+                  <div className="mb-6">
                     <button
                       type="button"
                       onClick={returnToLogin}
-                      className="mb-4 inline-flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-primary transition-colors"
+                      className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-primary transition-colors"
                     >
                       <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-                      Back to Sign In
+                      Back to sign in
                     </button>
-                    <h2 className="text-3xl font-bold mb-2">Create your account</h2>
-                    <p className="text-slate-600 dark:text-slate-400">A verification code will be sent to your email.</p>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Create your account</h1>
+                    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">We’ll send a verification code to your email.</p>
                   </div>
                   <form onSubmit={handleSignupRequest} className="space-y-5">
                     <ErrorBox msg={signupError} />
@@ -477,7 +466,7 @@ const Login = () => {
                           value={signupData.password}
                           onChange={(e) => setSignupData({ ...signupData, password: e.target.value })}
                           autoComplete="new-password"
-                          className="w-full pl-12 pr-12 py-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
+                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
                           placeholder="••••••••" required minLength={8} />
                         <button type="button" onClick={() => setShowSignupPw(!showSignupPw)}
                           className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
@@ -497,10 +486,10 @@ const Login = () => {
                           value={signupData.confirm}
                           onChange={(e) => setSignupData({ ...signupData, confirm: e.target.value })}
                           autoComplete="new-password"
-                          className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 dark:bg-slate-900 border rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none ${
+                          className={`w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none ${
                             signupData.confirm && signupData.confirm !== signupData.password
                               ? 'border-red-400 dark:border-red-500'
-                              : 'border-slate-200 dark:border-slate-800'
+                              : 'border-slate-200 dark:border-slate-700'
                           }`}
                           placeholder="••••••••" required />
                       </div>
@@ -510,7 +499,7 @@ const Login = () => {
                     </div>
 
                     <button id="signup-submit" type="submit" disabled={signupLoading}
-                      className="w-full py-4 bg-primary text-white font-bold rounded-xl shadow-lg shadow-primary/20 hover:bg-primary/90 disabled:opacity-60 transition-all flex items-center justify-center gap-2">
+                      className="w-full py-3.5 bg-primary text-white font-semibold rounded-lg shadow-sm shadow-primary/25 hover:bg-primary/90 motion-safe:active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2">
                       {signupLoading
                         ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
                         : <span className="material-symbols-outlined text-[20px]">send</span>}
@@ -523,20 +512,20 @@ const Login = () => {
               {/* ── OTP VERIFICATION STEP ── */}
               {tab === 'signup' && signupStep === 'otp' && (
                 <>
-                  <div className="mb-8 text-center">
+                  <div className="mb-6 text-center">
                     <button
                       type="button"
                       onClick={returnToLogin}
-                      className="mb-4 inline-flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-primary transition-colors"
+                      className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-primary transition-colors"
                     >
                       <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-                      Back to Sign In
+                      Back to sign in
                     </button>
-                    <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                      <span className="material-symbols-outlined text-primary text-4xl">mark_email_read</span>
+                    <div className="w-14 h-14 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                      <span className="material-symbols-outlined text-primary text-3xl">mark_email_read</span>
                     </div>
-                    <h2 className="text-3xl font-bold mb-2">Check your email</h2>
-                    <p className="text-slate-600 dark:text-slate-400">{signupInfo}</p>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Check your email</h1>
+                    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{signupInfo}</p>
                   </div>
 
                   <form onSubmit={handleVerifyOtp} className="space-y-6">
@@ -550,7 +539,7 @@ const Login = () => {
                     </div>
 
                     <button id="otp-submit" type="submit" disabled={signupLoading || otpValue.replace(/\D/g, '').length < 6}
-                      className="w-full py-4 bg-primary text-white font-bold rounded-xl shadow-lg shadow-primary/20 hover:bg-primary/90 disabled:opacity-60 transition-all flex items-center justify-center gap-2">
+                      className="w-full py-3.5 bg-primary text-white font-semibold rounded-lg shadow-sm shadow-primary/25 hover:bg-primary/90 motion-safe:active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2">
                       {signupLoading
                         ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
                         : <span className="material-symbols-outlined text-[20px]">verified_user</span>}
@@ -577,15 +566,15 @@ const Login = () => {
               )}
 
             </div>
+            {/* ── end card ── */}
+
+            {/* trust / meta line */}
+            <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              © {new Date().getFullYear()} CyberGuard · Secured with AES-256 · v1.0.0
+            </p>
           </div>
         </div>
       </main>
-
-      <footer className="flex-shrink-0 p-6 text-center border-t border-slate-200 dark:border-slate-800">
-        <p className="text-xs text-slate-500 dark:text-slate-600">
-          © {new Date().getFullYear()} CyberGuard Infrastructure Inc. All rights reserved. Secured by 256-bit AES Encryption.
-        </p>
-      </footer>
     </div>
   );
 };

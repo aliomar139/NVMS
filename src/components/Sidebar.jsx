@@ -2,13 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
 
-const SIDEBAR_GROUP_STORAGE_KEY = 'sidebar_open_groups_v2';
+const SIDEBAR_GROUP_STORAGE_KEY = 'sidebar_open_groups_v3';
 
 const MENU_GROUPS = [
   {
     id: 'monitoring',
     label: 'Monitoring',
-    icon: 'monitoring',
     items: [
       { path: '/dashboard', icon: 'dashboard', label: 'Overview' },
       { path: '/network', icon: 'public', label: 'Network Map' },
@@ -19,7 +18,6 @@ const MENU_GROUPS = [
   {
     id: 'assessment',
     label: 'Assessment',
-    icon: 'security',
     items: [
       { path: '/scans', icon: 'security', label: 'Vulnerability Scans' },
       { path: '/findings', icon: 'bug_report', label: 'Findings Center' },
@@ -29,7 +27,6 @@ const MENU_GROUPS = [
   {
     id: 'governance',
     label: 'Governance',
-    icon: 'gpp_maybe',
     items: [
       { path: '/policies', icon: 'gpp_maybe', label: 'Policy Management' },
       { path: '/logs', icon: 'content_cut', label: 'Audit Logs' }
@@ -38,7 +35,6 @@ const MENU_GROUPS = [
   {
     id: 'reports',
     label: 'Reports',
-    icon: 'assignment',
     items: [
       { path: '/reports', icon: 'description', label: 'Submit Report' },
       { path: '/reports-history', icon: 'history_edu', label: 'Reports History' }
@@ -47,7 +43,6 @@ const MENU_GROUPS = [
   {
     id: 'administration',
     label: 'Administration',
-    icon: 'admin_panel_settings',
     items: [
       { path: '/users', icon: 'group', label: 'User Management' },
       { path: '/toolchain', icon: 'construction', label: 'Toolchain & Labs' },
@@ -57,31 +52,28 @@ const MENU_GROUPS = [
 ];
 
 const Sidebar = ({ isOpen }) => {
-  const location = useLocation();
+  useLocation(); // re-render on route change so the active state stays in sync
   const { activeScans } = useScan();
 
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const setupRequired = user.environment_setup_required === true && user.environment_setup_completed !== true;
   const activeScanCount = (activeScans || []).length;
-  const groupBadges = {
-    assessment: activeScanCount,
-    administration: setupRequired ? 1 : 0
-  };
+
+  // Badges: { value, tone }. Primary = live/info, amber = attention required.
   const itemBadges = {
-    '/scans': activeScanCount,
-    '/toolchain': setupRequired ? 1 : 0
+    '/scans': activeScanCount ? { value: activeScanCount, tone: 'primary' } : null,
+    '/toolchain': setupRequired ? { value: 1, tone: 'amber' } : null
   };
+
   const filteredMenuGroups = useMemo(
     () => {
       const canViewItem = (item) => {
         if (setupRequired) {
           return item.path === '/toolchain';
         }
-
         if (user.role !== 'admin') {
           return item.path !== '/policies' && item.path !== '/users';
         }
-
         return true;
       };
 
@@ -91,9 +83,8 @@ const Sidebar = ({ isOpen }) => {
     },
     [setupRequired, user.role]
   );
-  const activeGroupId = filteredMenuGroups.find((group) =>
-    group.items.some((item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`))
-  )?.id;
+
+  // Collapsible categories — default open, persisted across sessions.
   const [openGroups, setOpenGroups] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(SIDEBAR_GROUP_STORAGE_KEY) || '{}');
@@ -106,11 +97,8 @@ const Sidebar = ({ isOpen }) => {
     setOpenGroups((current) => {
       const next = { ...current };
       filteredMenuGroups.forEach((group) => {
-        if (next[group.id] === undefined) {
-          next[group.id] = group.id === filteredMenuGroups[0]?.id;
-        }
+        if (next[group.id] === undefined) next[group.id] = true; // default expanded
       });
-
       return next;
     });
   }, [filteredMenuGroups]);
@@ -119,121 +107,107 @@ const Sidebar = ({ isOpen }) => {
     localStorage.setItem(SIDEBAR_GROUP_STORAGE_KEY, JSON.stringify(openGroups));
   }, [openGroups]);
 
-  const toggleGroup = (groupId) => {
+  const toggleGroup = (groupId) =>
     setOpenGroups((current) => ({ ...current, [groupId]: !current[groupId] }));
-  };
-  const renderBadge = (value, compact = false, className = '') => {
-    if (!value) {
-      return null;
-    }
 
+  const renderBadge = (badge, compact = false) => {
+    if (!badge || !badge.value) return null;
+    const tone = badge.tone === 'amber' ? 'bg-amber-500 text-white' : 'bg-primary text-white';
     return (
-      <span className={`${compact ? 'absolute right-2 top-1.5 min-w-4 h-4 text-[10px]' : 'min-w-5 h-5 text-[11px]'} ${className} inline-flex items-center justify-center rounded-full bg-amber-500 text-white font-black px-1 shrink-0`}>
-        {value > 9 ? '9+' : value}
+      <span
+        className={`${compact
+          ? 'absolute right-1.5 top-1.5 min-w-4 h-4 text-[10px]'
+          : 'ml-auto min-w-5 h-5 text-[11px]'} ${tone} inline-flex items-center justify-center rounded-full font-bold px-1 shrink-0`}
+      >
+        {badge.value > 9 ? '9+' : badge.value}
       </span>
     );
   };
 
-  return (
-    <aside className={`${isOpen ? 'w-64 overflow-y-auto' : 'w-20 overflow-visible'} h-full overscroll-contain border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-8 hidden lg:flex transition-[width] duration-150 ease-out relative z-30`}>
-      <div className="flex flex-col gap-2">
-        <h3 className={`text-xs font-bold text-slate-400 uppercase tracking-widest transition-opacity duration-100 ${isOpen ? 'opacity-100 px-3' : 'opacity-0 h-0 overflow-hidden'}`}>
-          {setupRequired ? 'First Use Setup' : 'Security Suite'}
-        </h3>
-        <nav className="flex flex-col gap-2 mt-2">
-          {filteredMenuGroups.map((group, index) => {
-            const isGroupOpen = openGroups[group.id] ?? index === 0;
-            const hasActiveItem = group.id === activeGroupId;
-            const groupBadge = groupBadges[group.id] || 0;
+  const renderItem = (item) => (
+    <NavLink
+      key={item.path}
+      to={item.path}
+      title={!isOpen ? item.label : undefined}
+      className={({ isActive }) =>
+        `relative flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} h-10 rounded-lg transition-colors duration-150 ${
+          isActive
+            ? 'bg-primary/10 text-primary font-semibold'
+            : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-800 dark:hover:text-slate-100'
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          {isActive && isOpen && (
+            <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-primary" />
+          )}
+          <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{item.icon}</span>
+          {isOpen && <span className="text-sm whitespace-nowrap">{item.label}</span>}
+          {isOpen && renderBadge(itemBadges[item.path])}
+          {!isOpen && renderBadge(itemBadges[item.path], true)}
+        </>
+      )}
+    </NavLink>
+  );
 
-            return (
-              <div key={group.id} className="relative flex flex-col gap-1 group/sidebar-section">
+  return (
+    <aside
+      className={`${isOpen ? 'w-64' : 'w-20'} h-full overflow-y-auto overscroll-contain border-r border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/30 py-5 hidden lg:flex flex-col transition-[width] duration-200 ease-out relative z-30`}
+    >
+      {/* setup-mode hint */}
+      {setupRequired && isOpen && (
+        <div className="mx-3 mb-4 rounded-lg border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-3 py-2.5">
+          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[16px]">lock</span>
+            First-use setup required
+          </p>
+        </div>
+      )}
+
+      <nav className="flex flex-col gap-5 px-3">
+        {filteredMenuGroups.map((group, groupIndex) => {
+          const groupOpen = openGroups[group.id] ?? true;
+
+          return (
+            <div key={group.id} className="flex flex-col gap-1">
+              {/* section header: collapsible label when expanded, hairline divider when collapsed */}
+              {isOpen ? (
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.id)}
-                  title={!isOpen ? group.label : undefined}
-                  aria-expanded={isGroupOpen}
-                  className={`relative flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-colors duration-100 ${
-                    hasActiveItem
-                      ? 'bg-primary/5 text-primary'
-                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
+                  aria-expanded={groupOpen}
+                  className="flex items-center gap-1 px-2 mb-1 w-full text-[11px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
                 >
-                  <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{group.icon}</span>
-                  <span className={`text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-opacity duration-100 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
-                    {group.label}
-                  </span>
-                  {isOpen && renderBadge(groupBadge, false, 'ml-auto')}
-                  <span className={`material-symbols-outlined text-lg transition-transform duration-100 ${isOpen ? 'opacity-100' : 'opacity-0 w-0 overflow-hidden'} ${groupBadge ? '' : 'ml-auto'} ${isGroupOpen ? 'rotate-180' : ''}`}>
+                  <span>{group.label}</span>
+                  <span
+                    className={`material-symbols-outlined text-[16px] ml-auto transition-transform duration-200 ${groupOpen ? '' : '-rotate-90'}`}
+                  >
                     expand_more
                   </span>
-                  {!isOpen && renderBadge(groupBadge, true)}
                 </button>
+              ) : (
+                groupIndex > 0 && <div className="mx-auto mb-1 h-px w-8 bg-slate-200 dark:bg-slate-800" />
+              )}
 
-                {!isOpen && (
-                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 ml-3 w-64 translate-x-1 opacity-0 transition-opacity duration-100 group-hover/sidebar-section:visible group-hover/sidebar-section:pointer-events-auto group-hover/sidebar-section:opacity-100 group-focus-within/sidebar-section:visible group-focus-within/sidebar-section:pointer-events-auto group-focus-within/sidebar-section:opacity-100">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2">
-                      <div className="flex items-center gap-2 px-3 py-2 text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        <span className="material-symbols-outlined text-[18px] text-primary">{group.icon}</span>
-                        {group.label}
-                        {renderBadge(groupBadge, false, 'ml-auto')}
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        {group.items.map((item) => (
-                          <NavLink
-                            key={item.path}
-                            to={item.path}
-                            className={({ isActive }) =>
-                              `flex items-center gap-3 rounded-lg px-3 py-2 transition-colors ${
-                                isActive
-                                  ? 'bg-primary/10 text-primary'
-                                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                              }`
-                            }
-                          >
-                            <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{item.icon}</span>
-                            <span className="text-sm font-semibold">{item.label}</span>
-                            {renderBadge(itemBadges[item.path] || 0, false, 'ml-auto')}
-                          </NavLink>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {isOpen && (
-                <div className={`${isGroupOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'} grid transition-[grid-template-rows] duration-150 ease-out`}>
+              {/* items — collapse only applies to the expanded sidebar; the icon rail always shows them */}
+              {isOpen ? (
+                <div
+                  className={`grid transition-[grid-template-rows] duration-200 ease-out ${groupOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+                >
                   <div className="overflow-hidden">
-                    <div className={`flex flex-col gap-1 ${isOpen ? 'pl-4' : ''}`}>
-                      {group.items.map((item) => (
-                        <NavLink
-                          key={item.path}
-                          to={item.path}
-                          title={!isOpen ? item.label : undefined}
-                          className={({ isActive }) =>
-                            `flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} py-2 rounded-lg transition-colors duration-100 ${
-                              isActive
-                                ? 'bg-primary/10 text-primary'
-                                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`
-                          }
-                        >
-                          <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{item.icon}</span>
-                          <span className={`text-sm font-medium whitespace-nowrap transition-opacity duration-100 ${isOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 overflow-hidden'}`}>
-                            {item.label}
-                          </span>
-                          {renderBadge(itemBadges[item.path] || 0, false, 'ml-auto')}
-                        </NavLink>
-                      ))}
+                    <div className="flex flex-col gap-1">
+                      {group.items.map(renderItem)}
                     </div>
                   </div>
                 </div>
-                )}
-              </div>
-            );
-          })}
-        </nav>
-      </div>
+              ) : (
+                <div className="flex flex-col gap-1">{group.items.map(renderItem)}</div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
     </aside>
   );
 };
