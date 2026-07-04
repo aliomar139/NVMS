@@ -13,6 +13,7 @@ const Toolchain = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(null);
+  const [zapStarting, setZapStarting] = useState(false);
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
   const { activeScans } = useScan();
   const { showToast } = useToast();
@@ -26,6 +27,13 @@ const Toolchain = () => {
   useEffect(() => {
     scanRunningRef.current = (activeScans || []).length > 0;
   }, [activeScans]);
+
+  const zapOnline = data?.zap?.online === true;
+
+  // Once ZAP reports online, clear the transient "starting" indicator.
+  useEffect(() => {
+    if (zapOnline) setZapStarting(false);
+  }, [zapOnline]);
 
   const fetchStatus = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -54,7 +62,10 @@ const Toolchain = () => {
   }, [fetchStatus]);
 
   const scheduleStartupChecks = useCallback(() => {
-    const delays = [3000, 8000, 15000, 30000, 60000];
+    // ZAP desktop can take 60-90s+ to bind its API, so keep re-checking well
+    // past the first minute — otherwise a slow-but-successful launch shows as
+    // "Offline" and looks like it never opened.
+    const delays = [3000, 8000, 15000, 30000, 45000, 60000, 75000, 90000, 110000, 130000];
     const timers = delays.map(delay => setTimeout(() => {
       if (actionLoadingRef.current || scanRunningRef.current) return;
       fetchStatus({ silent: true });
@@ -68,7 +79,6 @@ const Toolchain = () => {
   }, [data]);
 
   const labsRunning = data?.containers?.length > 0 && data.containers.every(container => container.running);
-  const zapOnline = data?.zap?.online === true;
   const demoReady = data?.health?.length > 0 && data.health.every(item => item.ok);
 
   const runAction = async (key, endpoint) => {
@@ -78,6 +88,7 @@ const Toolchain = () => {
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Action failed');
       showToast({ type: 'success', message: payload.message || 'Action requested.' });
+      if (key === 'zap' || key === 'demo') setZapStarting(true);
       await fetchStatus();
       scheduleStartupChecks();
     } catch (error) {
@@ -308,12 +319,12 @@ const Toolchain = () => {
                 </h2>
                 <button
                   onClick={() => runAction('zap', '/toolchain/zap/start')}
-                  disabled={!!actionLoading || zapOnline}
+                  disabled={!!actionLoading || zapOnline || zapStarting}
                   className="px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
-                  title={zapOnline ? 'ZAP API is already online' : 'Start the ZAP desktop application'}
+                  title={zapOnline ? 'ZAP API is already online' : zapStarting ? 'ZAP is starting — usually online within 10-20 seconds' : 'Start the ZAP scanner engine (headless daemon)'}
                 >
-                  <span className={`material-symbols-outlined text-[16px] ${actionLoading === 'zap' ? 'animate-spin' : ''}`}>play_arrow</span>
-                  {zapOnline ? 'ZAP Online' : 'Start ZAP'}
+                  <span className={`material-symbols-outlined text-[16px] ${(actionLoading === 'zap' || (zapStarting && !zapOnline)) ? 'animate-spin' : ''}`}>{zapStarting && !zapOnline ? 'progress_activity' : 'play_arrow'}</span>
+                  {zapOnline ? 'ZAP Online' : zapStarting ? 'Starting…' : 'Start ZAP'}
                 </button>
               </div>
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800">

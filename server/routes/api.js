@@ -26,6 +26,46 @@ const NMAP_CMD = process.env.NMAP_PATH || 'nmap';
 const FFUF_CMD = process.env.FFUF_PATH || 'ffuf';
 const NUCLEI_CMD = process.env.NUCLEI_PATH || 'nuclei';
 
+// ── Cross-platform defaults ───────────────────────────────────────────────
+// nmap/ffuf/nuclei resolve from PATH above and work on any OS. ZAP, the
+// SecLists wordlist, and Docker Desktop live in OS-specific locations, so the
+// following helpers pick sensible per-platform defaults. Any of these can be
+// overridden via the matching .env variable.
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
+
+// Default ZAP launcher when neither ZAP_PATH nor ZAP_EXE_PATH is set.
+function defaultZapCommand() {
+  if (IS_WIN) return 'C:\\Tools\\ZAP\\Zed Attack Proxy\\zap.bat';
+  if (IS_MAC) return '/Applications/ZAP.app/Contents/Java/zap.sh';
+  return 'zap.sh'; // Linux: zaproxy package puts zap.sh on PATH
+}
+
+// Candidate locations to discover an installed ZAP launcher, per platform.
+function zapPathCandidates() {
+  if (IS_WIN) return [
+    'C:\\Tools\\ZAP\\Zed Attack Proxy\\ZAP.exe',
+    'C:\\Tools\\ZAP\\Zed Attack Proxy\\zap.bat',
+    'C:\\Program Files\\ZAP\\Zed Attack Proxy\\ZAP.exe',
+    'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat'
+  ];
+  if (IS_MAC) return [
+    '/Applications/ZAP.app/Contents/Java/zap.sh',
+    path.join(process.env.HOME || '', 'Applications/ZAP.app/Contents/Java/zap.sh')
+  ];
+  return ['/usr/share/zaproxy/zap.sh', '/opt/zaproxy/zap.sh', 'zap.sh'];
+}
+
+// Candidate locations for Docker Desktop / docker, per platform.
+function dockerDesktopCandidates() {
+  if (IS_WIN) return [
+    'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Docker', 'Docker Desktop.exe')
+  ];
+  if (IS_MAC) return ['/Applications/Docker.app/Contents/MacOS/Docker'];
+  return ['/usr/bin/docker', 'docker'];
+}
+
 // Diagnostic logger. Off by default — set DEBUG=true in .env to enable. Never
 // pass request bodies here (they may contain credentials or scan data); log
 // only the method, path, and non-sensitive context.
@@ -138,8 +178,14 @@ function getDefaultFfufWordlist() {
     path.join(__dirname, '..', 'wordlists', 'web-common.txt'),
     path.join(process.cwd(), 'SecLists', 'Discovery', 'Web-Content', 'common.txt'),
     path.join(process.cwd(), '..', 'SecLists', 'Discovery', 'Web-Content', 'common.txt'),
+    // Windows
     'C:\\SecLists\\Discovery\\Web-Content\\common.txt',
-    'C:\\Tools\\SecLists\\Discovery\\Web-Content\\common.txt'
+    'C:\\Tools\\SecLists\\Discovery\\Web-Content\\common.txt',
+    // macOS (Homebrew, Apple Silicon + Intel) and Linux
+    '/opt/homebrew/share/seclists/Discovery/Web-Content/common.txt',
+    '/usr/local/share/seclists/Discovery/Web-Content/common.txt',
+    '/usr/share/seclists/Discovery/Web-Content/common.txt',
+    '/opt/SecLists/Discovery/Web-Content/common.txt'
   ].filter(Boolean);
 
   return candidates.find(candidate => fs.existsSync(candidate));
@@ -371,7 +417,7 @@ const TOOLCHAIN_TOOLS = [
   {
     key: 'zap',
     name: 'OWASP ZAP',
-    command: process.env.ZAP_PATH || 'C:\\Tools\\ZAP\\Zed Attack Proxy\\zap.bat',
+    command: process.env.ZAP_PATH || defaultZapCommand(),
     args: ['-version'],
     downloadUrl: 'https://www.zaproxy.org/download/',
     installCommand: 'winget install ZAP.ZAP',
@@ -435,13 +481,22 @@ const LAB_CONTAINERS = [
 ];
 
 function getZapLaunchPath() {
-  const configured = process.env.ZAP_EXE_PATH || process.env.ZAP_PATH;
+  // Resolve the ZAP *script* launcher (zap.bat / zap.sh) — NOT ZAP.exe. We run
+  // ZAP headless with -daemon (see getZapLaunchArgs), and only the script
+  // launcher honors -daemon. ZAP.exe is install4j's GUI launcher: when spawned
+  // by the server (no interactive desktop) it can't open its window, falls back
+  // to command-line mode, and exits immediately, so the API never binds.
+  // ZAP_PATH may point at the script; ZAP_EXE_PATH (the GUI exe) is only used to
+  // derive the script sitting next to it.
+  const scriptName = IS_WIN ? 'zap.bat' : 'zap.sh';
+  const fromExe = process.env.ZAP_EXE_PATH
+    ? path.join(path.dirname(process.env.ZAP_EXE_PATH), scriptName)
+    : null;
   const candidates = [
-    configured,
-    'C:\\Tools\\ZAP\\Zed Attack Proxy\\ZAP.exe',
-    'C:\\Tools\\ZAP\\Zed Attack Proxy\\zap.bat',
-    'C:\\Program Files\\ZAP\\Zed Attack Proxy\\ZAP.exe',
-    'C:\\Program Files\\ZAP\\Zed Attack Proxy\\zap.bat'
+    process.env.ZAP_PATH,
+    fromExe,
+    ...zapPathCandidates().filter(c => /\.bat$|\.sh$/i.test(c)),
+    defaultZapCommand()
   ].filter(Boolean);
 
   return candidates.find(candidate => fs.existsSync(candidate)) || candidates[candidates.length - 1];
@@ -449,11 +504,7 @@ function getZapLaunchPath() {
 
 function getDockerDesktopLaunchPath() {
   const configured = process.env.DOCKER_DESKTOP_PATH;
-  const candidates = [
-    configured,
-    'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'Docker', 'Docker Desktop.exe')
-  ].filter(Boolean);
+  const candidates = [configured, ...dockerDesktopCandidates()].filter(Boolean);
 
   return candidates.find(candidate => fs.existsSync(candidate)) || candidates[0];
 }
@@ -463,17 +514,45 @@ function launchWindowsGuiApp(executablePath, args = []) {
     throw new Error(`Executable not found: ${executablePath || 'Unknown path'}`);
   }
 
+  // Launch via WMI Win32_Process.Create rather than a direct child_process
+  // spawn. When this server runs under `npm start` (npm -> concurrently ->
+  // nodemon), those wrappers place child processes in a Windows Job Object.
+  // Node's detached:true sets CREATE_NEW_PROCESS_GROUP but NOT
+  // CREATE_BREAKAWAY_FROM_JOB, so a spawned child stays in that job and is
+  // killed when nodemon restarts (e.g. on any server file edit) — before ZAP
+  // finishes coming up. A process created through WMI is parented by
+  // WmiPrvSE.exe, so it escapes our job object entirely and survives
+  // independently, exactly like a manual launch.
+  // Batch launchers (zap.bat) aren't executables, so run them through cmd.exe;
+  // real executables (Docker Desktop) are invoked directly.
   const isBatch = /\.cmd$|\.bat$/i.test(executablePath);
-  const command = isBatch ? 'cmd.exe' : executablePath;
-  const finalArgs = isBatch ? ['/c', 'start', '', executablePath, ...args] : args;
+  const target = isBatch
+    ? [`cmd.exe /c call "${executablePath}"`, ...args].join(' ')
+    : [`"${executablePath}"`, ...args].join(' ');
+  const commandLine = target;
+  const workingDir = path.dirname(executablePath);
 
-  const proc = spawn(command, finalArgs, {
-    cwd: path.dirname(executablePath),
-    detached: true,
-    windowsHide: false,
+  // PowerShell single-quoted literals (escape internal single quotes by doubling).
+  const psLit = (s) => `'${String(s).replace(/'/g, "''")}'`;
+  const psScript =
+    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create ` +
+    `-Arguments @{ CommandLine = ${psLit(commandLine)}; CurrentDirectory = ${psLit(workingDir)} }; ` +
+    `exit [int]$r.ReturnValue`;
+
+  // Pass via -EncodedCommand (base64 UTF-16LE) to avoid all Node->PowerShell
+  // quoting pitfalls with the embedded quotes/braces.
+  const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+
+  console.log(`[api] launching (via WMI): ${commandLine}`);
+  const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    windowsHide: true,
     stdio: 'ignore'
   });
-  proc.unref();
+  // ReturnValue 0 = success. Surface failures instead of swallowing them.
+  proc.on('error', err => console.error(`[api] failed to launch ${executablePath}: ${err.message}`));
+  proc.on('exit', code => {
+    if (code !== 0) console.error(`[api] WMI launch of ${executablePath} returned non-zero code ${code}`);
+  });
 }
 
 function firstVersionLine(text) {
@@ -612,14 +691,34 @@ async function ensureLabContainer(lab) {
 }
 
 function getZapLaunchArgs() {
-  const args = [];
+  // -daemon runs ZAP headless and keeps it running while serving the API. When
+  // the server spawns ZAP without an interactive desktop (no window station),
+  // ZAP cannot bring up its GUI and, without -daemon, falls back to
+  // command-line mode which loads and then immediately terminates — so the API
+  // never binds. Daemon mode is what the scanner actually needs (it talks to
+  // the ZAP API, not the GUI).
+  const args = ['-daemon'];
   if (process.env.ZAP_PORT) args.push('-port', process.env.ZAP_PORT);
   if (process.env.ZAP_API_KEY) args.push('-config', `api.key=${process.env.ZAP_API_KEY}`);
   return args;
 }
 
+// Guards against a second launch while a previous one is still booting. The
+// daemon takes ~10-20s to bind its API; without this, an impatient re-click (or
+// the demo endpoint firing alongside zap/start) spawns a rival instance that
+// fights for the same port and home directory, and neither comes online.
+let lastZapLaunchAt = 0;
+const ZAP_LAUNCH_COOLDOWN_MS = 30000;
+
 function launchZapDesktop() {
   const zapPath = getZapLaunchPath();
+  const sinceLast = Date.now() - lastZapLaunchAt;
+  if (sinceLast < ZAP_LAUNCH_COOLDOWN_MS) {
+    console.log(`[api] ZAP launch skipped: previous launch ${Math.round(sinceLast / 1000)}s ago is still booting (launcher: ${zapPath})`);
+    return zapPath;
+  }
+  lastZapLaunchAt = Date.now();
+  console.log(`[api] launching ZAP daemon from: ${zapPath}`);
   launchWindowsGuiApp(zapPath, getZapLaunchArgs());
   return zapPath;
 }
@@ -695,7 +794,7 @@ router.post('/toolchain/zap/start', async (req, res) => {
 
     const zapPath = launchZapDesktop();
 
-    res.json({ message: 'ZAP Desktop launch requested. It may take 30-60 seconds for the API to become available.', zapPath });
+    res.json({ message: 'ZAP scanner engine starting (headless). The API usually comes online within 10-20 seconds — the status will update automatically.', zapPath });
   } catch (error) {
     console.error('[api] Unexpected error:', error);
     res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
