@@ -534,10 +534,19 @@ function launchWindowsGuiApp(executablePath, args = []) {
 
   // PowerShell single-quoted literals (escape internal single quotes by doubling).
   const psLit = (s) => `'${String(s).replace(/'/g, "''")}'`;
-  const psScript =
-    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create ` +
-    `-Arguments @{ CommandLine = ${psLit(commandLine)}; CurrentDirectory = ${psLit(workingDir)} }; ` +
-    `exit [int]$r.ReturnValue`;
+
+  // For a batch/console launcher (zap.bat) run it hidden (SW_HIDE = 0) so no
+  // stray console window pops up on the user's desktop — and so it can't be
+  // accidentally closed, which would kill the ZAP daemon running inside it.
+  // Real GUI executables (Docker Desktop) are left with their normal window.
+  const psScript = isBatch
+    ? `$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; ` +
+      `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create ` +
+      `-Arguments @{ CommandLine = ${psLit(commandLine)}; CurrentDirectory = ${psLit(workingDir)}; ProcessStartupInformation = $si }; ` +
+      `exit [int]$r.ReturnValue`
+    : `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create ` +
+      `-Arguments @{ CommandLine = ${psLit(commandLine)}; CurrentDirectory = ${psLit(workingDir)} }; ` +
+      `exit [int]$r.ReturnValue`;
 
   // Pass via -EncodedCommand (base64 UTF-16LE) to avoid all Node->PowerShell
   // quoting pitfalls with the embedded quotes/braces.
@@ -690,14 +699,48 @@ async function ensureLabContainer(lab) {
   return execFileSafe('docker', args, { timeout: 120000 });
 }
 
+// Dedicated ZAP home directory for the daemon this app manages. Kept separate
+// from ZAP's default (%USERPROFILE%\ZAP) so a ZAP the user opens manually from
+// the desktop can't collide with ours: ZAP refuses to start a second instance
+// against a home dir that's already in use, which otherwise makes our launch
+// die with "The home directory is already in use". Override with ZAP_HOME_DIR.
+function getZapHomeDir() {
+  if (process.env.ZAP_HOME_DIR) return process.env.ZAP_HOME_DIR;
+  const base = IS_WIN
+    ? (process.env.LOCALAPPDATA || process.env.USERPROFILE || process.cwd())
+    : (process.env.HOME || process.cwd());
+  return path.join(base, IS_WIN ? 'ZAP-NVMS' : '.ZAP-NVMS');
+}
+
+// ZAP writes a .homelock in its home dir and removes it on clean exit. A daemon
+// that was killed (crash, force-close, machine sleep) leaves the lock behind,
+// so the next launch fails. This is only ever called when ZAP is offline, so
+// any lock present is stale and safe to remove.
+function clearStaleZapLock() {
+  const home = getZapHomeDir();
+  try {
+    fs.mkdirSync(home, { recursive: true });
+    const lock = path.join(home, '.homelock');
+    if (fs.existsSync(lock)) {
+      fs.rmSync(lock, { force: true });
+      console.log(`[api] removed stale ZAP lock: ${lock}`);
+    }
+  } catch (err) {
+    console.warn(`[api] could not prepare ZAP home dir ${home}: ${err.message}`);
+  }
+}
+
 function getZapLaunchArgs() {
   // -daemon runs ZAP headless and keeps it running while serving the API. When
   // the server spawns ZAP without an interactive desktop (no window station),
   // ZAP cannot bring up its GUI and, without -daemon, falls back to
   // command-line mode which loads and then immediately terminates — so the API
   // never binds. Daemon mode is what the scanner actually needs (it talks to
-  // the ZAP API, not the GUI).
-  const args = ['-daemon'];
+  // the ZAP API, not the GUI). -dir isolates our home dir (see getZapHomeDir).
+  // -silent stops ZAP making unsolicited network calls (update/add-on checks)
+  // on startup — on a fresh home dir those checks otherwise stall the daemon for
+  // minutes before it binds the API ("There is/are N newer addons").
+  const args = ['-daemon', '-silent', '-dir', `"${getZapHomeDir()}"`];
   if (process.env.ZAP_PORT) args.push('-port', process.env.ZAP_PORT);
   if (process.env.ZAP_API_KEY) args.push('-config', `api.key=${process.env.ZAP_API_KEY}`);
   return args;
@@ -718,7 +761,8 @@ function launchZapDesktop() {
     return zapPath;
   }
   lastZapLaunchAt = Date.now();
-  console.log(`[api] launching ZAP daemon from: ${zapPath}`);
+  clearStaleZapLock();
+  console.log(`[api] launching ZAP daemon from: ${zapPath} (home: ${getZapHomeDir()})`);
   launchWindowsGuiApp(zapPath, getZapLaunchArgs());
   return zapPath;
 }
@@ -795,6 +839,29 @@ router.post('/toolchain/zap/start', async (req, res) => {
     const zapPath = launchZapDesktop();
 
     res.json({ message: 'ZAP scanner engine starting (headless). The API usually comes online within 10-20 seconds — the status will update automatically.', zapPath });
+  } catch (error) {
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
+  }
+});
+
+router.post('/toolchain/zap/stop', async (req, res) => {
+  try {
+    const zapStatus = await getZapStatus();
+    if (!zapStatus.online) {
+      return res.json({ message: 'ZAP is not running.', zap: zapStatus });
+    }
+
+    // Graceful shutdown via the ZAP API — this releases the home-dir lock
+    // cleanly, unlike killing the process. The call may error as ZAP tears down
+    // the connection mid-response; that still means the shutdown took effect.
+    try {
+      await zapApi('/JSON/core/action/shutdown/');
+    } catch (err) {
+      console.log(`[api] ZAP shutdown request completed (connection closed as it stopped): ${err.message}`);
+    }
+
+    res.json({ message: 'ZAP shutdown requested. It will go offline within a few seconds.' });
   } catch (error) {
     console.error('[api] Unexpected error:', error);
     res.status(500).json({ error: 'An internal server error occurred. Please try again.' });

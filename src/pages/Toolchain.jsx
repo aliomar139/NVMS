@@ -318,13 +318,17 @@ const Toolchain = () => {
                   Scanner Services
                 </h2>
                 <button
-                  onClick={() => runAction('zap', '/toolchain/zap/start')}
-                  disabled={!!actionLoading || zapOnline || zapStarting}
-                  className="px-3 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
-                  title={zapOnline ? 'ZAP API is already online' : zapStarting ? 'ZAP is starting — usually online within 10-20 seconds' : 'Start the ZAP scanner engine (headless daemon)'}
+                  onClick={() => zapOnline
+                    ? runAction('zap-stop', '/toolchain/zap/stop')
+                    : runAction('zap', '/toolchain/zap/start')}
+                  disabled={!!actionLoading || (zapStarting && !zapOnline)}
+                  className={`px-3 py-2 rounded-lg text-white text-xs font-bold disabled:opacity-50 flex items-center gap-2 ${zapOnline ? 'bg-rose-600 hover:bg-rose-700' : 'bg-primary hover:bg-primary/90'}`}
+                  title={zapOnline ? 'Stop the ZAP scanner engine' : zapStarting ? 'ZAP is starting — usually online within 10-20 seconds' : 'Start the ZAP scanner engine (headless daemon)'}
                 >
-                  <span className={`material-symbols-outlined text-[16px] ${(actionLoading === 'zap' || (zapStarting && !zapOnline)) ? 'animate-spin' : ''}`}>{zapStarting && !zapOnline ? 'progress_activity' : 'play_arrow'}</span>
-                  {zapOnline ? 'ZAP Online' : zapStarting ? 'Starting…' : 'Start ZAP'}
+                  <span className={`material-symbols-outlined text-[16px] ${(actionLoading === 'zap' || actionLoading === 'zap-stop' || (zapStarting && !zapOnline)) ? 'animate-spin' : ''}`}>
+                    {actionLoading === 'zap-stop' ? 'progress_activity' : zapOnline ? 'stop' : zapStarting ? 'progress_activity' : 'play_arrow'}
+                  </span>
+                  {actionLoading === 'zap-stop' ? 'Stopping…' : zapOnline ? 'Stop ZAP' : zapStarting ? 'Starting…' : 'Start ZAP'}
                 </button>
               </div>
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800">
