@@ -261,6 +261,13 @@ function execFileSafe(command, args = [], options = {}) {
   });
 }
 
+// Selectable lab targets for the ffuf-only Content Discovery profile. The UI
+// switch sends one of these keys; the backend maps it to the container's port.
+const FFUF_LAB_TARGETS = {
+  dvwa: { port: 8580, label: 'DVWA (port 8580)' },
+  juice: { port: 3001, label: 'OWASP Juice Shop (port 3001)' }
+};
+
 const WEB_ASSESSMENT_PROFILES = {
   'Quick Web Check': {
     profile: 'ZAP Quick Spider + Passive Alerts',
@@ -280,7 +287,13 @@ const WEB_ASSESSMENT_PROFILES = {
     zapActive: false,
     includeFfufFindings: true,
     urlLimit: 0,
-    spiderChildren: 0
+    spiderChildren: 0,
+    // ffuf-only discovery is tuned for DVWA (a classic multi-page app that
+    // returns real 200/301/403 responses per path). SPAs like Juice Shop
+    // answer 200 for every route, so restricting to DVWA's port keeps ffuf
+    // returning meaningful hits instead of noise or nothing.
+    restrictPorts: [8580],
+    restrictLabel: 'DVWA (port 8580)'
   },
   'Passive Web Review': {
     profile: 'ZAP Spider + Passive Alerts',
@@ -310,7 +323,10 @@ const WEB_ASSESSMENT_PROFILES = {
     zapActive: true,
     includeFfufFindings: true,
     urlLimit: 35,
-    spiderChildren: 12
+    spiderChildren: 12,
+    // The combined ffuf + ZAP lab demo targets OWASP Juice Shop only.
+    restrictPorts: [3001],
+    restrictLabel: 'OWASP Juice Shop (port 3001)'
   },
   'Full Web Assessment': {
     profile: 'ffuf Discovery + OWASP ZAP Active Scan',
@@ -375,6 +391,19 @@ router.get('/vulnerabilities', async (req, res) => {
   try {
     const vulns = await Vulnerability.find().populate('device_id').populate('scan_id').populate('policy_id');
     res.json(vulns);
+  } catch (error) {
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
+  }
+});
+
+router.delete('/vulnerabilities', requireAdmin, async (req, res) => {
+  try {
+    const result = await Vulnerability.deleteMany({});
+    res.json({
+      message: 'All findings deleted successfully.',
+      deletedCount: result.deletedCount || 0
+    });
   } catch (error) {
     console.error('[api] Unexpected error:', error);
     res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
@@ -767,6 +796,38 @@ function launchZapDesktop() {
   return zapPath;
 }
 
+// Make sure the ZAP API is reachable before a web assessment tries to drive it.
+// If ZAP is offline we launch the headless daemon (same path as the toolchain
+// endpoints) and poll until its API binds — it takes ~10-20s to come up. Without
+// this the runner's first ZAP call throws and the whole scan fails immediately,
+// which reads to the user as the scan "auto-cancelling". ffuf-only profiles skip
+// this entirely, which is why they keep working when ZAP is down.
+async function ensureZapOnline(scanId) {
+  let status = await getZapStatus();
+  if (status.online) return status;
+
+  const target = `${status.host}:${status.port}`;
+  const zapPath = launchZapDesktop();
+  await Scan.findByIdAndUpdate(scanId, {
+    $push: { live_logs: `[ZAP] API offline on ${target} — launching headless daemon (${zapPath}). Waiting for it to come online...` }
+  }).catch(() => {});
+
+  // Daemon needs ~10-20s to bind; poll up to 60s before giving up.
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    await wait(3000);
+    status = await getZapStatus();
+    if (status.online) {
+      await Scan.findByIdAndUpdate(scanId, {
+        $push: { live_logs: `[ZAP] Daemon online (ZAP ${status.version}) on ${target}.` }
+      }).catch(() => {});
+      return status;
+    }
+  }
+
+  throw new Error(`ZAP API did not come online on ${target} within 60s. Start OWASP ZAP (or the toolchain ZAP engine) and retry. Last error: ${status.error || 'unreachable'}`);
+}
+
 router.get('/toolchain/status', async (req, res) => {
   try {
     res.json(await getToolchainSnapshot());
@@ -1026,6 +1087,72 @@ router.post('/reports', async (req, res) => {
 });
 
 // Policies
+const isBlockingPolicy = (policy) => /^(Denied|Closed|Block|Blocked)$/i.test(policy.status || '');
+
+const policyMatchesPort = (policy, portInfo) => {
+  if (parseInt(policy.port, 10) !== parseInt(portInfo.port, 10)) return false;
+
+  const policyProtocol = (policy.protocol || '').toLowerCase();
+  const portProtocol = (portInfo.protocol || '').toLowerCase();
+  const service = (portInfo.service || '').toLowerCase();
+
+  return policyProtocol === portProtocol
+    || policyProtocol === service
+    || (service && service !== 'unknown' && policyProtocol.includes(service))
+    || (policyProtocol && policyProtocol !== 'unknown' && service.includes(policyProtocol));
+};
+
+const policyFindingCode = (policy) =>
+  `POLICY-${(policy.policy_id || policy._id.toString()).replace(/^#/, '')}-${policy.port}`;
+
+const policyCvss = (risk) => risk === 'Critical' ? 10.0
+  : risk === 'High' ? 7.5
+    : risk === 'Medium' ? 5.0 : 2.5;
+
+async function removePolicyFindings(policy) {
+  const legacyCode = `POLICY-${policy.port}-${(policy.protocol || '').toUpperCase()}`;
+  await Vulnerability.deleteMany({
+    $or: [
+      { policy_id: policy._id },
+      { cve_id: policyFindingCode(policy) },
+      { cve_id: legacyCode }
+    ]
+  });
+}
+
+async function applyPolicyToExistingDevices(policy) {
+  // Reconcile rather than append so changing a policy never leaves stale alerts.
+  await removePolicyFindings(policy);
+  if (!isBlockingPolicy(policy)) return 0;
+
+  const devices = await Device.find({ 'open_ports.0': { $exists: true } });
+  const findings = [];
+
+  for (const device of devices) {
+    const matchingPort = (device.open_ports || []).find(portInfo => policyMatchesPort(policy, portInfo));
+    if (!matchingPort) continue;
+
+    findings.push({
+      scan_id: null,
+      device_id: device._id,
+      policy_id: policy._id,
+      title: `[${policy.policy_id}] Policy Violation: Port ${matchingPort.port} Open`,
+      cve_id: policyFindingCode(policy),
+      severity_level: policy.violation_risk_level || 'High',
+      cvss_score: policyCvss(policy.violation_risk_level || 'High'),
+      port: matchingPort.port,
+      protocol: matchingPort.protocol || policy.protocol,
+      service_name: matchingPort.service || 'Unknown',
+      description: `Port ${matchingPort.port} (${matchingPort.protocol || policy.protocol}) is open but policy requires it to be ${policy.status}.`,
+      evidence: `Re-evaluated from the latest stored device port listing. Matches policy ID ${policy.policy_id}.`,
+      remediation: `Close or filter port ${matchingPort.port} on ${device.ip_address} to comply with the security policy.`
+    });
+  }
+
+  if (findings.length > 0) await Vulnerability.insertMany(findings);
+  return findings.length;
+}
+
 router.get('/policies', async (req, res) => {
   try {
     const policies = await Policy.find();
@@ -1046,6 +1173,7 @@ router.post('/policies', requireAdmin, async (req, res) => {
     
     const newPolicy = new Policy(req.body);
     await newPolicy.save();
+    await applyPolicyToExistingDevices(newPolicy);
     res.status(201).json(newPolicy);
   } catch (error) {
     console.error('[api] Unexpected error:', error);
@@ -1079,59 +1207,8 @@ router.put('/policies/:id', requireAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Policy not found.' });
     }
 
-    // Clean up vulnerabilities associated with the old policy values
-    await Vulnerability.deleteMany({
-      cve_id: `POLICY-${oldPolicy.port}-${oldPolicy.protocol.toUpperCase()}`
-    });
-
-    // If the new policy is NOT Denied, ensure those are removed as well
-    if (!/^(Denied|Closed|Block|Blocked)$/i.test(updatedPolicy.status)) {
-      await Vulnerability.deleteMany({
-        cve_id: `POLICY-${updatedPolicy.port}-${updatedPolicy.protocol.toUpperCase()}`
-      });
-    } else {
-      // If it IS Denied, retroactively apply this to existing devices that have this port open
-      const affectedDevices = await Device.find({
-        'open_ports': {
-          $elemMatch: {
-            port: updatedPolicy.port,
-            protocol: { $regex: new RegExp(`^${updatedPolicy.protocol}$`, 'i') }
-          }
-        }
-      });
-
-      const newVulns = [];
-      for (const device of affectedDevices) {
-        const existingVuln = await Vulnerability.findOne({
-          device_id: device._id,
-          cve_id: `POLICY-${updatedPolicy.port}-${updatedPolicy.protocol.toUpperCase()}`
-        });
-
-        if (!existingVuln) {
-          const portInfo = device.open_ports.find(p => p.port === updatedPolicy.port && p.protocol.toLowerCase() === updatedPolicy.protocol.toLowerCase());
-          newVulns.push({
-            scan_id: null,
-            device_id: device._id,
-            title: `Policy Violation: Port ${updatedPolicy.port} Open`,
-            cve_id: `POLICY-${updatedPolicy.port}-${updatedPolicy.protocol.toUpperCase()}`,
-            severity_level: updatedPolicy.violation_risk_level || 'High',
-            cvss_score: updatedPolicy.violation_risk_level === 'Critical' ? 10.0
-                      : updatedPolicy.violation_risk_level === 'High'     ? 7.5
-                      : updatedPolicy.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
-            port: updatedPolicy.port,
-            protocol: updatedPolicy.protocol,
-            service_name: portInfo ? portInfo.service : 'Unknown',
-            description: `The port ${updatedPolicy.port} (${updatedPolicy.protocol}) is open but your security policy dictates it should be ${updatedPolicy.status}.`,
-            evidence: `Detected from latest device port scan. Matches policy ID ${updatedPolicy.policy_id}.`,
-            remediation: `Close or filter port ${updatedPolicy.port} on the device (${device.ip_address}) to comply with your organization's security policies.`
-          });
-        }
-      }
-
-      if (newVulns.length > 0) {
-        await Vulnerability.insertMany(newVulns);
-      }
-    }
+    await removePolicyFindings(oldPolicy);
+    await applyPolicyToExistingDevices(updatedPolicy);
 
     res.json(updatedPolicy);
   } catch (error) {
@@ -1147,10 +1224,8 @@ router.delete('/policies/:id', requireAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Policy not found.' });
     }
 
-    // Since the policy is deleted, remove any policy violations associated with it
-    await Vulnerability.deleteMany({
-      cve_id: `POLICY-${deletedPolicy.port}-${deletedPolicy.protocol.toUpperCase()}`
-    });
+    // Since the policy is deleted, remove any policy violations associated with it.
+    await removePolicyFindings(deletedPolicy);
 
     res.json({ message: 'Policy deleted successfully.' });
   } catch (error) {
@@ -1294,7 +1369,7 @@ router.post('/scans/nuclei/start', async (req, res) => {
 router.post('/scans/web-assessment/start', async (req, res) => {
   try {
     debugLog(`POST /scans/web-assessment/start target=${req.body?.target} type=${req.body?.scanType}`);
-    const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds } = req.body;
+    const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds, ffufTarget } = req.body;
 
     if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
       return res.status(400).json({ error: 'Selected devices are required for a web assessment.' });
@@ -1320,7 +1395,8 @@ router.post('/scans/web-assessment/start', async (req, res) => {
       selectedDeviceIds,
       scanType,
       intensity,
-      target
+      target,
+      ffufTarget
     });
 
     res.status(201).json({
@@ -2700,11 +2776,32 @@ async function runWebAssessmentScan(scanId, payload) {
       $push: { live_logs: `[SYS] Loaded ${devices.length} selected device(s).` }
     });
 
+    // Some profiles are pinned to a specific lab environment (by port) so the
+    // combined ffuf + ZAP lab demo and the ffuf-only content discovery run
+    // against the app they are tuned for instead of every discovered web port.
+    let restrictPorts = Array.isArray(profile.restrictPorts) ? profile.restrictPorts : null;
+    let restrictLabel = profile.restrictLabel;
+
+    // The ffuf-only Content Discovery profile exposes a UI switch to flip its
+    // target between the two lab apps.
+    if (payload.scanType === 'Content Discovery' && FFUF_LAB_TARGETS[payload.ffufTarget]) {
+      const chosen = FFUF_LAB_TARGETS[payload.ffufTarget];
+      restrictPorts = [chosen.port];
+      restrictLabel = chosen.label;
+    }
+
+    if (restrictPorts) {
+      await Scan.findByIdAndUpdate(scanId, {
+        $push: { live_logs: `[SYS] ${profile.profile} is restricted to ${restrictLabel || restrictPorts.join(', ')}.` }
+      });
+    }
+
     const targetContext = new Map();
     for (const device of devices) {
       const openPorts = device.open_ports || [];
       for (const portInfo of openPorts) {
         if (!isWebPort(portInfo.port, portInfo.service)) continue;
+        if (restrictPorts && !restrictPorts.includes(parseInt(portInfo.port, 10))) continue;
         const url = buildWebTargetUrl(device.ip_address, portInfo.port, portInfo.service);
         targetContext.set(url, {
           deviceId: device._id,
@@ -2717,7 +2814,7 @@ async function runWebAssessmentScan(scanId, payload) {
 
     if (targetContext.size === 0 && payload.target && /^https?:\/\//i.test(payload.target)) {
       const port = parseTargetPort(payload.target);
-      targetContext.set(payload.target.replace(/\/$/, ''), {
+      if (!restrictPorts || restrictPorts.includes(port)) targetContext.set(payload.target.replace(/\/$/, ''), {
         deviceId: devices[0]._id,
         port,
         protocol: payload.target.startsWith('https') ? 'https' : 'http',
@@ -2727,6 +2824,9 @@ async function runWebAssessmentScan(scanId, payload) {
 
     const baseTargets = Array.from(targetContext.keys());
     if (baseTargets.length === 0) {
+      if (restrictPorts) {
+        throw new Error(`${profile.profile} only runs against ${restrictLabel || `port ${restrictPorts.join('/')}`}. Select a device exposing that port (e.g. the lab container) and try again.`);
+      }
       throw new Error('Selected devices have no discovered web ports. Run a discovery scan first or select assets with HTTP/HTTPS ports.');
     }
 
@@ -2811,7 +2911,7 @@ async function runWebAssessmentScan(scanId, payload) {
         $push: { live_logs: `[ZAP] Sending ${zapTargets.length} URL(s) to OWASP ZAP. Make sure ZAP is running on ${process.env.ZAP_API_URL || `http://${process.env.ZAP_HOST || '127.0.0.1'}:${process.env.ZAP_PORT || '8090'}`}.` }
       });
 
-      await zapApi('/JSON/core/view/version/');
+      await ensureZapOnline(scanId);
 
       for (const targetUrl of zapTargets) {
         await zapApiOrLog(
@@ -3590,29 +3690,23 @@ router.get('/dashboard/compliance', async (req, res) => {
     devices.forEach(device => {
       let isCompliant = true;
       
-      // A device is non-compliant if it violates ANY policy
+      // A device is non-compliant if it violates ANY policy.
       for (const policy of policies) {
-        if (policy.status === 'Closed') {
+        if (isBlockingPolicy(policy)) {
           // Policy says: PORT MUST BE CLOSED
           // If the device has it OPEN -> Violation
-          const hasOpenPort = device.open_ports.some(p => 
-            parseInt(p.port) === parseInt(policy.port) && 
-            p.protocol?.toLowerCase() === policy.protocol?.toLowerCase()
-          );
+          const hasOpenPort = (device.open_ports || []).some(portInfo => policyMatchesPort(policy, portInfo));
           
           if (hasOpenPort) {
             isCompliant = false;
             break;
           }
-        } else if (policy.status === 'Open') {
+        } else if (/^Open$/i.test(policy.status || '')) {
           // Policy says: PORT MUST BE OPEN 
           // If the device DOES NOT have it OPEN -> Violation
-          const hasOpenPort = device.open_ports.some(p => 
-            parseInt(p.port) === parseInt(policy.port) && 
-            p.protocol?.toLowerCase() === policy.protocol?.toLowerCase()
-          );
+          const hasOpenPort = (device.open_ports || []).some(portInfo => policyMatchesPort(policy, portInfo));
           
-          if (!hasOpenPort && device.open_ports.length > 0) { // Only penalize if we actually scanned it
+          if (!hasOpenPort && (device.open_ports || []).length > 0) { // Only penalize if we actually scanned it
             isCompliant = false;
             break;
           }

@@ -8,6 +8,8 @@ const ScanConfiguration = () => {
   const [scanType, setScanType] = useState(localStorage.getItem('vscan_type') || 'quick');
   const [intensity, setIntensity] = useState(localStorage.getItem('vscan_intensity') || 'standard');
   const [engine, setEngine] = useState(localStorage.getItem('vscan_engine') || 'nuclei');
+  // Which lab app the ffuf-only Content Discovery scan targets ('dvwa' | 'juice').
+  const [ffufTarget, setFfufTarget] = useState(localStorage.getItem('vscan_ffuf_target') || 'dvwa');
   const [isSmartScan, setIsSmartScan] = useState(true);
   const [selectedDevices, setSelectedDevices] = useState([]);
   const [devices, setDevices] = useState([]);
@@ -24,7 +26,8 @@ const ScanConfiguration = () => {
     localStorage.setItem('vscan_type', scanType);
     localStorage.setItem('vscan_intensity', intensity);
     localStorage.setItem('vscan_engine', engine);
-  }, [scanType, intensity, engine]);
+    localStorage.setItem('vscan_ffuf_target', ffufTarget);
+  }, [scanType, intensity, engine, ffufTarget]);
 
   useEffect(() => {
     const nucleiTypes = ['quick', 'web', 'network', 'exposures', 'cve', 'dvwa', 'juice', 'full'];
@@ -121,11 +124,13 @@ const ScanConfiguration = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div className="lg:col-span-2 flex flex-col gap-6 min-w-0">
           <ScanTypeSelector
-            scanType={scanType} 
-            onScanTypeChange={setScanType} 
+            scanType={scanType}
+            onScanTypeChange={setScanType}
             devices={devices}
             selectedDevices={selectedDevices}
             engine={engine}
+            ffufTarget={ffufTarget}
+            onFfufTargetChange={setFfufTarget}
           />
           <TargetSelection
             devices={devices}
@@ -149,6 +154,7 @@ const ScanConfiguration = () => {
             devices={devices}
             isSmartScan={isSmartScan}
             engine={engine}
+            ffufTarget={ffufTarget}
           />
           <OngoingActivity engine={engine} />
         </div>

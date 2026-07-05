@@ -222,6 +222,7 @@ const FindingDetailPanel = ({ finding, onClose, onStatusChange }) => {
 
 const FindingsCenter = () => {
   const navigate = useNavigate();
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -234,6 +235,8 @@ const FindingsCenter = () => {
   const [engineFilter, setEngineFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
 
   const fetchFindings = async () => {
     setLoading(true);
@@ -372,6 +375,28 @@ const FindingsCenter = () => {
     }
   };
 
+  const deleteAllFindings = async () => {
+    setIsDeletingAll(true);
+    setError(null);
+    try {
+      const response = await fetch('http://localhost:5000/api/data/vulnerabilities', {
+        method: 'DELETE'
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Failed to delete all findings');
+
+      setFindings([]);
+      setSelectedIds([]);
+      setSelectedFinding(null);
+      setCurrentPage(1);
+      setShowDeleteAllModal(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsDeletingAll(false);
+    }
+  };
+
   const toggleSelection = (id) => {
     setSelectedIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
   };
@@ -399,6 +424,17 @@ const FindingsCenter = () => {
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
+          {user.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => setShowDeleteAllModal(true)}
+              disabled={findings.length === 0}
+              className="inline-flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
+              <span className="hidden sm:inline">Delete All</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={fetchFindings}
@@ -676,6 +712,48 @@ const FindingsCenter = () => {
           onClose={() => setSelectedFinding(null)}
           onStatusChange={updateFindingStatus}
         />
+      )}
+
+      {showDeleteAllModal && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-fade-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-all-findings-title"
+            className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-slate-200 dark:border-slate-700"
+          >
+            <div className="flex flex-col items-center text-center gap-4">
+              <div className="size-16 rounded-full bg-red-500/10 flex items-center justify-center text-red-500 mb-2">
+                <span className="material-symbols-outlined text-3xl">delete_forever</span>
+              </div>
+              <h2 id="delete-all-findings-title" className="text-xl font-bold text-slate-900 dark:text-white">
+                Delete All Findings?
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                This will permanently remove <strong className="text-slate-900 dark:text-white">all {findings.length} findings</strong> from the database. Existing scans and devices will remain. This action <strong className="text-red-500">cannot be undone</strong>.
+              </p>
+              <div className="flex gap-3 w-full mt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteAllModal(false)}
+                  disabled={isDeletingAll}
+                  className="flex-1 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteAllFindings}
+                  disabled={isDeletingAll}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-red-500 px-3.5 py-2.5 text-sm font-semibold text-white hover:bg-red-600 shadow-sm shadow-red-500/25 disabled:opacity-50 transition-colors"
+                >
+                  {isDeletingAll && <span className="material-symbols-outlined text-[16px] animate-spin">progress_activity</span>}
+                  {isDeletingAll ? 'Deleting...' : 'Delete All'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

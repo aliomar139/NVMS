@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useScan } from '../../context/ScanContext';
 
-const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, devices, isSmartScan, engine = 'nuclei' }) => {
+const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, devices, isSmartScan, engine = 'nuclei', ffufTarget = 'dvwa' }) => {
   const [triggering, setTriggering] = useState(false);
   const [launchedScanId, setLaunchedScanId] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -101,7 +101,8 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
           triggeredBy: userId,
           triggeredByEmail: userObj ? userObj.email : null,
           smartMode: isSmartScan,
-          selectedDeviceIds: selectedDevices
+          selectedDeviceIds: selectedDevices,
+          ffufTarget: ffufTarget
         })
       });
       
