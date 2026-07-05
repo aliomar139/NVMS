@@ -124,7 +124,7 @@ const Input = ({ icon, type, value, onChange, placeholder, id, required, autoCom
       placeholder={placeholder}
       required={required}
       autoComplete={autoComplete}
-      className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
+      className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
     />
   </div>
 );
@@ -297,12 +297,7 @@ const Login = () => {
 
   /* ── render ── */
   return (
-    <div className="relative h-[100dvh] overflow-hidden flex flex-col bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100">
-      {/* soft aurora glow (decorative, non-interactive) */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 -left-24 w-[38rem] h-[38rem] rounded-full bg-primary/20 dark:bg-primary/25 blur-[130px]" />
-        <div className="absolute top-1/3 -right-28 w-[34rem] h-[34rem] rounded-full bg-sky-400/15 dark:bg-indigo-500/20 blur-[130px]" />
-      </div>
+    <div className="relative h-[100dvh] overflow-hidden flex flex-col bg-background-light dark:bg-slate-900 text-slate-900 dark:text-slate-100">
       {/* decorative hairline grid backdrop (theme-aware, non-interactive) */}
       <div
         aria-hidden="true"
@@ -317,7 +312,7 @@ const Login = () => {
       />
 
       {/* ── sticky top bar: brand (stays visible while the card scrolls) + theme toggle ── */}
-      <header className="relative z-20 shrink-0 flex items-center justify-between h-16 px-5 sm:px-8 border-b border-slate-200/70 dark:border-slate-800/70 bg-background-light/70 dark:bg-background-dark/70 backdrop-blur-md">
+      <header className="relative z-20 shrink-0 flex items-center justify-between h-16 px-5 sm:px-8 border-b border-slate-200/70 dark:border-slate-700/70 bg-background-light/70 dark:bg-slate-900/70 backdrop-blur-md">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-sm shadow-primary/30">
             <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 48 48" aria-hidden="true">
@@ -344,7 +339,7 @@ const Login = () => {
           <div className="w-full max-w-[420px]">
 
             {/* ── card ── */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/[0.04] dark:shadow-black/30 p-7 sm:p-8">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl shadow-slate-900/[0.04] dark:shadow-black/30 p-7 sm:p-8">
 
               {/* ── LOGIN FORM ── */}
               {tab === 'login' && (
@@ -383,7 +378,7 @@ const Login = () => {
                           value={loginData.password}
                           onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
                           autoComplete="current-password"
-                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
+                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
                           placeholder="••••••••" required
                         />
                         <button type="button" onClick={() => setShowLoginPw(!showLoginPw)}
@@ -466,7 +461,7 @@ const Login = () => {
                           value={signupData.password}
                           onChange={(e) => setSignupData({ ...signupData, password: e.target.value })}
                           autoComplete="new-password"
-                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
+                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
                           placeholder="••••••••" required minLength={8} />
                         <button type="button" onClick={() => setShowSignupPw(!showSignupPw)}
                           className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
@@ -486,7 +481,7 @@ const Login = () => {
                           value={signupData.confirm}
                           onChange={(e) => setSignupData({ ...signupData, confirm: e.target.value })}
                           autoComplete="new-password"
-                          className={`w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none ${
+                          className={`w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-900/60 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none ${
                             signupData.confirm && signupData.confirm !== signupData.password
                               ? 'border-red-400 dark:border-red-500'
                               : 'border-slate-200 dark:border-slate-700'
