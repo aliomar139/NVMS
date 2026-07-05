@@ -10,11 +10,20 @@ const InputField = ({ label, helper, children }) => (
   </div>
 );
 
+const SectionLabel = ({ children }) => (
+  <div className="flex items-center gap-3">
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
+      {children}
+    </h2>
+    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+  </div>
+);
+
 const CustomToggle = ({ checked, onChange, label, description }) => (
-  <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/50">
+  <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60">
     <div className="flex flex-col pr-4">
-      <span className="text-sm font-bold text-slate-800 dark:text-slate-100">{label}</span>
-      {description && <span className="text-xs text-slate-500 font-medium">{description}</span>}
+      <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{label}</span>
+      {description && <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{description}</span>}
     </div>
     <button 
       onClick={onChange}
@@ -290,16 +299,16 @@ const Settings = () => {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto flex flex-col gap-6 animate-in fade-in duration-500">
-      
+    <div className="max-w-7xl mx-auto space-y-8 animate-fade-in">
+
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">Settings</h1>
-        <p className="text-slate-500 dark:text-slate-400 font-medium mt-1">Manage your account, preferences, and system configurations.</p>
+        <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white">Settings</h1>
+        <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Manage your account, preferences, and system configurations.</p>
       </div>
 
       {/* Main Layout Grid */}
-      <div className="flex flex-col md:flex-row gap-8 items-start mt-4">
+      <div className="flex flex-col md:flex-row gap-8 items-start">
         
         {/* Sidebar Nav */}
         <div className="w-full md:w-64 flex-shrink-0 flex flex-col gap-2">
@@ -307,10 +316,10 @@ const Settings = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center justify-start gap-3 px-5 py-3.5 rounded-2xl font-bold transition-all duration-200 ${
+              className={`flex items-center justify-start gap-3 px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors ${
                 activeTab === tab.id 
-                  ? 'bg-primary text-white shadow-lg shadow-primary/20 scale-[1.02]' 
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <span className="material-symbols-outlined text-[20px]">{tab.icon}</span>
@@ -320,12 +329,9 @@ const Settings = () => {
         </div>
 
         {/* Content Panel */}
-        <div className="flex-1 w-full bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden relative min-h-[500px]">
-          
-          {/* Subtle background glow */}
-          <div className="absolute -top-32 -right-32 w-96 h-96 bg-primary/5 rounded-full blur-3xl pointer-events-none"></div>
+        <div className="flex-1 w-full rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden relative min-h-[500px]">
 
-          <div className="p-8 relative z-10">
+          <div className="p-6">
             
             {/* --- TAB CONTENT: PROFILE --- */}
             {activeTab === 'profile' && (
@@ -335,37 +341,37 @@ const Settings = () => {
                   Profile
                 </h2>
 
-                <div className="flex items-center gap-5 p-6 bg-slate-50 dark:bg-slate-800/40 rounded-3xl border border-slate-200 dark:border-slate-700/50 mb-8">
-                  <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
+                <div className="flex items-center gap-5 p-6 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-700/60 mb-8">
+                  <div className="w-16 h-16 rounded-xl bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
                     <span className="material-symbols-outlined text-3xl">person</span>
                   </div>
                   <div>
-                    <h3 className="text-lg font-black text-slate-900 dark:text-white">{user.name}</h3>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">{user.name}</h3>
                     <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{user.email}</p>
-                    <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-bold uppercase tracking-wider rounded-lg border border-primary/20">
+                    <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-semibold uppercase tracking-wider rounded-lg border border-primary/20">
                       {user.role} role
                     </span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/50">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Last Session</p>
+                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Last Session</p>
                     <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.previous_session_at)}</p>
                   </div>
-                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/50">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Current Login</p>
+                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Current Login</p>
                     <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.last_session_at)}</p>
                   </div>
-                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/50">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Environment</p>
+                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Environment</p>
                     <p className={`text-sm font-bold mt-1 ${user.environment_setup_completed || user.environment_setup_required !== true ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
                       {user.environment_setup_completed || user.environment_setup_required !== true ? 'Ready' : 'Setup required'}
                     </p>
                   </div>
                 </div>
 
-                <div className="max-w-md p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/50 flex items-start gap-3">
+                <div className="max-w-md p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 flex items-start gap-3">
                   <span className="material-symbols-outlined text-slate-400 mt-0.5">lock</span>
                   <p className="text-sm text-slate-500 dark:text-slate-400">
                     To change your password, go to <span className="font-semibold text-slate-700 dark:text-slate-300">My Account</span>.
@@ -388,7 +394,7 @@ const Settings = () => {
                       <select 
                         value={scanSettings.defaultScanType}
                         onChange={(e) => setScanSettings({...scanSettings, defaultScanType: e.target.value})}
-                        className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none font-bold text-slate-700 dark:text-slate-200"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-bold text-slate-700 dark:text-slate-200"
                       >
                         <option value="Quick">Quick Scan (Ping Sweep)</option>
                         <option value="Full">Full Discovery Scan</option>
@@ -403,7 +409,7 @@ const Settings = () => {
                       type="text" 
                       value={scanSettings.targetRange}
                       onChange={(e) => setScanSettings({...scanSettings, targetRange: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-mono text-sm"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-mono text-sm"
                     />
                   </InputField>
 
@@ -413,7 +419,7 @@ const Settings = () => {
                         type="number" 
                         value={scanSettings.timeout}
                         onChange={(e) => setScanSettings({...scanSettings, timeout: parseInt(e.target.value)})}
-                        className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-bold text-center"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-bold text-center"
                       />
                     </InputField>
                     <InputField label="Thread Concurrency">
@@ -421,14 +427,14 @@ const Settings = () => {
                         type="number" 
                         value={scanSettings.maxConcurrentScans}
                         onChange={(e) => setScanSettings({...scanSettings, maxConcurrentScans: parseInt(e.target.value)})}
-                        className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-bold text-center"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-bold text-center"
                       />
                     </InputField>
                   </div>
 
-                  <button 
+                  <button
                     onClick={handleSaveScanPreferences}
-                    className="mt-6 bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary/20"
+                    className="mt-6 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25"
                   >
                     <span className="material-symbols-outlined text-sm">save</span>
                     Save Scan Config
@@ -447,9 +453,9 @@ const Settings = () => {
 
                 <div className="flex flex-col gap-10">
                   {/* User Personal Preferences */}
-                  <div className="max-w-md flex flex-col gap-4">
-                    <h3 className="font-bold text-slate-800 dark:text-slate-200 pb-2 border-b border-slate-200 dark:border-slate-800">My Alert Preferences</h3>
-                    
+                  <section className="max-w-md flex flex-col gap-4">
+                    <SectionLabel>My Alert Preferences</SectionLabel>
+
                     <CustomToggle 
                       label="Enable Email Notifications"
                       description="Master switch for all scan emails."
@@ -478,24 +484,21 @@ const Settings = () => {
                       />
                     </div>
 
-                    <button 
+                    <button
                       onClick={handleSaveNotificationPrefs}
-                      className="mt-2 bg-primary hover:bg-primary/90 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary/20 w-fit"
+                      className="mt-2 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 w-fit"
                     >
                       <span className="material-symbols-outlined text-sm">save</span>
                       Save Preferences
                     </button>
-                  </div>
+                  </section>
 
                   {/* Admin SMTP Config */}
                   {user.role === 'admin' && (
-                    <div className="max-w-xl flex flex-col gap-4 mt-6">
-                      <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-                        <span className="material-symbols-outlined text-amber-500">admin_panel_settings</span>
-                        <h3 className="font-bold text-slate-800 dark:text-slate-200">Global SMTP Configuration (Admin)</h3>
-                      </div>
-                      
-                      <p className="text-sm text-slate-500 mb-2">Configure the backend email server allowing CyberGuard to dispatch alerts.</p>
+                    <section className="max-w-xl flex flex-col gap-4 mt-6">
+                      <SectionLabel>Global SMTP Configuration (Admin)</SectionLabel>
+
+                      <p className="text-sm text-slate-500 dark:text-slate-400 -mt-1">Configure the backend email server allowing CyberGuard to dispatch alerts.</p>
                       
                       <CustomToggle 
                         label="Enable Custom SMTP Server" 
@@ -505,7 +508,7 @@ const Settings = () => {
                       />
 
                       {systemConfig.smtp.enabled && (
-                        <div className="grid grid-cols-2 gap-4 mt-4 p-6 border border-slate-200 dark:border-slate-700/50 rounded-2xl bg-white/50 dark:bg-slate-900/30">
+                        <div className="grid grid-cols-2 gap-4 mt-4 p-6 border border-slate-200 dark:border-slate-700/60 rounded-xl bg-slate-50 dark:bg-slate-900/30">
                           <InputField label="SMTP Provider / Host">
                             <div className="relative">
                               <select 
@@ -532,7 +535,7 @@ const Settings = () => {
                                     setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: '', port: 587, secure: false } });
                                   }
                                 }}
-                                className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none text-slate-700 dark:text-slate-200"
+                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none text-slate-700 dark:text-slate-200"
                               >
                                 <option value="custom">Custom Server...</option>
                                 <option value="smtp.gmail.com">Google (Gmail / Workspace)</option>
@@ -549,7 +552,7 @@ const Settings = () => {
                                 placeholder="Enter custom SMTP host..."
                                 value={systemConfig.smtp.host}
                                 onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: e.target.value } })}
-                                className="w-full mt-3 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all placeholder-slate-400"
+                                className="w-full mt-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors placeholder-slate-400"
                               />
                             )}
                           </InputField>
@@ -560,7 +563,7 @@ const Settings = () => {
                               value={systemConfig.smtp.port}
                               disabled={['smtp.gmail.com', 'smtp.office365.com', 'smtp.mail.yahoo.com', 'smtp.sendgrid.net', 'smtp.mailgun.org'].includes(systemConfig.smtp.host)}
                               onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, port: parseInt(e.target.value) } })}
-                              className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-800"
+                              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-800"
                             />
                           </InputField>
                           <div className="col-span-2">
@@ -570,7 +573,7 @@ const Settings = () => {
                                 placeholder="alerts@mycompany.com"
                                 value={systemConfig.smtp.user}
                                 onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, user: e.target.value } })}
-                                className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors"
                               />
                             </InputField>
                           </div>
@@ -581,7 +584,7 @@ const Settings = () => {
                                 placeholder="••••••••"
                                 value={systemConfig.smtp.password}
                                 onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, password: e.target.value } })}
-                                className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors"
                               />
                             </InputField>
                           </div>
@@ -603,9 +606,9 @@ const Settings = () => {
                             </InputField>
                           </div>
                           <div className="col-span-2 border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
-                            <button 
+                            <button
                               onClick={handleSaveSystemConfig}
-                              className="bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-6 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
+                              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 transition-colors shadow-sm shadow-amber-500/25"
                             >
                               <span className="material-symbols-outlined text-sm">cloud_upload</span>
                               Save SMTP Network Setup
@@ -613,7 +616,7 @@ const Settings = () => {
                           </div>
                         </div>
                       )}
-                    </div>
+                    </section>
                   )}
                 </div>
               </div>
@@ -645,7 +648,7 @@ const Settings = () => {
                       type="text" 
                       value={generalSettings.systemName}
                       onChange={(e) => setGeneralSettings({...generalSettings, systemName: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-semibold"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold"
                     />
                   </InputField>
 
@@ -654,7 +657,7 @@ const Settings = () => {
                       type="text" 
                       value={generalSettings.organizationName}
                       onChange={(e) => setGeneralSettings({...generalSettings, organizationName: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all font-semibold"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold"
                     />
                   </InputField>
 
@@ -670,7 +673,7 @@ const Settings = () => {
                           <select 
                             value={systemConfig.dataRetention.scanHistoryDays}
                             onChange={(e) => setSystemConfig({ ...systemConfig, dataRetention: { scanHistoryDays: parseInt(e.target.value) } })}
-                            className="w-full bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700/50 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all appearance-none font-bold text-amber-600 dark:text-amber-500"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-bold text-amber-600 dark:text-amber-500"
                           >
                             <option value={0}>Never Delete (Keep Forever)</option>
                             <option value={30}>30 Days</option>
@@ -682,9 +685,9 @@ const Settings = () => {
                         </div>
                       </InputField>
 
-                      <button 
+                      <button
                         onClick={handleSaveSystemConfig}
-                        className="mt-2 bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 w-fit"
+                        className="mt-2 inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 transition-colors shadow-sm shadow-amber-500/25 w-fit"
                       >
                         <span className="material-symbols-outlined text-sm">security_update_good</span>
                         Save System Rules
@@ -707,16 +710,16 @@ const Settings = () => {
                 <div className="flex flex-col gap-10 max-w-2xl">
                   
                   {/* Backup and Restore */}
-                  <div>
-                    <h3 className="text-sm uppercase tracking-wider font-black text-slate-500 mb-4">Backup & Restore</h3>
+                  <section className="space-y-4">
+                    <SectionLabel>Backup & Restore</SectionLabel>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      
-                      <button 
+
+                      <button
                         onClick={handleExportData}
                         disabled={isExporting || isImporting}
-                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-3xl hover:border-primary dark:hover:border-primary transition-all disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
+                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm hover:border-primary dark:hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
                       >
-                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
+                        <div className="w-11 h-11 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
                           <span className="material-symbols-outlined text-2xl group-hover:-translate-y-1 transition-transform">
                             {isExporting ? 'hourglass_empty' : 'cloud_download'}
                           </span>
@@ -729,12 +732,12 @@ const Settings = () => {
 
                       <input type="file" accept=".json" ref={fileInputRef} onChange={handleImportData} className="hidden" />
                       
-                      <button 
+                      <button
                         onClick={() => fileInputRef.current?.click()}
                         disabled={isExporting || isImporting}
-                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-3xl hover:border-primary dark:hover:border-primary transition-all disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
+                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm hover:border-primary dark:hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
                       >
-                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
+                        <div className="w-11 h-11 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
                           <span className="material-symbols-outlined text-2xl group-hover:-translate-y-1 transition-transform">
                             {isImporting ? 'hourglass_empty' : 'cloud_upload'}
                           </span>
@@ -746,16 +749,19 @@ const Settings = () => {
                       </button>
 
                     </div>
-                  </div>
+                  </section>
 
                   {/* Danger Zone */}
-                  <div>
-                    <h3 className="text-sm uppercase tracking-wider font-black text-red-500 mb-4 flex items-center gap-2">
-                      <span className="material-symbols-outlined text-sm">warning</span>
-                      Danger Zone
-                    </h3>
-                    
-                    <div className="p-6 bg-red-50/50 dark:bg-red-900/10 border border-red-200 dark:border-red-900/30 rounded-3xl flex flex-col md:flex-row items-center justify-between gap-6">
+                  <section className="space-y-4">
+                    <div className="flex items-center gap-3">
+                      <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-red-500 shrink-0 flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-sm">warning</span>
+                        Danger Zone
+                      </h2>
+                      <div className="h-px flex-1 bg-red-200 dark:bg-red-900/40" />
+                    </div>
+
+                    <div className="p-6 bg-red-50/50 dark:bg-red-900/10 border border-red-200 dark:border-red-900/30 rounded-xl flex flex-col md:flex-row items-center justify-between gap-6">
                       <div>
                         <h4 className="font-bold text-red-700 dark:text-red-400">Wipe All System Data</h4>
                         <p className="text-xs text-red-600/70 dark:text-red-400/70 mt-1 max-w-sm">
@@ -764,21 +770,21 @@ const Settings = () => {
                       </div>
                       
                       {user.role === 'admin' ? (
-                        <button 
+                        <button
                           onClick={handleClearDatabase}
-                          className="flex-shrink-0 bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-6 rounded-xl transition-colors shadow-lg shadow-red-500/20 whitespace-nowrap"
+                          className="flex-shrink-0 inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 transition-colors shadow-sm shadow-red-500/25 whitespace-nowrap"
                         >
                           Clear Database Now
                         </button>
                       ) : (
                         <div className="flex-shrink-0 inline-flex flex-col items-center">
-                          <button disabled className="bg-slate-300 dark:bg-slate-800 text-slate-500 dark:text-slate-500 font-bold py-3 px-6 rounded-xl cursor-not-allowed whitespace-nowrap">
+                          <button disabled className="inline-flex items-center rounded-lg bg-slate-200 dark:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-500 dark:text-slate-500 cursor-not-allowed whitespace-nowrap">
                             Admin Only
                           </button>
                         </div>
                       )}
                     </div>
-                  </div>
+                  </section>
 
                 </div>
               </div>

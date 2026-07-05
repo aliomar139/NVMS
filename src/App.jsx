@@ -19,7 +19,6 @@ const DeviceDetails = lazy(() => import('./pages/DeviceDetails'));
 const Account = lazy(() => import('./pages/Account'));
 const ScansHistory = lazy(() => import('./pages/ScansHistory'));
 const Settings = lazy(() => import('./pages/Settings'));
-const NetworkMap = lazy(() => import('./pages/NetworkMap'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 const Toolchain = lazy(() => import('./pages/Toolchain'));
 const ActivityCenter = lazy(() => import('./pages/ActivityCenter'));
@@ -107,7 +106,6 @@ function App() {
                   <Route path="reports" element={<LazyPage><ShiftReports /></LazyPage>} />
                   <Route path="reports-history" element={<LazyPage><ShiftReportsHistory /></LazyPage>} />
                   <Route path="settings" element={<LazyPage><Settings /></LazyPage>} />
-                  <Route path="network" element={<LazyPage><NetworkMap /></LazyPage>} />
                   <Route path="logs" element={<LazyPage><AuditLogs /></LazyPage>} />
                   <Route path="activity" element={<LazyPage><ActivityCenter /></LazyPage>} />
                   <Route path="toolchain" element={<LazyPage><Toolchain /></LazyPage>} />

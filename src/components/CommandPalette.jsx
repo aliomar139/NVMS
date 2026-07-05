@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 
 const STATIC_ACTIONS = [
   { type: 'Page', icon: 'dashboard', label: 'Dashboard', detail: 'Network posture and operations overview', path: '/dashboard' },
-  { type: 'Page', icon: 'public', label: 'Network Map', detail: 'Visualize discovered assets', path: '/network' },
   { type: 'Page', icon: 'wifi_tethering_error', label: 'Device Discovery', detail: 'Discover and review network devices', path: '/discovery' },
   { type: 'Action', icon: 'security', label: 'Run Vulnerability Scan', detail: 'Open scan configuration', path: '/scans' },
   { type: 'Page', icon: 'bug_report', label: 'Findings Center', detail: 'Triage vulnerabilities and remediation status', path: '/findings' },
@@ -139,7 +139,7 @@ const CommandPalette = ({ open, onClose }) => {
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[120] bg-slate-950/50 backdrop-blur-sm p-4 flex items-start justify-center pt-24"
       onMouseDown={(event) => {
@@ -195,7 +195,8 @@ const CommandPalette = ({ open, onClose }) => {
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

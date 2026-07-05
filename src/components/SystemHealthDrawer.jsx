@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import EmptyState from './ui/EmptyState';
 
 const API_CHECKS = [
@@ -75,7 +76,7 @@ const SystemHealthDrawer = ({ open, onClose }) => {
     }
   ];
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[110] flex justify-end bg-slate-950/40 backdrop-blur-sm">
       <button type="button" aria-label="Close health drawer" className="absolute inset-0 cursor-default" onClick={onClose} />
       <aside className="relative h-full w-full max-w-md bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col">
@@ -144,7 +145,8 @@ const SystemHealthDrawer = ({ open, onClose }) => {
           )}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body
   );
 };
 

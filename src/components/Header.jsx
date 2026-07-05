@@ -10,7 +10,6 @@ import SystemHealthDrawer from './SystemHealthDrawer';
 // devices / findings / scans lives in the full command palette (Ctrl+K).
 const QUICK_LINKS = [
   { icon: 'dashboard', label: 'Dashboard', path: '/dashboard' },
-  { icon: 'public', label: 'Network Map', path: '/network' },
   { icon: 'wifi_tethering_error', label: 'Device Discovery', path: '/discovery' },
   { icon: 'security', label: 'Vulnerability Scans', path: '/scans' },
   { icon: 'bug_report', label: 'Findings Center', path: '/findings' },

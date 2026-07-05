@@ -1,4 +1,19 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+
+const PAGE_SIZE = 5; // devices shown per page
+
+// Compact page list with ellipses for large device sets.
+const buildPageList = (current, total) => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+  if (left > 2) pages.push('…');
+  for (let i = left; i <= right; i++) pages.push(i);
+  if (right < total - 1) pages.push('…');
+  pages.push(total);
+  return pages;
+};
 
 const TargetSelection = ({
   devices,
@@ -59,12 +74,20 @@ const TargetSelection = ({
 
   const clearSelection = () => onDeviceSelection([]);
 
+  // ── pagination (5 devices per page) ──
+  const [currentPage, setCurrentPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(devices.length / PAGE_SIZE));
+  const paginatedDevices = devices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageStart = devices.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const pageEnd = Math.min(currentPage * PAGE_SIZE, devices.length);
+  useEffect(() => { setCurrentPage((p) => Math.min(p, totalPages)); }, [totalPages]);
+
   return (
-    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-6">
+    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm flex flex-col gap-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <h3 className="text-slate-900 dark:text-slate-100 text-lg font-bold flex items-center gap-2">
+        <h3 className="text-slate-900 dark:text-slate-100 text-base font-bold flex items-center gap-2">
           <span className="material-symbols-outlined text-primary">target</span>
-          Scan Scope: Choose Assets to Validate
+          Scan Scope
         </h3>
         
         <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg">
@@ -158,28 +181,33 @@ const TargetSelection = ({
             />
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Select All Discovered Assets</span>
           </div>
-          <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-            {devices.map((device) => {
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {paginatedDevices.length === 0 ? (
+              <div className="px-4 py-10 text-center text-sm text-slate-400 dark:text-slate-500">
+                No discovered assets available. Run a discovery scan first.
+              </div>
+            ) : paginatedDevices.map((device) => {
               const roles = getDeviceRoles(device.openPorts);
-              
+              const isChecked = selectedDevices.includes(device.id);
+
               return (
                 <div
                   key={device.id}
-                  className="flex items-center gap-4 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                  className={`flex items-center gap-4 px-4 py-3 transition-colors cursor-pointer ${isChecked ? 'bg-primary/5 dark:bg-primary/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}
                   onClick={() => handleDeviceToggle(device.id)}
                 >
                   <input
                     type="checkbox"
-                    checked={selectedDevices.includes(device.id)}
+                    checked={isChecked}
                     onChange={() => {}} // Handled by parent div click
-                    className="rounded border-slate-300 text-primary focus:ring-primary dark:bg-slate-900 dark:border-slate-700 shadow-sm"
+                    className="rounded border-slate-300 text-primary focus:ring-primary dark:bg-slate-900 dark:border-slate-700 shadow-sm shrink-0"
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className={`text-sm font-bold text-slate-900 dark:text-slate-100 ${device.fromDb ? 'underline decoration-primary underline-offset-2' : ''} truncate`}>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {device.name}
                       </p>
-                      
+
                       {/* Asset Role Badges */}
                       <div className="flex items-center gap-1">
                         {roles.includes('Web') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30">Web</span>}
@@ -188,14 +216,13 @@ const TargetSelection = ({
                         {roles.includes('Unknown') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Unknown</span>}
                         {roles.includes('Network') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Net</span>}
                       </div>
-
                     </div>
-                    <p className={`text-xs text-slate-500 ${device.fromDb ? 'underline decoration-primary' : ''} truncate mt-0.5`}>
-                      {device.ip} • {device.os} 
-                      {device.openPortsCount > 0 && ` • ${device.openPortsCount} open port(s)`}
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono">
+                      {device.ip} · {device.os}
+                      {device.openPortsCount > 0 && ` · ${device.openPortsCount} open port(s)`}
                     </p>
                   </div>
-                  <span className={`flex-shrink-0 px-2 py-1 rounded-full text-[10px] font-bold uppercase ${
+                  <span className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-bold uppercase ${
                     device.status === 'Online'
                       ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
                       : 'bg-slate-500/10 text-slate-500 border border-slate-500/20'
@@ -206,6 +233,55 @@ const TargetSelection = ({
               );
             })}
           </div>
+
+          {/* Pagination footer */}
+          {devices.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of{' '}
+                <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{devices.length}</span> assets
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  aria-label="Previous page"
+                  className="flex items-center justify-center h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                </button>
+                {buildPageList(currentPage, totalPages).map((page, i) =>
+                  page === '…' ? (
+                    <span key={`gap-${i}`} className="w-8 text-center text-sm text-slate-400 dark:text-slate-500 select-none">…</span>
+                  ) : (
+                    <button
+                      key={page}
+                      type="button"
+                      onClick={() => setCurrentPage(page)}
+                      aria-current={currentPage === page ? 'page' : undefined}
+                      className={`h-8 min-w-8 px-2 rounded-lg text-sm font-semibold tabular-nums transition-colors ${
+                        currentPage === page
+                          ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                          : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  )
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  aria-label="Next page"
+                  className="flex items-center justify-center h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

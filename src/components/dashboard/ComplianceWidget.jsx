@@ -41,7 +41,7 @@ const ComplianceWidget = ({ refreshKey = 0 }) => {
   const dashOffset = loading ? dashArray : dashArray - (dashArray * data.score) / 100;
 
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-200 dark:border-slate-700/50 flex flex-col justify-between h-full relative overflow-hidden group">
+    <div className="bg-white dark:bg-slate-800/50 rounded-xl p-6 shadow-sm border border-slate-200 dark:border-slate-700/60 flex flex-col justify-between h-full relative overflow-hidden group">
       
       {/* Background decoration */}
       <div className={`absolute -right-10 -top-10 w-40 h-40 rounded-full opacity-10 blur-2xl transition-colors duration-500 ${bgClass}`}></div>
@@ -75,7 +75,7 @@ const ComplianceWidget = ({ refreshKey = 0 }) => {
           </svg>
           
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className={`text-3xl font-black ${colorClass}`}>
+            <span className={`text-3xl font-bold ${colorClass}`}>
               {loading ? '--' : data.score}%
             </span>
           </div>

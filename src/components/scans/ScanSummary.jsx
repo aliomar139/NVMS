@@ -344,7 +344,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                       setShowModal(false);
                       navigate(`/discovery/${scanResults.deviceId}#vulnerabilities`);
                     }}
-                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-xl">visibility</span>
                     View Full Device Details
@@ -353,9 +353,9 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                   <button 
                     onClick={() => {
                       setShowModal(false);
-                      navigate(`/vulnerabilities`);
+                      navigate(`/findings`);
                     }}
-                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-xl">visibility</span>
                     View All Vulnerabilities

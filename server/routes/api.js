@@ -970,6 +970,7 @@ router.get('/reports', async (req, res) => {
   try {
     const reports = await ShiftReport.find()
       .populate('officerId', 'name email role')
+      .populate('linkedScans', 'scan_type scan_profile target status started_at')
       .sort({ createdAt: -1 });
     res.json(reports);
   } catch (error) {

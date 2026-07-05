@@ -359,42 +359,53 @@ const Dashboard = () => {
   };
 
   return (
-    <div id="dashboard-content" className="flex flex-col gap-8 p-4 bg-slate-50 dark:bg-slate-900 min-h-screen relative -m-4">
-      <div className="flex flex-wrap justify-between items-end gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-slate-900 dark:text-white text-3xl font-extrabold leading-tight tracking-tight">
-            Network Security Dashboard
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 text-base">
-            Real-time monitoring and active vulnerability oversight for Enterprise-A
+    <div id="dashboard-content" className="-mx-8 -my-6 px-8 py-8 bg-background-light dark:bg-background-dark min-h-full space-y-10">
+      {/* ── page header ── */}
+      <div className="flex flex-wrap justify-between items-start gap-4">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-slate-900 dark:text-white text-2xl sm:text-[28px] font-bold leading-tight tracking-tight">
+              Security Dashboard
+            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+              </span>
+              Live
+            </span>
+          </div>
+          <p className="text-slate-500 dark:text-slate-400 text-sm">
+            Real-time monitoring and vulnerability oversight for Enterprise-A
+            <span className="text-slate-400 dark:text-slate-500"> · Synced {formatLastUpdated(lastUpdated)}</span>
           </p>
         </div>
-        <div className="flex flex-wrap gap-3" data-html2canvas-ignore="true">
+        <div className="flex flex-wrap gap-2.5" data-html2canvas-ignore="true">
           <button
             type="button"
             onClick={handleRefreshTelemetry}
             disabled={isRefreshing || dashboardLoading}
             title="Refresh telemetry"
-            className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-sm transition-colors border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 disabled:cursor-wait"
+            className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-sm transition-colors border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 disabled:cursor-wait"
           >
             <span className={`material-symbols-outlined text-[20px] ${isRefreshing ? 'animate-spin' : ''}`}>
               {isRefreshing ? 'autorenew' : 'refresh'}
             </span>
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </button>
-          <button 
+          <button
             onClick={handleExportPdf}
             disabled={isExporting}
-            className={`flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-sm transition-colors border border-slate-200 dark:border-slate-700 ${isExporting ? 'opacity-70 cursor-wait' : 'hover:bg-slate-200 dark:hover:bg-slate-700'}`}
+            className={`flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-sm transition-colors border border-slate-200 dark:border-slate-700 ${isExporting ? 'opacity-70 cursor-wait' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
           >
             <span className={`material-symbols-outlined text-[20px] ${isExporting ? 'animate-spin' : ''}`}>
               {isExporting ? 'autorenew' : 'download'}
             </span>
-            {isExporting ? 'Exporting...' : 'Export PDF'}
+            <span className="hidden sm:inline">{isExporting ? 'Exporting…' : 'Export PDF'}</span>
           </button>
           <button
             onClick={() => navigate('/scans')}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20"
+            className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25"
           >
             <span className="material-symbols-outlined text-[20px]">bolt</span>
             Quick Scan
@@ -402,162 +413,186 @@ const Dashboard = () => {
         </div>
       </div>
 
-      <div className={`${postureConfig.bg} ${postureConfig.border} rounded-lg border shadow-sm overflow-hidden`}>
-        <div className={`h-1.5 ${postureConfig.bar}`} />
-        <div className="p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+      {/* ── posture hero ── */}
+      <section className={`${postureConfig.bg} ${postureConfig.border} rounded-2xl border shadow-sm overflow-hidden`}>
+        <div className={`h-1 ${postureConfig.bar}`} />
+        <div className="p-6 lg:p-7 grid grid-cols-1 xl:grid-cols-[1fr_auto] gap-6 xl:gap-10 xl:items-center">
           <div className="flex items-start gap-4">
-            <span className={`material-symbols-outlined ${postureConfig.text} text-[32px] mt-1`}>
-              {postureConfig.icon}
+            <span className={`shrink-0 w-12 h-12 rounded-xl flex items-center justify-center bg-white/70 dark:bg-slate-900/40 ${postureConfig.text}`}>
+              <span className="material-symbols-outlined text-[26px]">{postureConfig.icon}</span>
             </span>
             <div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <p className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                  Current Posture
-                </p>
-                <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
-                  Last updated {formatLastUpdated(lastUpdated)}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-baseline gap-3 mt-1">
-                <h2 className={`text-3xl font-black ${postureConfig.text}`}>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">
+                Current Posture
+              </p>
+              <div className="flex flex-wrap items-baseline gap-3 mt-1.5">
+                <h2 className={`text-3xl font-bold ${postureConfig.text}`}>
                   {postureLevel}
                 </h2>
-                <span className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">
                   {riskScore === null ? 'Risk score pending' : `Risk score ${riskScore}/100`}
                 </span>
               </div>
-              <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-2xl">
+              <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-2xl leading-relaxed">
                 {postureConfig.message}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 xl:min-w-[520px]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 xl:min-w-[440px]">
             {[
               { label: 'Critical', value: dashboardLoading || dashboardError ? '--' : severityCounts.critical || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-red-500' },
               { label: 'High', value: dashboardLoading || dashboardError ? '--' : severityCounts.high || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-orange-500' },
               { label: 'Offline', value: dashboardLoading || dashboardError ? '--' : offlineNodes, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-amber-500' },
               { label: 'Online', value: dashboardLoading || dashboardError ? '--' : `${onlineRate}%`, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-emerald-500' }
             ].map(item => (
-              <div key={item.label} className="rounded-lg bg-white/80 dark:bg-slate-900/40 border border-white/70 dark:border-slate-700/70 px-4 py-3">
-                <p className="text-[11px] font-black uppercase tracking-wider text-slate-400">{item.label}</p>
-                <p className={`text-2xl font-black ${item.tone}`}>{item.value}</p>
+              <div key={item.label} className="rounded-xl bg-white/70 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-700/50 px-4 py-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{item.label}</p>
+                <p className={`text-2xl font-bold mt-0.5 ${item.tone}`}>{item.value}</p>
               </div>
             ))}
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpiData.map((kpi, index) => (
-          <KPICard key={index} {...kpi} />
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm p-6">
-          <div className="flex items-center justify-between mb-5">
-            <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">Priority Attention</h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400">The next checks an operator should review</p>
-            </div>
-            <span className="material-symbols-outlined text-primary">rule_settings</span>
-          </div>
-          <div className="flex flex-col gap-4">
-            {priorityItems.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => item.path && navigate(item.path)}
-                disabled={!item.path}
-                className={`group flex items-start gap-3 text-left rounded-lg transition-colors ${item.path ? 'hover:bg-slate-50 dark:hover:bg-slate-800/60 -mx-2 px-2 py-2' : 'cursor-default py-1'}`}
-              >
-                <span className={`material-symbols-outlined ${item.color} text-[22px] mt-0.5`}>{item.icon}</span>
-                <div className="min-w-0">
-                  <p className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1">
-                    {item.label}
-                    {item.path && (
-                      <span className="material-symbols-outlined text-[15px] text-slate-300 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
-                        arrow_forward
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{item.detail}</p>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="lg:col-span-2">
-          <ActivityChart refreshKey={refreshKey} />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <ComplianceWidget refreshKey={refreshKey} />
-        <div className="lg:col-span-2">
-          <ThreatHeatmap refreshKey={refreshKey} />
-        </div>
-      </div>
-
-      <div className="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg shadow-sm p-5" data-html2canvas-ignore="true">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div>
-            <h2 className="font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary">construction</span>
-              Lab Readiness
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              {hasActiveScans ? 'Refresh paused while scans are running.' : 'Live scanner and lab readiness, refreshed every 30 seconds.'}
-            </p>
-          </div>
-          <div className="flex items-center gap-3 lg:border-l lg:border-slate-200 lg:dark:border-slate-700 lg:pl-5">
-            <div>
-              <p className="text-xs font-black uppercase tracking-widest text-slate-400">Readiness</p>
-              <p className="text-2xl font-black text-slate-900 dark:text-white">
-                {environmentLoading ? '--' : environment ? `${environment.readiness.ready}/${environment.readiness.total}` : '--'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {environmentLoading ? (
-          <div className="mt-5 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 p-8 flex items-center justify-center">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-400">
-              <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
-              Checking lab readiness
-            </div>
-          </div>
-        ) : environmentError ? (
-          <EmptyState
-            icon="construction"
-            title="Lab readiness unavailable"
-            description="Scanner and lab tool status could not be reached. Check the toolchain service or refresh telemetry."
-            actionLabel="Open Toolchain"
-            onAction={() => navigate('/toolchain')}
-          />
-        ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-5">
-          {labItems.map(item => (
-            <div key={item.label} className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center gap-3">
-              <span className={`material-symbols-outlined text-[22px] ${item.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
-                {item.ok ? 'check_circle' : 'error'}
-              </span>
-              <div className="min-w-0">
-                <p className="font-black text-sm text-slate-900 dark:text-slate-100">{item.label}</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.detail}</p>
-              </div>
-            </div>
+      {/* ── overview KPIs ── */}
+      <section className="space-y-4">
+        <SectionLabel>Overview</SectionLabel>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {kpiData.map((kpi, index) => (
+            <KPICard key={index} {...kpi} />
           ))}
         </div>
-        )}
-      </div>
+      </section>
 
-      <div data-html2canvas-ignore="true">
+      {/* ── analytics ── */}
+      <section className="space-y-4">
+        <SectionLabel>Analytics &amp; Insights</SectionLabel>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm p-6">
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">Priority Attention</h3>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Next checks to review</p>
+              </div>
+              <span className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <span className="material-symbols-outlined text-primary text-[20px]">rule_settings</span>
+              </span>
+            </div>
+            <div className="flex flex-col gap-2">
+              {priorityItems.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => item.path && navigate(item.path)}
+                  disabled={!item.path}
+                  className={`group flex items-start gap-3 text-left rounded-lg transition-colors ${item.path ? 'hover:bg-slate-50 dark:hover:bg-slate-800/60 -mx-2 px-2 py-2.5 cursor-pointer' : 'cursor-default py-2'}`}
+                >
+                  <span className={`material-symbols-outlined ${item.color} text-[22px] mt-0.5`}>{item.icon}</span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1">
+                      {item.label}
+                      {item.path && (
+                        <span className="material-symbols-outlined text-[15px] text-slate-300 dark:text-slate-600 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
+                          arrow_forward
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">{item.detail}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="lg:col-span-2">
+            <ActivityChart refreshKey={refreshKey} />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <ComplianceWidget refreshKey={refreshKey} />
+          <div className="lg:col-span-2">
+            <ThreatHeatmap refreshKey={refreshKey} />
+          </div>
+        </div>
+      </section>
+
+      {/* ── environment ── */}
+      <section className="space-y-4" data-html2canvas-ignore="true">
+        <SectionLabel>Environment</SectionLabel>
+        <div className="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-primary text-[22px]">construction</span>
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">Lab Readiness</h3>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  {hasActiveScans ? 'Refresh paused while scans are running.' : 'Live scanner and lab readiness, refreshed every 30 seconds.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 lg:border-l lg:border-slate-200 lg:dark:border-slate-700 lg:pl-5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Readiness</p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
+                  {environmentLoading ? '--' : environment ? `${environment.readiness.ready}/${environment.readiness.total}` : '--'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {environmentLoading ? (
+            <div className="mt-5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 p-8 flex items-center justify-center">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-400">
+                <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
+                Checking lab readiness
+              </div>
+            </div>
+          ) : environmentError ? (
+            <EmptyState
+              icon="construction"
+              title="Lab readiness unavailable"
+              description="Scanner and lab tool status could not be reached. Check the toolchain service or refresh telemetry."
+              actionLabel="Open Toolchain"
+              onAction={() => navigate('/toolchain')}
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-5">
+              {labItems.map(item => (
+                <div key={item.label} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center gap-3">
+                  <span className={`material-symbols-outlined text-[22px] ${item.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                    {item.ok ? 'check_circle' : 'error'}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-slate-900 dark:text-slate-100">{item.label}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ── assets ── */}
+      <section className="space-y-4" data-html2canvas-ignore="true">
+        <SectionLabel>Assets</SectionLabel>
         <DeviceTable refreshKey={refreshKey} />
-      </div>
+      </section>
     </div>
   );
 };
+
+// Lightweight section divider used to segment the dashboard into scannable zones.
+const SectionLabel = ({ children }) => (
+  <div className="flex items-center gap-3">
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
+      {children}
+    </h2>
+    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+  </div>
+);
 
 export default Dashboard;

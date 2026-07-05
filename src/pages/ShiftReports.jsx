@@ -5,6 +5,15 @@ import LinkedItems from '../components/reports/LinkedItems';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB per file (matches backend guard)
 
+const SectionLabel = ({ children }) => (
+  <div className="flex items-center gap-3">
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
+      {children}
+    </h2>
+    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+  </div>
+);
+
 const ShiftReports = () => {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
@@ -147,7 +156,7 @@ const ShiftReports = () => {
   };
 
   return (
-    <div className="flex flex-col gap-8 max-w-4xl mx-auto">
+    <div className="space-y-8 animate-fade-in max-w-4xl mx-auto">
       <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-sm">
         <span>Reports</span>
         <span className="material-symbols-outlined text-xs">chevron_right</span>
@@ -155,24 +164,30 @@ const ShiftReports = () => {
       </div>
 
       <div>
-        <h1 className="text-slate-900 dark:text-slate-100 text-3xl font-black leading-tight tracking-tight">
+        <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white">
           Shift Activity Report
         </h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-2">
+        <p className="text-slate-500 dark:text-slate-400 text-sm mt-2">
           Log detailed observations, incidents handled, and vulnerability findings for formal documentation.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-8">
-        <ReportForm formData={formData} setFormData={setFormData} />
-        <LinkedItems
-          items={linkedItems}
-          onRemoveItem={handleRemoveItem}
-          attachments={attachments}
-          onRemoveAttachment={handleRemoveAttachment}
-          onOpenScanPicker={openScanPicker}
-          onFilesSelected={handleFilesSelected}
-        />
+        <section className="space-y-4">
+          <SectionLabel>Report Details</SectionLabel>
+          <ReportForm formData={formData} setFormData={setFormData} />
+        </section>
+        <section className="space-y-4">
+          <SectionLabel>Linked Evidence</SectionLabel>
+          <LinkedItems
+            items={linkedItems}
+            onRemoveItem={handleRemoveItem}
+            attachments={attachments}
+            onRemoveAttachment={handleRemoveAttachment}
+            onOpenScanPicker={openScanPicker}
+            onFilesSelected={handleFilesSelected}
+          />
+        </section>
 
         <div className="flex items-center justify-between pt-6 border-t border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2">
@@ -188,10 +203,10 @@ const ShiftReports = () => {
             </label>
           </div>
 
-          <div className="flex gap-4">
+          <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
-              className="px-6 py-2.5 rounded-lg text-slate-700 dark:text-slate-300 font-bold text-sm bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               onClick={() => alert('Draft saved (demo).')}
             >
               Save Draft
@@ -199,7 +214,7 @@ const ShiftReports = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="px-8 py-2.5 rounded-lg bg-primary text-white font-bold text-sm hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 disabled:opacity-60"
             >
               {submitting ? 'Submitting…' : 'Submit Final Report'}
             </button>
@@ -210,14 +225,14 @@ const ShiftReports = () => {
       {/* Scan picker modal */}
       {showScanPicker && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
           onClick={() => setShowScanPicker(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[70vh] overflow-hidden flex flex-col rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl"
+            className="w-full max-w-lg max-h-[70vh] overflow-hidden flex flex-col rounded-xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 shadow-sm"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-700/60">
               <h3 className="font-bold text-slate-900 dark:text-white">Link a Scan Result</h3>
               <button
                 type="button"

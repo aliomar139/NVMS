@@ -4,6 +4,36 @@ import { useScan } from '../context/ScanContext';
 import EmptyState from '../components/ui/EmptyState';
 
 const DISCOVERY_FILTER_STORAGE_KEY = 'device_discovery_filters';
+const PAGE_SIZE = 10; // devices shown per page
+
+// Scan types that perform host discovery (i.e. populate scan.devices with the
+// devices they found). Vulnerability / web scans are excluded on purpose.
+const DISCOVERY_SCAN_TYPES = new Set([
+  'Full Discovery Scan',
+  'Full Scan (Ports & OS)',
+  'Deep Discovery (Aggressive)',
+  'Quick Scan (Ping Sweep)'
+]);
+
+const scanTimestamp = (s) => new Date(s.ended_at || s.started_at || s.scheduled_at || 0).getTime();
+
+// "New" devices = those found by the most recent completed discovery scan that
+// were NOT present in the discovery scan before it. Needs at least two scans to
+// establish a baseline; otherwise nothing is flagged (we don't mark everything new).
+const computeNewDeviceIds = (scans) => {
+  const discovery = (scans || [])
+    .filter(s => s.status === 'Completed' && DISCOVERY_SCAN_TYPES.has(s.scan_type))
+    .sort((a, b) => scanTimestamp(b) - scanTimestamp(a));
+  if (discovery.length < 2) return new Set();
+
+  const idsOf = (scan) => new Set((scan.devices || []).map(d => String(d && d._id ? d._id : d)));
+  const latestIds = idsOf(discovery[0]);
+  const prevIds = idsOf(discovery[1]);
+
+  const result = new Set();
+  latestIds.forEach((id) => { if (!prevIds.has(id)) result.add(id); });
+  return result;
+};
 
 const getSavedDiscoveryFilters = () => {
   try {
@@ -13,10 +43,31 @@ const getSavedDiscoveryFilters = () => {
   }
 };
 
+// Build a compact page list with ellipses for large result sets.
+const buildPageList = (current, total) => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+  if (left > 2) pages.push('…');
+  for (let i = left; i <= right; i++) pages.push(i);
+  if (right < total - 1) pages.push('…');
+  pages.push(total);
+  return pages;
+};
+
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
   const { addScan, activeScans } = useScan();
-  const [ipRange, setIpRange] = useState(localStorage.getItem('discovery_ipRange') || '192.168.0.0/24');
+  const [ipRange, setIpRange] = useState(() => {
+    // Prefer the subnet configured in Settings (scanPreferences.targetRange),
+    // falling back to the last-used discovery range, then a sensible default.
+    try {
+      const prefs = JSON.parse(localStorage.getItem('scanPreferences') || '{}');
+      if (prefs.targetRange) return prefs.targetRange;
+    } catch (error) { /* ignore */ }
+    return localStorage.getItem('discovery_ipRange') || '192.168.0.0/24';
+  });
   const [scanType, setScanType] = useState(localStorage.getItem('discovery_scanType') || 'Full Discovery Scan'); // Default matching option
   const [scheduledTime, setScheduledTime] = useState('');
   const savedFilters = getSavedDiscoveryFilters();
@@ -27,7 +78,8 @@ const DeviceDiscovery = () => {
   const [showDeleteAllDevicesModal, setShowDeleteAllDevicesModal] = useState(false);
   const [isDeletingAllDevices, setIsDeletingAllDevices] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
-  
+  const [currentPage, setCurrentPage] = useState(1);
+
   const [scanState, setScanState] = useState({
     status: 'Idle',
     progress: 0,
@@ -68,6 +120,21 @@ const DeviceDiscovery = () => {
     localStorage.setItem('discovery_scanType', scanType);
   }, [ipRange, scanType]);
 
+  // Pull the target subnet configured in Settings so changes there flow through
+  // to the discovery target range.
+  useEffect(() => {
+    fetch('http://localhost:5000/api/data/system/config')
+      .then(res => (res.ok ? res.json() : null))
+      .then(config => {
+        const targetRange = config?.scanPreferences?.targetRange;
+        if (targetRange) {
+          setIpRange(targetRange);
+          localStorage.setItem('scanPreferences', JSON.stringify(config.scanPreferences));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     localStorage.setItem(DISCOVERY_FILTER_STORAGE_KEY, JSON.stringify({
       searchQuery,
@@ -80,11 +147,14 @@ const DeviceDiscovery = () => {
   const fetchData = () => {
     Promise.all([
       fetch('http://localhost:5000/api/data/devices').then(res => res.json()),
-      fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.json())
+      fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.json()),
+      fetch('http://localhost:5000/api/data/scans').then(res => res.ok ? res.json() : [])
     ])
-      .then(([devicesData, vulnsData]) => {
+      .then(([devicesData, vulnsData, scansData]) => {
         let cUnknown = 0;
         let cOffline = 0;
+        let cNew = 0;
+        const newDeviceIds = computeNewDeviceIds(scansData);
 
         const enhancedDevices = devicesData.map(d => {
           const deviceVulns = vulnsData.filter(v => v.device_id && v.device_id._id === d._id);
@@ -110,6 +180,9 @@ const DeviceDiscovery = () => {
           if (osStr === 'Unknown' || osStr === 'Unknown OS') cUnknown++;
           if (statStr.toLowerCase() === 'offline') cOffline++;
 
+          const isNew = newDeviceIds.has(String(d._id));
+          if (isNew) cNew++;
+
           let dType = 'Workstation';
           if (osStr.toLowerCase().includes('ubuntu') || osStr.toLowerCase().includes('debian') || osStr.toLowerCase().includes('centos')) dType = 'Server';
           if (osStr.toLowerCase().includes('cisco') || osStr.toLowerCase().includes('pfsense')) dType = 'Network';
@@ -126,14 +199,15 @@ const DeviceDiscovery = () => {
             lastSeen: d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Unknown',
             openPortsCount: (d.open_ports || []).length,
             openPorts: d.open_ports || [],
+            isNew,
             fromDb: true
           };
         });
-        
+
         setAllVulnerabilities(vulnsData);
         setKpiStats({
           total: devicesData.length,
-          new: 0,
+          new: cNew,
           unknown: cUnknown,
           offline: cOffline
         });
@@ -380,6 +454,17 @@ const DeviceDiscovery = () => {
     return 0;
   });
 
+  // ── pagination (10 devices per page over the filtered + sorted list) ──
+  const totalPages = Math.max(1, Math.ceil(sortedDevices.length / PAGE_SIZE));
+  const paginatedDevices = sortedDevices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageStart = sortedDevices.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const pageEnd = Math.min(currentPage * PAGE_SIZE, sortedDevices.length);
+
+  // Jump back to page 1 whenever the result set changes shape.
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, filterStatus, filterRisk, sortConfig]);
+  // Keep the current page in range after deletions or filtering.
+  useEffect(() => { setCurrentPage((p) => Math.min(p, totalPages)); }, [totalPages]);
+
   const handleSort = (key) => {
     let direction = 'asc';
     if (sortConfig.key === key && sortConfig.direction === 'asc') {
@@ -515,15 +600,32 @@ const DeviceDiscovery = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Device Discovery</h1>
-        <p className="text-slate-500 dark:text-slate-400">Scan and identify active devices across the internal network</p>
+    <div className="space-y-8 animate-fade-in">
+      {/* ── page header ── */}
+      <div className="flex flex-wrap justify-between items-start gap-4">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white">
+              Device Discovery
+            </h1>
+            {isScanning && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
+                </span>
+                Scanning
+              </span>
+            )}
+          </div>
+          <p className="text-slate-500 dark:text-slate-400 text-sm">
+            Scan and identify active devices across the internal network
+          </p>
+        </div>
       </div>
 
-      {/* Action Panel */}
-      <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col md:flex-row gap-4 items-end justify-between shadow-sm">
+      {/* ── scan control panel ── */}
+      <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 p-6 flex flex-col md:flex-row gap-4 items-end justify-between shadow-sm">
         <div className="flex flex-col md:flex-row gap-4 flex-1">
           <div className="flex flex-col gap-2 flex-1 max-w-sm">
             <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Target IP Range</label>
@@ -592,10 +694,10 @@ const DeviceDiscovery = () => {
 
       {/* Discovery Scan Status Panel */}
       {scanState.status !== 'Idle' && (
-        <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col gap-6 shadow-sm relative overflow-hidden animate-fade-in">
+        <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 p-6 flex flex-col gap-6 shadow-sm relative overflow-hidden animate-fade-in">
           {/* Header */}
           <div className="flex justify-between items-center">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Discovery Scan Status</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Discovery Scan Status</h3>
             <div className="flex items-center gap-3">
               <div className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border flex items-center gap-1.5 ${
                   scanState.status === 'Running' ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800' :
@@ -654,30 +756,35 @@ const DeviceDiscovery = () => {
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Discovered', value: kpiStats.total, icon: 'devices', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/20' },
-          { label: 'New Devices', value: kpiStats.new, icon: 'fiber_new', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/20' },
-          { label: 'Unknown OS', value: kpiStats.unknown, icon: 'help_outline', color: 'text-orange-500', bg: 'bg-orange-100 dark:bg-orange-900/20' },
-          { label: 'Offline Devices', value: kpiStats.offline, icon: 'wifi_off', color: 'text-slate-500', bg: 'bg-slate-100 dark:bg-slate-800' }
-        ].map((stat, i) => (
-          <div key={i} className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex items-center gap-4 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
-            <div className={`size-12 rounded-lg flex items-center justify-center ${stat.bg} ${stat.color}`}>
-              <span className="material-symbols-outlined text-2xl">{stat.icon}</span>
+      {/* ── overview KPIs ── */}
+      <section className="space-y-4">
+        <SectionLabel>Overview</SectionLabel>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {[
+            { label: 'Total Discovered', value: kpiStats.total, icon: 'devices', color: 'text-primary', bg: 'bg-primary/10' },
+            { label: 'New Devices', value: kpiStats.new, icon: 'fiber_new', color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+            { label: 'Unknown OS', value: kpiStats.unknown, icon: 'help_outline', color: 'text-amber-500', bg: 'bg-amber-500/10' },
+            { label: 'Offline Devices', value: kpiStats.offline, icon: 'wifi_off', color: 'text-slate-500', bg: 'bg-slate-500/10' }
+          ].map((stat, i) => (
+            <div key={i} className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 p-5 flex items-center gap-4 shadow-sm hover:border-slate-300 dark:hover:border-slate-600 transition-colors">
+              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${stat.bg} ${stat.color}`}>
+                <span className="material-symbols-outlined text-[22px]">{stat.icon}</span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">{stat.label}</p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">{stat.value}</p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{stat.label}</p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">{stat.value}</p>
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      </section>
 
-      {/* Main Table Section */}
-      <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+      {/* ── discovered devices ── */}
+      <section className="space-y-4">
+        <SectionLabel>Discovered Devices</SectionLabel>
+        <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm overflow-hidden flex flex-col">
         {/* Table Toolbar */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-4 items-center justify-between bg-slate-50/50 dark:bg-slate-800/20">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-700/60 flex flex-col sm:flex-row gap-4 items-center justify-between bg-slate-50/50 dark:bg-slate-800/20">
           <div className="relative w-full sm:w-80">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400">search</span>
             <input 
@@ -760,7 +867,7 @@ const DeviceDiscovery = () => {
         </div>
 
         {/* Devices Table */}
-        <div className="overflow-y-auto max-h-[500px] w-full">
+        <div className="overflow-x-auto w-full">
           {sortedDevices.length === 0 ? (
             <EmptyState
               icon={discoveredDevices.length === 0 ? 'travel_explore' : 'filter_alt_off'}
@@ -779,70 +886,76 @@ const DeviceDiscovery = () => {
             <table className="w-full text-left border-collapse table-fixed">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
-                <th className="px-2 py-2 w-1/4 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('name')}>
+                <th className="px-3 py-3 w-1/4 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('name')}>
                   <div className="flex items-center">Device Name {renderSortIcon('name')}</div>
                 </th>
-                <th className="px-2 py-2 w-[12%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('ip')}>
+                <th className="px-3 py-3 w-[12%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('ip')}>
                   <div className="flex items-center">IP Address {renderSortIcon('ip')}</div>
                 </th>
-                <th className="px-2 py-2 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('mac')}>
+                <th className="px-3 py-3 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('mac')}>
                   <div className="flex items-center">MAC Address {renderSortIcon('mac')}</div>
                 </th>
-                <th className="px-2 py-2 w-[18%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('os')}>
+                <th className="px-3 py-3 w-[18%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('os')}>
                   <div className="flex items-center">OS & Type {renderSortIcon('os')}</div>
                 </th>
-                <th className="px-2 py-2 w-[8%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('openPortsCount')}>
+                <th className="px-3 py-3 w-[8%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('openPortsCount')}>
                   <div className="flex items-center">Ports {renderSortIcon('openPortsCount')}</div>
                 </th>
-                <th className="px-2 py-2 w-[10%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('status')}>
+                <th className="px-3 py-3 w-[10%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('status')}>
                   <div className="flex items-center">Status {renderSortIcon('status')}</div>
                 </th>
-                <th className="px-2 py-2 w-[10%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('risk')}>
+                <th className="px-3 py-3 w-[10%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('risk')}>
                   <div className="flex items-center">Risk Level {renderSortIcon('risk')}</div>
                 </th>
-                <th className="px-2 py-2 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('lastSeen')}>
+                <th className="px-3 py-3 w-[15%] text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('lastSeen')}>
                   <div className="flex items-center">Last Seen {renderSortIcon('lastSeen')}</div>
                 </th>
-                <th className="px-2 py-2 w-24 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Actions</th>
+                <th className="px-3 py-3 w-24 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right">Actions</th>
               </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-              {sortedDevices.map((device) => (
-                <tr 
-                  key={device.id} 
+              {paginatedDevices.map((device) => (
+                <tr
+                  key={device.id}
                   className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors group cursor-pointer"
                   onClick={() => navigate(`/discovery/${device.id}`)}
                 >
-                  <td className="px-2 py-2 truncate">
-                    <div className="flex items-center gap-2">
-                      <div className="size-6 rounded-md bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
-                        <span className="material-symbols-outlined text-[14px]">
-                          {device.type === 'Server' ? 'dns' : 
+                  <td className="px-3 py-3 truncate">
+                    <div className="flex items-center gap-2.5">
+                      <div className="size-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
+                        <span className="material-symbols-outlined text-[15px]">
+                          {device.type === 'Server' ? 'dns' :
                            device.type === 'Workstation' ? 'laptop_windows' :
-                           device.type === 'Network' ? 'router' : 
+                           device.type === 'Network' ? 'router' :
                            device.type === 'Database' ? 'database' : 'help_center'}
                         </span>
                       </div>
-                      <span className={`text-[13px] font-bold text-slate-900 dark:text-slate-100 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.name}</span>
+                      <span className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate">{device.name}</span>
+                      {device.isNew && (
+                        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+                          <span className="material-symbols-outlined text-[12px]">fiber_new</span>
+                          New
+                        </span>
+                      )}
                     </div>
                   </td>
-                  <td className={`px-2 py-2 text-xs font-mono text-slate-600 dark:text-slate-400 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.ip}</td>
-                  <td className={`px-2 py-2 text-[11px] font-mono text-slate-500 dark:text-slate-500 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.mac}</td>
-                  <td className="px-2 py-2 truncate">
+                  <td className="px-3 py-3 text-xs font-mono text-slate-600 dark:text-slate-400 truncate">{device.ip}</td>
+                  <td className="px-3 py-3 text-[11px] font-mono text-slate-500 dark:text-slate-500 truncate">{device.mac}</td>
+                  <td className="px-3 py-3 truncate">
                     <div className="flex flex-col truncate">
-                      <span className={`text-[13px] font-semibold text-slate-700 dark:text-slate-300 leading-tight truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.os}</span>
-                      <span className={`text-[10px] text-slate-500 dark:text-slate-500 mt-0.5 truncate ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.type}</span>
+                      <span className="text-[13px] font-medium text-slate-700 dark:text-slate-300 leading-tight truncate">{device.os}</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-500 mt-0.5 truncate">{device.type}</span>
                     </div>
                   </td>
-                  <td className="px-2 py-2">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <td className="px-3 py-3">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
                       {device.openPortsCount}
                     </span>
                   </td>
-                  <td className="px-2 py-2">{getStatusBadge(device.status)}</td>
-                  <td className="px-2 py-2">{getRiskBadge(device.risk)}</td>
-                  <td className="px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">{device.lastSeen}</td>
-                  <td className="px-2 py-2 text-right">
+                  <td className="px-3 py-3">{getStatusBadge(device.status)}</td>
+                  <td className="px-3 py-3">{getRiskBadge(device.risk)}</td>
+                  <td className="px-3 py-3 text-[11px] text-slate-500 dark:text-slate-400 truncate">{device.lastSeen}</td>
+                  <td className="px-3 py-3 text-right">
                     <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                       <button 
                         className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
@@ -866,7 +979,57 @@ const DeviceDiscovery = () => {
             </table>
           )}
         </div>
-      </div>
+
+        {/* Pagination footer */}
+        {sortedDevices.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{sortedDevices.length}</span> devices
+            </p>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                aria-label="Previous page"
+                className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <span className="material-symbols-outlined text-[20px]">chevron_left</span>
+              </button>
+              {buildPageList(currentPage, totalPages).map((page, i) =>
+                page === '…' ? (
+                  <span key={`gap-${i}`} className="w-9 text-center text-sm text-slate-400 dark:text-slate-500 select-none">…</span>
+                ) : (
+                  <button
+                    key={page}
+                    type="button"
+                    onClick={() => setCurrentPage(page)}
+                    aria-current={currentPage === page ? 'page' : undefined}
+                    className={`h-9 min-w-9 px-2 rounded-lg text-sm font-semibold tabular-nums transition-colors ${
+                      currentPage === page
+                        ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                        : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
+                    }`}
+                  >
+                    {page}
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                aria-label="Next page"
+                className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <span className="material-symbols-outlined text-[20px]">chevron_right</span>
+              </button>
+            </div>
+          </div>
+        )}
+        </div>
+      </section>
 
       {/* Delete All Devices Modal */}
       {showDeleteAllDevicesModal && (
@@ -909,5 +1072,15 @@ const DeviceDiscovery = () => {
     </div>
   );
 };
+
+// Lightweight section divider, matching the dashboard's scannable-zone pattern.
+const SectionLabel = ({ children }) => (
+  <div className="flex items-center gap-3">
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
+      {children}
+    </h2>
+    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+  </div>
+);
 
 export default DeviceDiscovery;

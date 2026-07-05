@@ -126,8 +126,17 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
 
   const visibleProfiles = engine === 'web' ? webAssessmentProfiles : profiles;
 
+  // Choose a column count that divides the number of cards evenly so the last
+  // row is never ragged (8 → 4 cols, 6 → 3 cols, otherwise 2 cols).
+  const count = visibleProfiles.length;
+  const gridCols = count % 4 === 0
+    ? 'sm:grid-cols-2 xl:grid-cols-4'
+    : count % 3 === 0
+      ? 'sm:grid-cols-2 xl:grid-cols-3'
+      : 'sm:grid-cols-2';
+
   return (
-    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-6">
+    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm flex flex-col gap-6">
       <div>
         <h3 className="text-slate-900 dark:text-slate-100 text-lg font-bold flex items-center gap-2 mb-1">
           <span className="material-symbols-outlined text-primary">psychology</span>
@@ -140,16 +149,16 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
         </p>
       </div>
       
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className={`grid grid-cols-1 ${gridCols} gap-4`}>
         {visibleProfiles.map((profile) => {
           const isSelected = scanType === profile.id;
           return (
-            <label 
-              key={profile.id} 
-              className={`relative flex flex-col p-4 rounded-xl cursor-pointer border transition-all duration-200 ${
-                isSelected 
-                  ? 'bg-blue-50/50 dark:bg-slate-800 border-primary shadow-sm ring-1 ring-primary/20' 
-                  : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-sm'
+            <label
+              key={profile.id}
+              className={`relative flex flex-col h-full p-4 rounded-xl cursor-pointer border transition-all duration-200 ${
+                isSelected
+                  ? 'bg-primary/5 dark:bg-primary/10 border-primary shadow-sm ring-1 ring-primary/20'
+                  : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-700/60 hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-sm'
               }`}
             >
               <input

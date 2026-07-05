@@ -3,6 +3,15 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import VulnerabilityExplorer from '../components/vulnerabilities/VulnerabilityExplorer';
 import { PageSkeleton } from '../components/ui/Skeleton';
 
+const SectionLabel = ({ children }) => (
+  <div className="flex items-center gap-3">
+    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
+      {children}
+    </h2>
+    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+  </div>
+);
+
 const DeviceDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -440,38 +449,40 @@ const DeviceDetails = () => {
         reportContent += `${v.cve_id || v.title || 'Unknown'} | ${v.severity_level || 'Unknown'} | ${(v.description || v.title || '').replace(/\\n/g, ' ').substring(0, 80)}\n`;
     });
 
+    // Filesystem-safe timestamp: YYYY-MM-DD_HH-MM-SS
+    const ts = new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-');
     const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `cyberguard_${device.ip.replace(/\\./g, '_')}_log.txt`);
+    link.setAttribute('download', `cyberguard_${device.ip.replace(/\./g, '_')}_log_${ts}.txt`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
   return (
-    <div className="flex flex-col gap-6 animate-fade-in relative pb-10">
+    <div className="space-y-8 animate-fade-in relative">
       {/* Top Navigation */}
-      <button 
+      <button
         onClick={() => navigate('/discovery')}
-        className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-primary transition-colors w-fit mb-2"
+        className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-primary transition-colors w-fit"
       >
         <span className="material-symbols-outlined text-[18px]">arrow_back</span>
         Back to Device Discovery
       </button>
 
       {/* Header Section */}
-      <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 p-8 flex flex-col md:flex-row gap-8 shadow-sm items-start justify-between">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm p-6 sm:p-8 flex flex-col md:flex-row gap-8 items-start justify-between">
         <div className="flex gap-6 items-start">
-          <div className="size-16 rounded-xl bg-primary/10 flex items-center justify-center text-primary border border-primary/20 shrink-0 mt-1">
+          <div className="size-16 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0 mt-1">
             <span className="material-symbols-outlined text-4xl">
               {device.type === 'Server' ? 'dns' : device.type === 'Network' ? 'router' : 'laptop_windows'}
             </span>
           </div>
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-3 md:gap-4">
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white leading-none mr-1">{device.name}</h1>
+              <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white mr-1">{device.name}</h1>
               <div className="flex items-center gap-2">
                 {getStatusBadge(device.status)}
                 {getRiskBadge(device.risk)}
@@ -489,11 +500,11 @@ const DeviceDetails = () => {
           </div>
         </div>
         
-        <div className="flex flex-wrap md:flex-nowrap md:justify-end gap-2 w-full md:w-auto mt-2 md:mt-0 md:ml-auto">
+        <div className="flex flex-wrap md:flex-nowrap md:justify-end gap-2.5 w-full md:w-auto md:ml-auto">
           <button
             onClick={handleFullScan}
             disabled={fullScanState.status === 'Scanning'}
-            className="px-5 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <span className={`material-symbols-outlined text-[18px] ${fullScanState.status === 'Scanning' ? 'animate-spin' : ''}`}>
               {fullScanState.status === 'Scanning' ? 'refresh' : 'radar'}
@@ -503,16 +514,16 @@ const DeviceDetails = () => {
           {fullScanState.status === 'Scanning' && (
             <button
               onClick={() => handleCancelScan(fullScanState.scanId, 'full')}
-              className="px-3 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-900/20 dark:hover:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800/30 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg bg-red-500 hover:bg-red-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors"
             >
               Cancel
             </button>
           )}
 
           <div className="relative">
-            <button 
+            <button
               onClick={() => setShowExportMenu(!showExportMenu)}
-              className="px-5 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[18px]">download</span>
               Export
@@ -544,30 +555,35 @@ const DeviceDetails = () => {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {[
-          { label: 'Open Ports', value: openPorts.length, icon: 'hub', color: 'text-blue-400', bg: 'bg-blue-50 dark:bg-blue-900/10' },
-          { label: 'Detected Vulnerabilities', value: device.vulnerabilityCount ?? 0, icon: 'bug_report', color: 'text-red-400', bg: 'bg-red-50 dark:bg-red-900/10' },
-          { label: 'Last Scan Time', value: device.lastScan, icon: 'schedule', color: 'text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-900/10' },
-          { label: 'Network Traffic', value: 'Not Detected', icon: 'monitoring', color: 'text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-900/10' }
-        ].map((stat, i) => (
-          <div key={i} className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex items-center gap-4 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
-            <div className={`size-10 rounded-lg flex items-center justify-center border border-slate-100 dark:border-slate-800 shrink-0 ${stat.bg} ${stat.color}`}>
-              <span className="material-symbols-outlined text-[20px]">{stat.icon}</span>
+      <section className="space-y-4">
+        <SectionLabel>Overview</SectionLabel>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {[
+            { label: 'Open Ports', value: openPorts.length, icon: 'hub', chip: 'bg-sky-500/10 text-sky-500' },
+            { label: 'Detected Vulnerabilities', value: device.vulnerabilityCount ?? 0, icon: 'bug_report', chip: 'bg-red-500/10 text-red-500' },
+            { label: 'Last Scan Time', value: device.lastScan, icon: 'schedule', chip: 'bg-emerald-500/10 text-emerald-500' },
+            { label: 'Network Traffic', value: 'Not Detected', icon: 'monitoring', chip: 'bg-primary/10 text-primary' }
+          ].map((stat, i) => (
+            <div key={i} className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 p-5 flex items-center gap-4 shadow-sm hover:border-slate-300 dark:hover:border-slate-600 transition-colors">
+              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${stat.chip}`}>
+                <span className="material-symbols-outlined text-[22px]">{stat.icon}</span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">{stat.label}</p>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums truncate">{stat.value}</p>
+              </div>
             </div>
-            <div className="flex flex-col min-w-0">
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">{stat.label}</p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5 tracking-tight truncate">{stat.value}</p>
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <section className="space-y-4">
+        <SectionLabel>Details &amp; Findings</SectionLabel>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Column: Device Info */}
         <div className="flex flex-col gap-8 lg:col-span-5 xl:col-span-5">
-          <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20">
               <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <span className="material-symbols-outlined text-[20px] text-slate-400">info</span>
                 Device Information
@@ -576,7 +592,7 @@ const DeviceDetails = () => {
             <div className="p-6 flex flex-col gap-8">
               {/* General */}
               <div className="flex flex-col gap-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">General</h4>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">General</h4>
                 <div className="flex flex-col gap-2.5 text-sm">
                   {[
                     ['Hostname', device.name],
@@ -595,7 +611,7 @@ const DeviceDetails = () => {
 
               {/* Network */}
               <div className="flex flex-col gap-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Network Details</h4>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Network Details</h4>
                 <div className="flex flex-col gap-2.5 text-sm">
                   {[['IP Address', device.ip, true], ['MAC Address', device.mac, true], ['Subnet', device.subnet, false], ['Gateway', device.gateway, false], ['DNS Server', device.dns, false], ['VLAN ID', device.vlan, false]].map(([label, value, mono]) => (
                     <div key={label} className="flex gap-3">
@@ -608,7 +624,7 @@ const DeviceDetails = () => {
 
               {/* Security */}
               <div className="flex flex-col gap-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Security Overview</h4>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Security Overview</h4>
                 <div className="flex flex-col gap-2.5 text-sm">
                   <div className="flex gap-3 items-center">
                     <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 w-24">Risk Level:</span>
@@ -631,39 +647,41 @@ const DeviceDetails = () => {
         {/* Right Column */}
         <div className="flex flex-col gap-8 lg:col-span-7 xl:col-span-7">
           {/* Open Ports & Services */}
-          <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 flex items-center justify-between gap-2">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20 flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2 min-w-0">
                 <span className="material-symbols-outlined text-[18px] text-slate-400 shrink-0">door_open</span>
                 <span className="truncate">Open Ports &amp; Services</span>
-                <span className="text-[11px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded-full shrink-0">{openPorts.length}</span>
+                <span className="text-[11px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">{openPorts.length}</span>
               </h3>
-              <button
-                onClick={handlePortScan}
-                disabled={portScanState.status === 'Scanning' || !device}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-primary hover:bg-primary/90 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
-              >
-                <span className={`material-symbols-outlined text-[14px] ${portScanState.status === 'Scanning' ? 'animate-spin' : ''}`}>
-                  {portScanState.status === 'Scanning' ? 'refresh' : 'radar'}
-                </span>
-                {portScanState.status === 'Scanning' ? 'Scanning…' : 'Scan Ports'}
-              </button>
-              <button
-                onClick={handleClearPorts}
-                disabled={openPorts.length === 0 || portScanState.status === 'Scanning' || !device}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
-              >
-                <span className="material-symbols-outlined text-[14px]">delete_outline</span>
-                Clear Ports
-              </button>
-              {portScanState.status === 'Scanning' && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={() => handleCancelScan(portScanState.scanId, 'port')}
-                  className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-900/20 dark:hover:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800/30 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors"
+                  onClick={handlePortScan}
+                  disabled={portScanState.status === 'Scanning' || !device}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
                 >
-                  Cancel
+                  <span className={`material-symbols-outlined text-[14px] ${portScanState.status === 'Scanning' ? 'animate-spin' : ''}`}>
+                    {portScanState.status === 'Scanning' ? 'refresh' : 'radar'}
+                  </span>
+                  {portScanState.status === 'Scanning' ? 'Scanning…' : 'Scan Ports'}
                 </button>
-              )}
+                <button
+                  onClick={handleClearPorts}
+                  disabled={openPorts.length === 0 || portScanState.status === 'Scanning' || !device}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[14px]">delete_outline</span>
+                  Clear Ports
+                </button>
+                {portScanState.status === 'Scanning' && (
+                  <button
+                    onClick={() => handleCancelScan(portScanState.scanId, 'port')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-500 hover:bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors shrink-0"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
 
 
             </div>
@@ -691,13 +709,13 @@ const DeviceDetails = () => {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-800/30 border-b border-slate-200 dark:border-slate-800">
-                      <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-16">Port</th>
-                      <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-16">Proto</th>
-                      <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-24">Service</th>
-                      <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Version</th>
-                      <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-20">Risk</th>
-                      <th className="px-4 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-16">State</th>
+                    <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60">
+                      <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider w-16">Port</th>
+                      <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider w-16">Proto</th>
+                      <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider w-24">Service</th>
+                      <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">Version</th>
+                      <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider w-20">Risk</th>
+                      <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider w-16">State</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -718,7 +736,7 @@ const DeviceDetails = () => {
 
                       return (
                         <tr key={idx} className={`${rowBg} transition-colors`}>
-                          <td className="px-4 py-2.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">{p.port}</td>
+                          <td className="px-4 py-2.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">{p.port}</td>
                           <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 uppercase">{p.protocol}</td>
                           <td className="px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 truncate">{p.service}</td>
                           <td className="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 truncate" title={p.version}>{p.version || '—'}</td>
@@ -750,13 +768,13 @@ const DeviceDetails = () => {
           </div>
 
           {/* Vulnerabilities */}
-          <div id="vulnerabilities" className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 flex justify-between items-center">
+          <div id="vulnerabilities" className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20 flex justify-between items-center">
               <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <span className="material-symbols-outlined text-[20px] text-red-500">bug_report</span>
                 Detected Vulnerabilities
               </h3>
-              <span className="text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 px-2 py-1 rounded">{vulnerabilities.length} Total</span>
+              <span className="text-xs font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 px-2 py-1 rounded tabular-nums">{vulnerabilities.length} Total</span>
             </div>
             <VulnerabilityExplorer
               vulnerabilities={vulnerabilities}
@@ -764,7 +782,8 @@ const DeviceDetails = () => {
             />
           </div>
         </div>
-      </div>
+        </div>
+      </section>
     </div>
   );
 };

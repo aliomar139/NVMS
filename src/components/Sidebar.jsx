@@ -10,7 +10,6 @@ const MENU_GROUPS = [
     label: 'Monitoring',
     items: [
       { path: '/dashboard', icon: 'dashboard', label: 'Overview' },
-      { path: '/network', icon: 'public', label: 'Network Map' },
       { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery' },
       { path: '/activity', icon: 'monitor_heart', label: 'Activity Center' }
     ]
