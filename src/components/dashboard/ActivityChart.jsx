@@ -5,6 +5,7 @@ import EmptyState from '../ui/EmptyState';
 const ActivityChart = ({ refreshKey = 0 }) => {
   const navigate = useNavigate();
   const [dataPoints, setDataPoints] = useState(null);
+  const [labels, setLabels] = useState(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -24,15 +25,40 @@ const ActivityChart = ({ refreshKey = 0 }) => {
           return;
         }
         
-        const newPoints = [];
-        for (let i = 0; i < 7; i++) {
-          const scanItem = data[i % data.length];
-          const hexNum = parseInt(scanItem._id.slice(-3), 16) || 0;
-          
-          let y = 140 - ((hexNum % 120)); // Keep between 20 and 140
-          newPoints.push(y);
+        const scansByDay = [0, 0, 0, 0, 0, 0, 0];
+        const daysOfWeek = [];
+        const now = new Date();
+        
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date();
+          d.setDate(now.getDate() - i);
+          daysOfWeek.push(d.toLocaleDateString('en-US', { weekday: 'short' }));
         }
+
+        data.forEach(scan => {
+          const scanDate = new Date(scan.started_at || scan.scheduled_at || scan.ended_at);
+          if (isNaN(scanDate.getTime())) return;
+          
+          // Clear time parts to compare only dates
+          const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const target = new Date(scanDate.getFullYear(), scanDate.getMonth(), scanDate.getDate());
+          
+          const diffTime = today - target;
+          const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+          
+          if (diffDays >= 0 && diffDays < 7) {
+            const index = 6 - diffDays;
+            scansByDay[index]++;
+          }
+        });
+
+        const maxScans = Math.max(...scansByDay, 1);
+        const newPoints = scansByDay.map(count => {
+          return 130 - (count / maxScans) * 100;
+        });
+
         setDataPoints(newPoints);
+        setLabels(daysOfWeek);
         setLoading(false);
       })
       .catch(error => {
@@ -103,13 +129,9 @@ const ActivityChart = ({ refreshKey = 0 }) => {
           </defs>
         </svg>
         <div className="flex justify-between mt-4">
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Mon</span>
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Tue</span>
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Wed</span>
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Thu</span>
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Fri</span>
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Sat</span>
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Sun</span>
+          {labels.map((label, index) => (
+            <span key={index} className="text-[10px] text-slate-400 font-bold uppercase">{label}</span>
+          ))}
         </div>
       </div>
       )}

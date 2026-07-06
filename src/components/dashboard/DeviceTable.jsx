@@ -26,7 +26,11 @@ const DeviceTable = ({ refreshKey = 0 }) => {
     ])
       .then(([devicesData, vulnsData]) => {
         const enhancedDevices = devicesData.map(d => {
-          const deviceVulns = vulnsData.filter(v => v.device_id && v.device_id._id === d._id);
+          const deviceVulns = vulnsData.filter(v => 
+            v.device_id && 
+            v.device_id._id === d._id && 
+            (v.status || 'Open').toLowerCase() === 'open'
+          );
           
           let healthPenalty = 0;
           deviceVulns.forEach(v => {

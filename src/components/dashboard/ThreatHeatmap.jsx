@@ -32,11 +32,15 @@ const ThreatHeatmap = ({ refreshKey = 0 }) => {
           low: [0, 0, 0, 0, 0, 0],
         };
 
-        setHasFindings((data || []).length > 0);
+        // Only count open issues in threat pressure
+        const openFindings = (data || []).filter(v => (v.status || 'Open').toLowerCase() === 'open');
+        setHasFindings(openFindings.length > 0);
 
-        (data || []).forEach((vuln) => {
-          const hexNum = parseInt(vuln._id.slice(-1), 16) || 0;
-          const bucketIndex = hexNum % 6;
+        openFindings.forEach((vuln) => {
+          const date = new Date(vuln.detected_at || vuln.last_seen || Date.now());
+          const hour = isNaN(date.getTime()) ? 12 : date.getHours();
+          const bucketIndex = Math.min(5, Math.floor(hour / 4)); // 0-23 maps to 0-5
+          
           const severity = (vuln.severity_level || '').toLowerCase();
           const row = ['critical', 'high', 'medium'].includes(severity) ? severity : 'low';
           nextMatrix[row][bucketIndex] += 1;

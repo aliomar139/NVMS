@@ -24,7 +24,7 @@ const Dashboard = () => {
   const [environment, setEnvironment] = useState(null);
   const [environmentLoading, setEnvironmentLoading] = useState(true);
   const [environmentError, setEnvironmentError] = useState(false);
-  const [collections, setCollections] = useState({ devices: [], vulns: [], scans: [] });
+  const [collections, setCollections] = useState({ devices: [], vulns: [], scans: [], policies: [] });
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -42,7 +42,7 @@ const Dashboard = () => {
     setDashboardError(false);
 
     try {
-      const [devices, vulns, scans] = await Promise.all([
+      const [devices, vulns, scans, policies] = await Promise.all([
         fetch('http://localhost:5000/api/data/devices').then(res => {
           if (!res.ok) throw new Error('Failed to load devices');
           return res.json();
@@ -54,15 +54,62 @@ const Dashboard = () => {
         fetch('http://localhost:5000/api/data/scans').then(res => {
           if (!res.ok) throw new Error('Failed to load scans');
           return res.json();
-        })
+        }),
+        fetch('http://localhost:5000/api/data/policies').then(res => {
+          if (!res.ok) throw new Error('Failed to load policies');
+          return res.json();
+        }).catch(() => [])
       ]);
       const onlineDevicesCount = devices.filter(d => d.status && d.status.toLowerCase() === 'online').length;
-      setCollections({ devices, vulns, scans });
+      
+      // Calculate real-time policy violations for stats
+      let totalPolicyViolations = 0;
+      let criticalPolicyViolations = 0;
+      devices.forEach(device => {
+        (policies || []).forEach(policy => {
+          let isViolated = false;
+          if (policy.status === 'Closed') {
+            const hasOpenPort = device.open_ports.some(p => 
+              parseInt(p.port) === parseInt(policy.port) && 
+              (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
+            );
+            if (hasOpenPort) {
+              isViolated = true;
+            }
+          } else if (policy.status === 'Open') {
+            const hasOpenPort = device.open_ports.some(p => 
+              parseInt(p.port) === parseInt(policy.port) && 
+              (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
+            );
+            if (!hasOpenPort && device.open_ports.length > 0) {
+              isViolated = true;
+            }
+          }
+
+          if (isViolated) {
+            totalPolicyViolations++;
+            if ((policy.violation_risk_level || 'High').toLowerCase() === 'critical') {
+              criticalPolicyViolations++;
+            }
+          }
+        });
+      });
+
+      const openVulns = vulns.filter(v => 
+        (v.status || 'Open').toLowerCase() === 'open' && 
+        !v.policy_id && 
+        !(v.cve_id && v.cve_id.startsWith('POLICY-'))
+      );
+
+      const activeIssuesCount = openVulns.length + totalPolicyViolations;
+      const criticalIssuesCount = openVulns.filter(v => (v.severity_level || '').toLowerCase() === 'critical').length + criticalPolicyViolations;
+
+      setCollections({ devices, vulns, scans, policies });
       setStats({
         networkStatus: onlineDevicesCount > 0 ? 'Online' : (devices.length ? 'Offline' : 'Unknown'),
         networkTrend: devices.length > 0 ? `${Math.round((onlineDevicesCount/devices.length)*100)}% Online` : 'N/A',
-        activeVulns: vulns.length,
-        criticalVulns: vulns.filter(v => (v.severity_level || '').toLowerCase() === 'critical').length,
+        activeVulns: activeIssuesCount,
+        criticalVulns: criticalIssuesCount,
         recentAlerts: scans.length,
         protectedNodes: devices.length,
         onlineNodes: onlineDevicesCount
@@ -153,20 +200,102 @@ const Dashboard = () => {
   const devices = collections.devices;
   const vulns = collections.vulns;
   const scans = collections.scans;
+  const policies = collections.policies || [];
+  
   const onlineRate = devices.length > 0 ? Math.round((stats.onlineNodes / devices.length) * 100) : 0;
   const offlineNodes = Math.max(0, stats.protectedNodes - stats.onlineNodes);
-  const severityCounts = vulns.reduce((acc, vuln) => {
+  
+  // Filter out policy-based vulnerabilities to avoid double counting, and only count Open ones
+  const openVulns = vulns.filter(v => 
+    (v.status || 'Open').toLowerCase() === 'open' && 
+    !v.policy_id && 
+    !(v.cve_id && v.cve_id.startsWith('POLICY-'))
+  );
+
+  const openVulnCounts = openVulns.reduce((acc, vuln) => {
     const severity = (vuln.severity_level || 'low').toLowerCase();
     acc[severity] = (acc[severity] || 0) + 1;
     return acc;
   }, {});
+
+  // Compute real-time policy violations
+  let policyViolationCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+  let totalPolicyViolations = 0;
+
+  devices.forEach(device => {
+    policies.forEach(policy => {
+      let isViolated = false;
+      if (policy.status === 'Closed') {
+        const hasOpenPort = device.open_ports.some(p => 
+          parseInt(p.port) === parseInt(policy.port) && 
+          (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
+        );
+        if (hasOpenPort) {
+          isViolated = true;
+        }
+      } else if (policy.status === 'Open') {
+        const hasOpenPort = device.open_ports.some(p => 
+          parseInt(p.port) === parseInt(policy.port) && 
+          (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
+        );
+        if (!hasOpenPort && device.open_ports.length > 0) {
+          isViolated = true;
+        }
+      }
+
+      if (isViolated) {
+        totalPolicyViolations++;
+        const risk = (policy.violation_risk_level || 'High').toLowerCase();
+        if (risk === 'critical') policyViolationCounts.critical++;
+        else if (risk === 'high') policyViolationCounts.high++;
+        else if (risk === 'medium') policyViolationCounts.medium++;
+        else if (risk === 'low') policyViolationCounts.low++;
+      }
+    });
+  });
+
+  // Combine vulnerabilities and policy violations for final counts
+  const severityCounts = {
+    critical: (openVulnCounts.critical || 0) + policyViolationCounts.critical,
+    high: (openVulnCounts.high || 0) + policyViolationCounts.high,
+    medium: (openVulnCounts.medium || 0) + policyViolationCounts.medium,
+    low: (openVulnCounts.low || 0) + policyViolationCounts.low
+  };
+
   const highRiskCount = (severityCounts.critical || 0) + (severityCounts.high || 0);
-  const calculatedRiskScore = Math.max(0, Math.min(100, 100 - (severityCounts.critical || 0) * 28 - (severityCounts.high || 0) * 12 - offlineNodes * 6));
-  const calculatedPostureLevel = (severityCounts.critical || 0) >= 3 || calculatedRiskScore < 55
-    ? 'Critical'
-    : (severityCounts.critical || 0) > 0 || (severityCounts.high || 0) > 0 || offlineNodes > 0 || calculatedRiskScore < 82
-      ? 'Elevated'
-      : 'Stable';
+
+  const hasCritical = severityCounts.critical > 0;
+  const hasHigh = severityCounts.high > 0;
+  const hasMedium = severityCounts.medium > 0;
+  const hasLow = severityCounts.low > 0;
+
+  let calculatedPostureLevel = 'Stable';
+  let calculatedRiskScore = 100;
+
+  if (hasCritical) {
+    calculatedPostureLevel = 'Critical';
+    // Score range [0, 49]
+    calculatedRiskScore = Math.max(10, 50 - severityCounts.critical * 12 - severityCounts.high * 4 - offlineNodes * 3);
+  } else if (hasHigh) {
+    calculatedPostureLevel = 'Elevated';
+    // Score range [50, 79]
+    calculatedRiskScore = Math.max(50, 80 - severityCounts.high * 8 - severityCounts.medium * 3 - offlineNodes * 3);
+  } else if (hasMedium) {
+    calculatedPostureLevel = 'Elevated';
+    // Score range [80, 89]
+    calculatedRiskScore = Math.max(80, 90 - severityCounts.medium * 4 - severityCounts.low * 1 - offlineNodes * 2);
+  } else if (hasLow) {
+    calculatedPostureLevel = 'Stable';
+    // Score range [90, 98]
+    calculatedRiskScore = Math.max(90, 98 - severityCounts.low * 2 - offlineNodes * 2);
+  } else {
+    calculatedPostureLevel = 'Stable';
+    calculatedRiskScore = Math.max(0, 100 - offlineNodes * 2);
+  }
+
+  // Ensure risk score is a clean integer
+  calculatedRiskScore = Math.round(calculatedRiskScore);
+
   const postureLevel = dashboardLoading ? 'Loading' : dashboardError ? 'Unavailable' : calculatedPostureLevel;
   const riskScore = dashboardLoading || dashboardError ? null : calculatedRiskScore;
   const postureConfig = {
