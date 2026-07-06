@@ -1,6 +1,6 @@
 import React from 'react';
 
-const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDevices = [], engine = 'nuclei' }) => {
+const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDevices = [], engine = 'nuclei', ffufTarget = 'dvwa', onFfufTargetChange = () => {} }) => {
   // Analyze current selection for smart hints
   const selectedDevicesData = devices.filter(d => selectedDevices.includes(d.id));
   
@@ -87,8 +87,8 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
     {
       id: 'content',
       label: 'Content Discovery',
-      description: 'Runs ffuf only to find hidden or interesting web paths.',
-      bestFor: 'route and endpoint discovery',
+      description: 'Runs ffuf only to find hidden or interesting web paths on the selected lab app.',
+      bestFor: 'DVWA / Juice Shop route discovery',
       badge: 'ffuf'
     },
     {
@@ -108,8 +108,8 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
     {
       id: 'weblab',
       label: 'Lab Web Assessment',
-      description: 'Balanced ffuf and ZAP active scan tuned for DVWA/Juice Shop.',
-      bestFor: 'university lab demonstrations',
+      description: 'Combined ffuf + ZAP active scan against OWASP Juice Shop (port 3001).',
+      bestFor: 'Juice Shop lab demonstrations',
       hint: hasWebTargets ? 'Recommended' : null,
       badge: 'Lab'
     },
@@ -208,6 +208,37 @@ const ScanTypeSelector = ({ scanType, onScanTypeChange, devices = [], selectedDe
           );
         })}
       </div>
+
+      {engine === 'web' && scanType === 'content' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-slate-900/40 p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">ffuf Lab Target</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Choose which lab app content discovery fuzzes.
+            </p>
+          </div>
+          <div className="bg-white dark:bg-slate-800/60 p-1 rounded-lg border border-slate-200 dark:border-slate-700/60 flex shrink-0">
+            {[
+              { id: 'dvwa', label: 'DVWA', port: '8580' },
+              { id: 'juice', label: 'Juice Shop', port: '3001' }
+            ].map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onFfufTargetChange(opt.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  ffufTarget === opt.id
+                    ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+              >
+                {opt.label}
+                <span className={`text-[10px] font-medium ${ffufTarget === opt.id ? 'text-white/80' : 'text-slate-400 dark:text-slate-500'}`}>:{opt.port}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
