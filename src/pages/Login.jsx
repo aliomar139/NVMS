@@ -52,6 +52,10 @@ function OtpInput({ value, onChange }) {
       onChange(next.join(''));
       if (i > 0) refs[i - 1].current.focus();
     } else if (/^\d$/.test(e.key)) {
+      // Prevent the native character insertion — otherwise, after we move focus
+      // below, the browser types the digit into the *next* box too, firing
+      // handleChange and duplicating the digit.
+      e.preventDefault();
       const next = digits.slice(); next[i] = e.key;
       onChange(next.join(''));
       if (i < 5) refs[i + 1].current.focus();
