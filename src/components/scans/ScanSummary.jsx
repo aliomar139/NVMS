@@ -233,7 +233,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
           </div>
           <div className="flex flex-col">
             <span className="text-[10px] uppercase font-bold opacity-60">Scan Mode</span>
-            <span className="text-sm font-bold">{isSmartScan ? 'Smart Scan' : 'Force Full'}</span>
+            <span className="text-sm font-bold">Smart Scan</span>
           </div>
         </div>
       </div>

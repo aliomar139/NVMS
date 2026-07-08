@@ -17,21 +17,10 @@ const buildPageList = (current, total) => {
 
 const TargetSelection = ({
   devices,
-  defaultNetwork,
-  intensity,
-  onIntensityChange,
   selectedDevices,
   onDeviceSelection,
-  isSmartScan,
-  onSmartScanChange,
   engine = 'nuclei'
 }) => {
-  const intensities = [
-    { value: 'light', label: 'Fast' },
-    { value: 'standard', label: 'Standard' },
-    { value: 'aggressive', label: 'Aggressive' }
-  ];
-
   const handleDeviceToggle = (deviceId) => {
     if (selectedDevices.includes(deviceId)) {
       onDeviceSelection(selectedDevices.filter(id => id !== deviceId));
@@ -84,72 +73,18 @@ const TargetSelection = ({
 
   return (
     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm flex flex-col gap-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col gap-4">
         <h3 className="text-slate-900 dark:text-slate-100 text-base font-bold flex items-center gap-2">
           <span className="material-symbols-outlined text-primary">target</span>
           Scan Scope
         </h3>
-        
-        <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg">
-          <button
-            onClick={() => onSmartScanChange(true)}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
-              isSmartScan 
-                ? 'bg-white dark:bg-slate-800 text-primary shadow-sm' 
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
-            }`}
-          >
-            Smart Scan
-          </button>
-          <button
-            onClick={() => onSmartScanChange(false)}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
-              !isSmartScan 
-                ? 'bg-white dark:bg-slate-800 text-primary shadow-sm' 
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
-            }`}
-          >
-            Force Full
-          </button>
-        </div>
-      </div>
 
-      <div className="grid md:grid-cols-2 gap-6">
-        <div className="flex flex-col gap-2">
-          <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Scan Intensity</label>
-          <div className="relative">
-            <select
-              value={intensity}
-              onChange={(e) => onIntensityChange(e.target.value)}
-              className="form-select w-full rounded-lg bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:border-primary focus:ring-primary h-12 pr-10"
-            >
-              {intensities.map((item) => (
-                <option key={item.value} value={item.value}>{item.label}</option>
-              ))}
-            </select>
-          </div>
+        <div className="flex flex-col justify-center p-3 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-900/30 min-h-12">
+          <p className="text-xs text-blue-700 dark:text-blue-400 font-medium flex items-center gap-2">
+            <span className="material-symbols-outlined text-[16px]">lightbulb</span>
+            {engine === 'web' ? 'Smart Scan targets selected web assets using Nmap results.' : 'Smart Scan securely targets selected assets using Nmap results.'}
+          </p>
         </div>
-        
-        {!isSmartScan && (
-          <div className="flex flex-col gap-2 animate-fadeIn">
-            <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Fallback Subnet Range</label>
-            <div className="h-12 flex items-center px-4 rounded-lg bg-orange-50 dark:bg-orange-900/10 border border-orange-200 dark:border-orange-500/30 text-orange-700 dark:text-orange-400 font-mono text-sm">
-              {defaultNetwork}
-            </div>
-            <p className="text-[10px] text-orange-600/80 dark:text-orange-400/80 leading-tight">
-              Only used if targeting fails or is overridden by Force Full mode.
-            </p>
-          </div>
-        )}
-        
-        {isSmartScan && (
-          <div className="flex flex-col justify-center animate-fadeIn p-3 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-900/30 h-12 mt-7">
-            <p className="text-xs text-blue-700 dark:text-blue-400 font-medium flex items-center gap-2">
-              <span className="material-symbols-outlined text-[16px]">lightbulb</span>
-              {engine === 'web' ? 'ZAP + ffuf targets selected web assets using Nmap results.' : 'Smart Scan securely targets selected assets using Nmap results.'}
-            </p>
-          </div>
-        )}
       </div>
 
       <div className="flex flex-col gap-3">

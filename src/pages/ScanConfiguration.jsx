@@ -6,11 +6,11 @@ import OngoingActivity from '../components/scans/OngoingActivity';
 
 const ScanConfiguration = () => {
   const [scanType, setScanType] = useState(localStorage.getItem('vscan_type') || 'quick');
-  const [intensity, setIntensity] = useState(localStorage.getItem('vscan_intensity') || 'standard');
+  const [intensity] = useState(localStorage.getItem('vscan_intensity') || 'standard');
   const [engine, setEngine] = useState(localStorage.getItem('vscan_engine') || 'nuclei');
   // Which lab app the ffuf-only Content Discovery scan targets ('dvwa' | 'juice').
   const [ffufTarget, setFfufTarget] = useState(localStorage.getItem('vscan_ffuf_target') || 'dvwa');
-  const [isSmartScan, setIsSmartScan] = useState(true);
+  const isSmartScan = true;
   const [selectedDevices, setSelectedDevices] = useState([]);
   const [devices, setDevices] = useState([]);
   const [defaultNetwork, setDefaultNetwork] = useState(() => {
@@ -134,13 +134,8 @@ const ScanConfiguration = () => {
           />
           <TargetSelection
             devices={devices}
-            defaultNetwork={defaultNetwork}
-            intensity={intensity}
-            onIntensityChange={setIntensity}
             selectedDevices={selectedDevices}
             onDeviceSelection={setSelectedDevices}
-            isSmartScan={isSmartScan}
-            onSmartScanChange={setIsSmartScan}
             engine={engine}
           />
         </div>
