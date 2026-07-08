@@ -57,7 +57,7 @@ const DeviceDetails = () => {
           mac: found.mac_address || 'Not Detected',
           os: (found.operating_system && found.operating_system !== 'Unknown OS') ? found.operating_system : 'Not Detected',
           vendor: (found.operating_system && found.operating_system !== 'Unknown OS') ? found.operating_system : 'Not Detected',
-          type: found.device_type || 'Phone',
+          type: found.device_type || 'Unknown',
           status: found.status === 'Online' ? 'Active' : (found.status || 'Unknown'),
           risk: 'Low',
           // /24 is inferred from the host address; we don't probe the actual mask.
@@ -164,7 +164,7 @@ const DeviceDetails = () => {
         mac: found.mac_address || 'Not Detected',
         os: (found.operating_system && found.operating_system !== 'Unknown OS') ? found.operating_system : 'Not Detected',
         vendor: (found.operating_system && found.operating_system !== 'Unknown OS') ? found.operating_system : 'Not Detected',
-        type: found.device_type || 'Phone',
+        type: found.device_type || 'Unknown',
         status: found.status === 'Online' ? 'Active' : (found.status || 'Unknown'),
         risk: riskLevel,
         subnet: subnetParts ? `${subnetParts}.0/24` : 'Not Detected',
@@ -468,7 +468,7 @@ const DeviceDetails = () => {
         <div className="flex gap-6 items-start">
           <div className="size-16 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0 mt-1">
             <span className="material-symbols-outlined text-4xl">
-              {device.type === 'Server' ? 'dns' : device.type === 'Network' ? 'router' : 'laptop_windows'}
+              {device.type === 'Server' ? 'dns' : device.type === 'Network' ? 'router' : device.type === 'Unknown' ? 'device_unknown' : 'laptop_windows'}
             </span>
           </div>
           <div className="flex flex-col gap-4">

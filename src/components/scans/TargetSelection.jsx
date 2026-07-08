@@ -78,13 +78,6 @@ const TargetSelection = ({
           <span className="material-symbols-outlined text-primary">target</span>
           Scan Scope
         </h3>
-
-        <div className="flex flex-col justify-center p-3 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-900/30 min-h-12">
-          <p className="text-xs text-blue-700 dark:text-blue-400 font-medium flex items-center gap-2">
-            <span className="material-symbols-outlined text-[16px]">lightbulb</span>
-            {engine === 'web' ? 'Smart Scan targets selected web assets using Nmap results.' : 'Smart Scan securely targets selected assets using Nmap results.'}
-          </p>
-        </div>
       </div>
 
       <div className="flex flex-col gap-3">
