@@ -1469,9 +1469,14 @@ router.get('/scans/:id/details', async (req, res) => {
     }
     const vulnerabilities = await Vulnerability.find({ scan_id: scan._id })
       .populate('device_id', 'ip_address hostname');
+    const scanPayload = scan.toObject();
+    if (scan.scan_type === 'Port Scan' && (!scan.devices || scan.devices.length === 0)) {
+      const device = await Device.findOne({ ip_address: scan.target });
+      if (device) scanPayload.devices = [device.toObject()];
+    }
     // Policies let the ports view colour-code known ports and flag violations.
     const policies = await Policy.find().lean();
-    res.json({ scan, vulnerabilities, policies });
+    res.json({ scan: scanPayload, vulnerabilities, policies });
   } catch (error) {
     console.error('[api] Unexpected error:', error);
     res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
@@ -2669,6 +2674,7 @@ async function runPortScan(scanId, target, deviceId) {
       status: 'Completed',
       progress: 100,
       result_summary: `Found ${openPortCount} open port(s)${osInfo !== 'Unknown' ? ` | OS: ${osInfo}` : ''} on ${target}`,
+      devices: device ? [device._id] : [],
       ended_at: new Date()
     });
     notifyScanUser(scanId);

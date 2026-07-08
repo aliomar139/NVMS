@@ -20,12 +20,21 @@ const DISCOVERY_ONLY_TYPES = new Set([
 const PORT_SCAN_TYPES = new Set([
   'Full Scan (Ports & OS)',
   'Deep Discovery (Aggressive)',
+  'Port Scan',
 ]);
 const getScanCategory = (scanType) => {
   if (DISCOVERY_ONLY_TYPES.has(scanType)) return 'discovery';
   if (PORT_SCAN_TYPES.has(scanType)) return 'ports';
   return 'vulnerability';
 };
+const isFullPortsOsScan = (scanType) => scanType === 'Full Scan (Ports & OS)';
+
+const SCAN_CATEGORY_OPTIONS = [
+  { value: 'All', label: 'All Scan Types' },
+  { value: 'discovery', label: 'Device Discovery' },
+  { value: 'ports', label: 'Port Scan' },
+  { value: 'vulnerability', label: 'Vulnerability Scan' },
+];
 
 const countOpenPorts = (devices = []) =>
   devices.reduce((acc, d) => acc + (d.open_ports?.length || 0), 0);
@@ -70,6 +79,37 @@ const riskBadgeClass = (risk) => {
   }
 };
 
+const policyRiskPortStyle = (policy) => {
+  switch ((policy?.violation_risk_level || '').toLowerCase()) {
+    case 'critical':
+      return { ring: 'border-rose-400 dark:border-rose-500/60 bg-rose-50 dark:bg-rose-900/20', dot: 'bg-rose-500', label: 'text-rose-600 dark:text-rose-400' };
+    case 'high':
+      return { ring: 'border-orange-400 dark:border-orange-500/60 bg-orange-50 dark:bg-orange-900/20', dot: 'bg-orange-500', label: 'text-orange-600 dark:text-orange-400' };
+    case 'medium':
+      return { ring: 'border-amber-400 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-900/20', dot: 'bg-amber-500', label: 'text-amber-600 dark:text-amber-400' };
+    case 'low':
+      return { ring: 'border-blue-400 dark:border-blue-500/60 bg-blue-50 dark:bg-blue-900/20', dot: 'bg-blue-500', label: 'text-blue-600 dark:text-blue-400' };
+    default:
+      return { ring: 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/40', dot: 'bg-slate-400', label: 'text-slate-600 dark:text-slate-300' };
+  }
+};
+
+const policyMatchesOpenPort = (policy, portInfo) => {
+  if (parseInt(policy?.port, 10) !== parseInt(portInfo?.port, 10)) return false;
+  const policyProtocol = (policy?.protocol || '').toLowerCase();
+  const portProtocol = (portInfo?.protocol || '').toLowerCase();
+  const service = (portInfo?.service || '').toLowerCase();
+
+  return !policyProtocol
+    || policyProtocol === portProtocol
+    || policyProtocol === service
+    || (service && service !== 'unknown' && policyProtocol.includes(service))
+    || (policyProtocol && policyProtocol !== 'unknown' && service.includes(policyProtocol));
+};
+
+const findPolicyForPort = (policies, portInfo) =>
+  (policies || []).find((policy) => policyMatchesOpenPort(policy, portInfo));
+
 const getSavedScanHistoryFilters = () => {
   try {
     return JSON.parse(localStorage.getItem(SCAN_HISTORY_FILTER_STORAGE_KEY) || '{}');
@@ -111,11 +151,292 @@ const SectionLabel = ({ children }) => (
   </div>
 );
 
+const getOpenPortRows = (scanDetails) =>
+  (scanDetails?.scan?.devices || []).flatMap((device) =>
+    (device.open_ports || []).map((portInfo, index) => ({
+      id: `${device._id || device.ip_address}-${portInfo.port}-${portInfo.protocol || 'tcp'}-${index}`,
+      device,
+      portInfo,
+      policy: findPolicyForPort(scanDetails?.policies, portInfo),
+    }))
+  );
+
+const PortScanDetails = ({ scanDetails }) => {
+  const portRows = getOpenPortRows(scanDetails);
+
+  if (portRows.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-32 bg-white dark:bg-slate-800/40 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 shadow-inner">
+        <div className="size-20 rounded-full bg-slate-100 dark:bg-slate-900 flex items-center justify-center mb-6">
+          <span className="material-symbols-outlined text-5xl text-slate-300">sensors_off</span>
+        </div>
+        <p className="text-lg font-bold text-slate-700 dark:text-slate-200">No Ports Found</p>
+        <p className="text-sm text-slate-500 mt-1 max-w-xs text-center leading-relaxed">The target responded to discovery but no open ports or services were detected in this pass.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8 overflow-y-auto pr-3 custom-scrollbar flex-grow pb-4">
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h4 className="text-xs uppercase font-bold text-slate-400 tracking-[0.2em]">Ports Found</h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Policy-matched ports are highlighted using the policy risk color.</p>
+          </div>
+          <div className="flex items-center gap-3 text-[10px] font-bold text-slate-400">
+            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-rose-500"></span>Critical</span>
+            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-orange-500"></span>High</span>
+            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-amber-500"></span>Medium</span>
+            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-blue-500"></span>Low</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {portRows.map(({ id, device, portInfo, policy }) => {
+            const style = policy ? policyRiskPortStyle(policy) : null;
+            const isViolation = policy && isBlockingPolicy(policy);
+            return (
+              <div
+                key={id}
+                className={`flex items-center justify-between p-4 rounded-xl border transition-colors ${
+                  style ? style.ring : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="flex flex-col items-center justify-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 w-12 h-12 rounded-lg shrink-0">
+                    <span className="text-[9px] font-bold text-slate-400 uppercase leading-none mb-1">{portInfo.protocol || 'tcp'}</span>
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-none">{portInfo.port}</span>
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{device.ip_address}</span>
+                      <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[8px] font-bold rounded-md uppercase tracking-wider">Open</span>
+                      {policy && (
+                        <span className={`px-1.5 py-0.5 text-[8px] font-bold rounded-md uppercase tracking-wider bg-white/70 dark:bg-slate-800/70 ${style.label}`} title={`Policy ${policy.policy_id}: ${policy.status}`}>
+                          {policy.violation_risk_level || 'Policy'} Risk
+                        </span>
+                      )}
+                      {isViolation && (
+                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[8px] font-black rounded-md uppercase tracking-wider ${riskBadgeClass(policy.violation_risk_level)}`} title={`Violates policy ${policy.policy_id}`}>
+                          <span className="material-symbols-outlined text-[11px]">warning</span>
+                          Violation
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5 truncate">
+                      {policy ? `${policy.policy_id || 'Policy'} · ${policy.status}` : 'No matching policy'}
+                    </span>
+                  </div>
+                </div>
+                <div className={`size-2 rounded-full shrink-0 ${style ? style.dot : 'bg-emerald-500'}`} />
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h4 className="text-xs uppercase font-bold text-slate-400 tracking-[0.2em]">Services</h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Running services and versions detected during the port scan.</p>
+          </div>
+          <span className="text-[10px] font-bold text-slate-400 px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full uppercase">{portRows.length} Services</span>
+        </div>
+
+        <div className="bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+          <div className="grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="col-span-4">Service</span>
+            <span className="col-span-3">Version</span>
+            <span className="col-span-2">Port</span>
+            <span className="col-span-3">Device</span>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {portRows.map(({ id, device, portInfo, policy }) => {
+              const style = policy ? policyRiskPortStyle(policy) : null;
+              return (
+                <div key={`service-${id}`} className="grid grid-cols-12 gap-3 px-4 py-3 items-center text-sm">
+                  <div className="col-span-4 flex items-center gap-2 min-w-0">
+                    <span className={`size-2 rounded-full shrink-0 ${style ? style.dot : 'bg-emerald-500'}`} />
+                    <span className="font-bold text-slate-900 dark:text-slate-100 truncate capitalize">{portInfo.service || 'Unknown'}</span>
+                  </div>
+                  <span className="col-span-3 text-slate-500 dark:text-slate-400 truncate">{portInfo.version || 'Unknown version'}</span>
+                  <span className="col-span-2 text-slate-700 dark:text-slate-300 font-mono text-xs">{portInfo.port}/{portInfo.protocol || 'tcp'}</span>
+                  <span className="col-span-3 text-slate-500 dark:text-slate-400 truncate">{device.hostname || device.ip_address}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+const PortScanResults = ({ scanDetails }) => {
+  const devices = scanDetails?.scan?.devices || [];
+  const portRows = getOpenPortRows(scanDetails);
+  const showDevicesSection = isFullPortsOsScan(scanDetails?.scan?.scan_type);
+
+  if (devices.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-32 bg-white dark:bg-slate-800/40 rounded-3xl border-2 border-dashed border-slate-200 dark:border-slate-800 shadow-inner">
+        <div className="size-20 rounded-full bg-slate-100 dark:bg-slate-900 flex items-center justify-center mb-6">
+          <span className="material-symbols-outlined text-5xl text-slate-300">sensors_off</span>
+        </div>
+        <p className="text-lg font-bold text-slate-700 dark:text-slate-200">No Port Data Found</p>
+        <p className="text-sm text-slate-500 mt-1 max-w-xs text-center leading-relaxed">No device record with open port data is linked to this scan yet.</p>
+      </div>
+    );
+  }
+
+  const header = (title, description, countLabel) => (
+    <div className="flex items-center justify-between gap-4 flex-wrap">
+      <div>
+        <h4 className="text-xs uppercase font-bold text-slate-400 tracking-[0.2em]">{title}</h4>
+        {description && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{description}</p>}
+      </div>
+      {countLabel && <span className="text-[10px] font-bold text-slate-400 px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-full uppercase">{countLabel}</span>}
+    </div>
+  );
+
+  const renderPortCard = (device, portInfo, idx) => {
+    const policy = findPolicyForPort(scanDetails?.policies, portInfo);
+    const style = policy ? policyRiskPortStyle(policy) : null;
+    const isViolation = policy && isBlockingPolicy(policy);
+
+    return (
+      <div
+        key={`${device._id || device.ip_address}-${portInfo.port}-${portInfo.protocol || 'tcp'}-${idx}`}
+        className={`flex items-center justify-between p-4 rounded-xl border transition-colors ${style ? style.ring : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'}`}
+      >
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="flex flex-col items-center justify-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 w-12 h-12 rounded-lg shrink-0">
+            <span className="text-[9px] font-bold text-slate-400 uppercase leading-none mb-1">{portInfo.protocol || 'tcp'}</span>
+            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-none">{portInfo.port}</span>
+          </div>
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{device.ip_address}</span>
+              <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[8px] font-bold rounded-md uppercase tracking-wider">Open</span>
+              {policy && (
+                <span className={`px-1.5 py-0.5 text-[8px] font-bold rounded-md uppercase tracking-wider bg-white/70 dark:bg-slate-800/70 ${style.label}`} title={`Policy ${policy.policy_id}: ${policy.status}`}>
+                  {policy.violation_risk_level || 'Policy'} Risk
+                </span>
+              )}
+              {isViolation && (
+                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[8px] font-black rounded-md uppercase tracking-wider ${riskBadgeClass(policy.violation_risk_level)}`} title={`Violates policy ${policy.policy_id}`}>
+                  <span className="material-symbols-outlined text-[11px]">warning</span>
+                  Violation
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5 truncate">
+              {policy ? `${policy.policy_id || 'Policy'} - ${policy.status}` : 'No matching policy'}
+            </span>
+          </div>
+        </div>
+        <div className={`size-2 rounded-full shrink-0 ${style ? style.dot : 'bg-emerald-500'}`} />
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-8 overflow-y-auto pr-3 custom-scrollbar flex-grow pb-4">
+      {showDevicesSection && (
+        <section className="space-y-4">
+          {header('Devices Found', 'Devices included in this full ports and OS scan.', `${devices.length} Devices`)}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {devices.map((device) => {
+              const portCount = (device.open_ports || []).length;
+              return (
+                <div key={device._id || device.ip_address} className="flex items-center gap-4 p-4 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl">
+                  <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]">router</span>
+                  </div>
+                  <div className="flex flex-col min-w-0 flex-grow">
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{device.ip_address}</span>
+                    <span className="text-[11px] font-bold text-slate-500 truncate">{device.hostname || 'Unknown Host'} - {device.operating_system || 'Generic OS'}</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-slate-500 bg-slate-100 dark:bg-slate-900/50 px-2.5 py-1 rounded-full shrink-0 uppercase tracking-wider">
+                    {portCount} {portCount === 1 ? 'Port' : 'Ports'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-4">
+        {header('Ports Found', 'Policy-matched ports are highlighted using the policy risk color.', `${portRows.length} Ports`)}
+        {portRows.length > 0 ? (
+          <div className="space-y-4">
+            {devices.map((device) => {
+              const ports = device.open_ports || [];
+              if (ports.length === 0) return null;
+              return (
+                <div key={`ports-${device._id || device.ip_address}`} className="space-y-3">
+                  {showDevicesSection && <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{device.ip_address}</p>}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {ports.map((portInfo, idx) => renderPortCard(device, portInfo, idx))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-8 text-center bg-white dark:bg-slate-800/60 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl">
+            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">No open ports were detected.</p>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        {header('Services', 'Running services and versions detected during the port scan.', `${portRows.length} Services`)}
+        <div className="space-y-4">
+          {devices.map((device) => {
+            const ports = device.open_ports || [];
+            if (ports.length === 0) return null;
+            return (
+              <div key={`services-${device._id || device.ip_address}`} className="bg-white dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{device.ip_address}</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">{ports.length} Services</span>
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {ports.map((portInfo, idx) => {
+                    const policy = findPolicyForPort(scanDetails?.policies, portInfo);
+                    const style = policy ? policyRiskPortStyle(policy) : null;
+                    return (
+                      <div key={`service-${device._id || device.ip_address}-${idx}`} className="grid grid-cols-12 gap-3 px-4 py-3 items-center text-sm">
+                        <div className="col-span-4 flex items-center gap-2 min-w-0">
+                          <span className={`size-2 rounded-full shrink-0 ${style ? style.dot : 'bg-emerald-500'}`} />
+                          <span className="font-bold text-slate-900 dark:text-slate-100 truncate capitalize">{portInfo.service || 'Unknown'}</span>
+                        </div>
+                        <span className="col-span-4 text-slate-500 dark:text-slate-400 truncate">{portInfo.version || 'Unknown version'}</span>
+                        <span className="col-span-2 text-slate-700 dark:text-slate-300 font-mono text-xs">{portInfo.port}/{portInfo.protocol || 'tcp'}</span>
+                        <span className="col-span-2 text-slate-500 dark:text-slate-400 truncate">{policy ? policy.violation_risk_level || 'Policy' : 'No policy'}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+};
+
 const ScansHistory = () => {
   const [scans, setScans] = useState([]);
   const savedFilters = getSavedScanHistoryFilters();
   const [searchQuery, setSearchQuery] = useState(savedFilters.searchQuery || '');
   const [statusFilter, setStatusFilter] = useState(savedFilters.statusFilter || 'All');
+  const [scanCategoryFilter, setScanCategoryFilter] = useState(savedFilters.scanCategoryFilter || 'All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedScanDetails, setSelectedScanDetails] = useState(null);
@@ -158,8 +479,8 @@ const ScansHistory = () => {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(SCAN_HISTORY_FILTER_STORAGE_KEY, JSON.stringify({ searchQuery, statusFilter }));
-  }, [searchQuery, statusFilter]);
+    localStorage.setItem(SCAN_HISTORY_FILTER_STORAGE_KEY, JSON.stringify({ searchQuery, statusFilter, scanCategoryFilter }));
+  }, [searchQuery, statusFilter, scanCategoryFilter]);
 
   const handleViewDetails = async (scanId) => {
     setDetailsLoading(true);
@@ -264,8 +585,9 @@ const ScansHistory = () => {
       (scan.target || '').toLowerCase().includes(query) ||
       (scan.triggered_by?.name || '').toLowerCase().includes(query);
     const matchesStatus = statusFilter === 'All' || scan.status === statusFilter;
+    const matchesCategory = scanCategoryFilter === 'All' || getScanCategory(scan.scan_type) === scanCategoryFilter;
 
-    return matchesSearch && matchesStatus;
+    return matchesSearch && matchesStatus && matchesCategory;
   });
 
   // ── column sorting: 1st click on a column → asc, 2nd click → desc, then toggle ──
@@ -304,7 +626,7 @@ const ScansHistory = () => {
   const pageStart = sortedScans.length === 0 ? 0 : (activePage - 1) * PAGE_SIZE + 1;
   const pageEnd = Math.min(activePage * PAGE_SIZE, sortedScans.length);
 
-  useEffect(() => { setCurrentPage(1); }, [searchQuery, statusFilter, sortConfig]);
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, statusFilter, scanCategoryFilter, sortConfig]);
   useEffect(() => { setCurrentPage((p) => Math.min(p, totalPages)); }, [totalPages]);
 
   // Read ?scan=<id> from the URL (e.g. arriving from Activity Center) to target a row.
@@ -318,7 +640,7 @@ const ScansHistory = () => {
     if (!highlightId || scans.length === 0) return;
     const index = sortedScans.findIndex((s) => s._id === highlightId);
     if (index !== -1) setCurrentPage(Math.floor(index / PAGE_SIZE) + 1);
-  }, [highlightId, scans, sortConfig, statusFilter, searchQuery]);
+  }, [highlightId, scans, sortConfig, statusFilter, scanCategoryFilter, searchQuery]);
 
   // Scroll the targeted row into view once it's rendered, then fade the highlight.
   // Depends on `loading` too: arriving from Activity Center sets highlightId while
@@ -379,7 +701,7 @@ const ScansHistory = () => {
       <section className="space-y-4">
         <SectionLabel>History</SectionLabel>
         <div className="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-slate-200 dark:border-slate-700/60 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between bg-slate-50/60 dark:bg-slate-800/40">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-700/60 flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between bg-slate-50/60 dark:bg-slate-800/40">
           <div className="relative w-full sm:max-w-sm">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 text-lg">search</span>
             <input
@@ -390,18 +712,29 @@ const ScansHistory = () => {
               className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm transition-shadow"
             />
           </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary"
-          >
-            <option value="All">All Statuses</option>
-            <option value="Completed">Completed</option>
-            <option value="Running">Running</option>
-            <option value="Pending">Pending</option>
-            <option value="Failed">Failed</option>
-            <option value="Cancelled">Cancelled</option>
-          </select>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <select
+              value={scanCategoryFilter}
+              onChange={(e) => setScanCategoryFilter(e.target.value)}
+              className="px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary"
+            >
+              {SCAN_CATEGORY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-semibold text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary"
+            >
+              <option value="All">All Statuses</option>
+              <option value="Completed">Completed</option>
+              <option value="Running">Running</option>
+              <option value="Pending">Pending</option>
+              <option value="Failed">Failed</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -436,13 +769,14 @@ const ScansHistory = () => {
                     <EmptyState
                       icon={scans.length === 0 ? 'history' : 'filter_alt_off'}
                       title={scans.length === 0 ? 'No scan history yet' : 'No scans match these filters'}
-                      description={scans.length === 0 ? 'Launch a vulnerability scan or discovery scan to build an audit trail.' : 'Try another status or clear the search query.'}
+                      description={scans.length === 0 ? 'Launch a vulnerability scan or discovery scan to build an audit trail.' : 'Try another scan type, status, or search query.'}
                       actionLabel={scans.length === 0 ? 'Start Vulnerability Scan' : undefined}
                       onAction={scans.length === 0 ? () => navigate('/scans') : undefined}
                       secondaryLabel={scans.length === 0 ? 'Discover Devices' : 'Clear Filters'}
                       onSecondary={scans.length === 0 ? () => navigate('/discovery') : () => {
                         setSearchQuery('');
                         setStatusFilter('All');
+                        setScanCategoryFilter('All');
                       }}
                     />
                   </td>
@@ -736,14 +1070,13 @@ const ScansHistory = () => {
                   const deviceCount = selectedScanDetails.scan.devices?.length || 0;
                   return (
                     <>
-                      {/* Ports scans lead with services; devices still available as a secondary tab. */}
                       {category === 'ports' && (
                         <button onClick={() => setActiveTab('ports')} className={tabClass('ports')}>
                           <span className="material-symbols-outlined text-[18px]">hub</span>
-                          Ports Found ({portCount})
+                          {isFullPortsOsScan(selectedScanDetails.scan.scan_type) ? 'Scan Results' : 'Ports Found'} ({portCount})
                         </button>
                       )}
-                      {(category === 'discovery' || category === 'ports') && (
+                      {category === 'discovery' && (
                         <button onClick={() => setActiveTab('devices')} className={tabClass('devices')}>
                           <span className="material-symbols-outlined text-[18px]">devices</span>
                           Found Devices ({deviceCount})
@@ -868,7 +1201,7 @@ const ScansHistory = () => {
                           />
                         </div>
                       </div>
-                    ) : (() => {
+                    ) : (activeTab === '__legacy_ports' ? (() => {
                       // Match discovered ports to known policies (by port number) so we can
                       // colour-code them and flag any port that violates a blocking policy.
                       const policyByPort = new Map((selectedScanDetails.policies || []).map(p => [p.port, p]));
@@ -964,7 +1297,7 @@ const ScansHistory = () => {
                         </div>
                       </div>
                       );
-                    })()}
+                    })() : <PortScanResults scanDetails={selectedScanDetails} />)}
                   </div>
                 </div>
               ) : null}
@@ -985,7 +1318,7 @@ const ScansHistory = () => {
               >
                 Dismiss Details
               </button>
-              {!detailsLoading && (selectedScanDetails?.vulnerabilities || []).length > 0 && (
+              {!detailsLoading && selectedScanDetails && getScanCategory(selectedScanDetails.scan.scan_type) === 'vulnerability' && (selectedScanDetails?.vulnerabilities || []).length > 0 && (
                 <button 
                   onClick={() => {
                       setIsModalOpen(false);

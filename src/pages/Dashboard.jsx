@@ -301,30 +301,30 @@ const Dashboard = () => {
   const hasLow = severityCounts.low > 0;
 
   let calculatedPostureLevel = 'Stable';
-  let calculatedRiskScore = 100;
+  let calculatedRiskScore = 0;
 
   // Risk score is driven by what's shown on the posture tiles: open findings
   // weighted by severity (critical heaviest → high → medium → low) plus policy
-  // violations. Higher score = safer.
+  // violations. Higher score = higher risk.
   if (hasCritical) {
     calculatedPostureLevel = 'Critical';
-    // Score range [0, 49]
-    calculatedRiskScore = Math.max(10, 50 - severityCounts.critical * 12 - severityCounts.high * 4 - totalPolicyViolations * 2);
+    // Score range [51, 90]
+    calculatedRiskScore = Math.min(90, 51 + severityCounts.critical * 12 + severityCounts.high * 4 + totalPolicyViolations * 2);
   } else if (hasHigh) {
     calculatedPostureLevel = 'Elevated';
-    // Score range [50, 79]
-    calculatedRiskScore = Math.max(50, 80 - severityCounts.high * 8 - severityCounts.medium * 3 - totalPolicyViolations * 2);
+    // Score range [21, 50]
+    calculatedRiskScore = Math.min(50, 21 + severityCounts.high * 8 + severityCounts.medium * 3 + totalPolicyViolations * 2);
   } else if (hasMedium) {
     calculatedPostureLevel = 'Elevated';
-    // Score range [80, 89]
-    calculatedRiskScore = Math.max(80, 90 - severityCounts.medium * 4 - severityCounts.low * 1 - totalPolicyViolations * 2);
+    // Score range [11, 20]
+    calculatedRiskScore = Math.min(20, 11 + severityCounts.medium * 4 + severityCounts.low * 1 + totalPolicyViolations * 2);
   } else if (hasLow || totalPolicyViolations > 0) {
     calculatedPostureLevel = 'Stable';
-    // Score range [90, 98]
-    calculatedRiskScore = Math.max(90, 98 - severityCounts.low * 2 - totalPolicyViolations * 2);
+    // Score range [2, 10]
+    calculatedRiskScore = Math.min(10, 2 + severityCounts.low * 2 + totalPolicyViolations * 2);
   } else {
     calculatedPostureLevel = 'Stable';
-    calculatedRiskScore = 100;
+    calculatedRiskScore = 0;
   }
 
   // Ensure risk score is a clean integer
@@ -594,7 +594,7 @@ const Dashboard = () => {
                 Current Posture
                 <span
                   className="material-symbols-outlined text-[15px] text-slate-400 cursor-help"
-                  title={'Risk score (0–100, higher is safer) is driven by the figures on the right:\n• Open findings — critical count most, then high, then medium/low\n• Policy violations — each open breach lowers the score\nPosture level: Critical if any critical finding · Elevated if high/medium findings · Stable otherwise.'}
+                  title={'Risk score (0–100, higher is riskier) is driven by the figures on the right:\n• Open findings — critical count most, then high, then medium/low\n• Policy violations — each open breach raises the score\nPosture level: Critical if any critical finding · Elevated if high/medium findings · Stable otherwise.'}
                 >
                   info
                 </span>
@@ -604,7 +604,7 @@ const Dashboard = () => {
                   {postureLevel}
                 </h2>
                 <span className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  {riskScore === null ? 'Risk score pending' : `Risk score ${riskScore}/100 · higher is safer`}
+                  {riskScore === null ? 'Risk score pending' : `Risk score ${riskScore}/100 · higher is riskier`}
                 </span>
               </div>
             </div>
