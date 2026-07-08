@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 
 // Soft tint chip behind the icon, derived from the passed icon color so each
 // KPI keeps its semantic color without a separate prop.
@@ -11,7 +12,8 @@ const CHIP_BG = {
   'text-slate-500': 'bg-slate-500/10'
 };
 
-const KPICard = ({ title, value, icon, iconColor, trend, state, progress = 0, loading = false }) => {
+const KPICard = ({ title, value, icon, iconColor, trend, state, progress = 0, loading = false, link, linkLabel, linkState }) => {
+  const navigate = useNavigate();
   const clampedProgress = Math.max(0, Math.min(100, progress));
   const chipBg = loading ? 'bg-slate-500/10' : (CHIP_BG[iconColor] || 'bg-slate-500/10');
 
@@ -23,11 +25,24 @@ const KPICard = ({ title, value, icon, iconColor, trend, state, progress = 0, lo
             {loading ? 'pending' : icon}
           </span>
         </span>
-        {state && (
-          <span className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold uppercase tracking-wider text-right pt-1">
-            {state}
-          </span>
-        )}
+        <div className="flex items-center gap-2 pt-1">
+          {state && (
+            <span className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold uppercase tracking-wider text-right">
+              {state}
+            </span>
+          )}
+          {link && (
+            <button
+              type="button"
+              onClick={() => navigate(link, linkState ? { state: linkState } : undefined)}
+              aria-label={linkLabel || `Open ${title}`}
+              title={linkLabel || `Open ${title}`}
+              className="shrink-0 flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="mt-4">

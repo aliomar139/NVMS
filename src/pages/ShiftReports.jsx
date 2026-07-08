@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ReportForm from '../components/reports/ReportForm';
 import LinkedItems from '../components/reports/LinkedItems';
+import { useToast } from '../context/ToastContext';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB per file (matches backend guard)
+const DRAFT_STORAGE_KEY = 'shift_report_draft';
 
 const SectionLabel = ({ children }) => (
   <div className="flex items-center gap-3">
@@ -16,6 +18,7 @@ const SectionLabel = ({ children }) => (
 
 const ShiftReports = () => {
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const [formData, setFormData] = useState({
     officerId: '',
     officerName: '',
@@ -40,6 +43,44 @@ const ShiftReports = () => {
   const [linkedItems, setLinkedItems] = useState([]);
   const [attachments, setAttachments] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+
+  // Restore a previously saved draft (text fields + linked scans; file attachments
+  // can't be serialized, so they aren't part of the draft).
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || 'null');
+      if (saved) {
+        if (saved.formData) {
+          setFormData(prev => ({
+            ...prev,
+            activityLog: saved.formData.activityLog ?? prev.activityLog,
+            shiftDateTime: saved.formData.shiftDateTime ?? prev.shiftDateTime,
+            review: saved.formData.review ?? prev.review
+          }));
+        }
+        if (Array.isArray(saved.linkedItems)) setLinkedItems(saved.linkedItems);
+      }
+    } catch (e) {
+      /* ignore malformed draft */
+    }
+  }, []);
+
+  const handleSaveDraft = () => {
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+        formData: {
+          activityLog: formData.activityLog,
+          shiftDateTime: formData.shiftDateTime,
+          review: formData.review
+        },
+        linkedItems,
+        savedAt: new Date().toISOString()
+      }));
+      showToast({ message: 'Draft saved locally.', type: 'success' });
+    } catch (e) {
+      showToast({ message: 'Could not save draft.', type: 'error' });
+    }
+  };
 
   // Scan picker modal state.
   const [showScanPicker, setShowScanPicker] = useState(false);
@@ -141,6 +182,7 @@ const ShiftReports = () => {
       });
 
       if (response.ok) {
+        localStorage.removeItem(DRAFT_STORAGE_KEY); // discard the draft once submitted
         alert('Report submitted successfully!');
         navigate('/reports-history');
       } else {
@@ -207,7 +249,7 @@ const ShiftReports = () => {
             <button
               type="button"
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-              onClick={() => alert('Draft saved (demo).')}
+              onClick={handleSaveDraft}
             >
               Save Draft
             </button>

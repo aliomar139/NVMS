@@ -6,7 +6,9 @@ const policySchema = new mongoose.Schema({
   protocol: { type: String, required: true },
   status: { type: String, required: true },
   violation_risk_level: { type: String, default: 'High', enum: ['Critical', 'High', 'Medium', 'Low'] },
-  last_modified: { type: String, required: true },
+  last_action: { type: String, enum: ['Added', 'Modified'], default: 'Added' },
+  last_modified_at: { type: Date, default: Date.now },
+  last_modified: { type: String }, // legacy free-text; retained for older records
   created_at: { type: Date, default: Date.now }
 });
 

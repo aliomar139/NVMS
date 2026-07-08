@@ -56,7 +56,7 @@ const Footer = () => {
     <footer className="border-t border-slate-200 dark:border-slate-800 px-6 lg:px-10 py-3">
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <p className="text-xs text-slate-500 dark:text-slate-500">
-          © 2024 CyberGuard Infrastructure Inc. Secured by 256-bit AES Encryption.
+          © {new Date().getFullYear()} CyberGuard Infrastructure Inc. Network Vulnerability Monitoring System.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {statusItems.map((item) => (

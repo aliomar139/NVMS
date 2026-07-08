@@ -2,12 +2,28 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import EmptyState from '../ui/EmptyState';
 
+const PAGE_SIZE = 8; // devices per page
+
+// Compact page list with ellipses for large inventories.
+const buildPageList = (current, total) => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = [1];
+  const left = Math.max(2, current - 1);
+  const right = Math.min(total - 1, current + 1);
+  if (left > 2) pages.push('…');
+  for (let i = left; i <= right; i++) pages.push(i);
+  if (right < total - 1) pages.push('…');
+  pages.push(total);
+  return pages;
+};
+
 const DeviceTable = ({ refreshKey = 0 }) => {
   const [devices, setDevices] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('health-asc');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -101,6 +117,16 @@ const DeviceTable = ({ refreshKey = 0 }) => {
         return a.health - b.health;
     }
   });
+
+  // ── pagination ──
+  const totalPages = Math.max(1, Math.ceil(sortedDevices.length / PAGE_SIZE));
+  const activePage = Math.min(currentPage, totalPages);
+  const paginatedDevices = sortedDevices.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE);
+  const pageStart = sortedDevices.length === 0 ? 0 : (activePage - 1) * PAGE_SIZE + 1;
+  const pageEnd = Math.min(activePage * PAGE_SIZE, sortedDevices.length);
+
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, sortBy]);
+  useEffect(() => { setCurrentPage((p) => Math.min(p, totalPages)); }, [totalPages]);
 
   const statusBadge = (status, color) => {
     const badgeClasses = {
@@ -197,7 +223,7 @@ const DeviceTable = ({ refreshKey = 0 }) => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-            {sortedDevices.map((device, index) => (
+            {paginatedDevices.map((device, index) => (
               <tr key={index} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-3">
@@ -219,8 +245,8 @@ const DeviceTable = ({ refreshKey = 0 }) => {
                   <span className="text-[11px] text-slate-500 mt-1 block">{device.health}% {device.health >= 80 ? 'Secure' : device.health >= 50 ? 'Warning' : 'Critical'}</span>
                 </td>
                 <td className="px-6 py-4 text-right">
-                  <button 
-                    onClick={() => navigate(`/discovery/${device.id}`)}
+                  <button
+                    onClick={() => navigate(`/discovery/${device.id}`, { state: { from: '/dashboard', fromLabel: 'Dashboard' } })}
                     className="px-4 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary rounded-lg text-xs font-bold transition-colors"
                   >
                     Details
@@ -233,10 +259,55 @@ const DeviceTable = ({ refreshKey = 0 }) => {
         )}
       </div>
 
-      <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between">
+      <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 flex flex-col sm:flex-row items-center justify-between gap-3">
         <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-          {loading ? 'Loading devices' : `Showing ${sortedDevices.length} devices`}
+          {loading
+            ? 'Loading devices'
+            : sortedDevices.length === 0
+              ? 'No devices'
+              : <>Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{sortedDevices.length}</span> devices</>}
         </p>
+        {!loading && totalPages > 1 && (
+          <div className="flex items-center gap-1" data-html2canvas-ignore="true">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={activePage === 1}
+              aria-label="Previous page"
+              className="flex items-center justify-center h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+            </button>
+            {buildPageList(activePage, totalPages).map((page, i) =>
+              page === '…' ? (
+                <span key={`gap-${i}`} className="w-8 text-center text-sm text-slate-400 dark:text-slate-500 select-none">…</span>
+              ) : (
+                <button
+                  key={page}
+                  type="button"
+                  onClick={() => setCurrentPage(page)}
+                  aria-current={activePage === page ? 'page' : undefined}
+                  className={`h-8 min-w-8 px-2 rounded-lg text-sm font-semibold tabular-nums transition-colors ${
+                    activePage === page
+                      ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                      : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
+                  }`}
+                >
+                  {page}
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={activePage === totalPages}
+              aria-label="Next page"
+              className="flex items-center justify-center h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

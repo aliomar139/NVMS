@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
@@ -40,8 +41,9 @@ function publicUser(user) {
 
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
+// Cryptographically-secure 6-digit OTP (crypto.randomInt is unbiased over the range).
 const generateOtp = () =>
-  Math.floor(100000 + Math.random() * 900000).toString();
+  crypto.randomInt(100000, 1000000).toString();
 
 // ─── Signup Step 1 – Request OTP ────────────────────────────────────────────
 router.post('/signup-request', authLimiter, async (req, res) => {

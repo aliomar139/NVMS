@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
 import EmptyState from '../components/ui/EmptyState';
+import BackLink from '../components/ui/BackLink';
 
 const DISCOVERY_FILTER_STORAGE_KEY = 'device_discovery_filters';
 const PAGE_SIZE = 10; // devices shown per page
@@ -85,14 +86,26 @@ const DeviceDiscovery = () => {
     progress: 0,
     method: 'Ping Sweep',
     startTime: '-',
-    lastCompleted: 'Yesterday, 10:34 AM',
+    lastCompleted: null,
     error: null,
     summary: null,
     scanId: null
   });
 
   const pollIntervalRef = useRef(null);
-  
+  const location = useLocation();
+  const inventoryRef = useRef(null);
+
+  // Arriving from the dashboard "Devices at Risk" tile: scroll to the inventory,
+  // which is already sorted riskiest-first.
+  useEffect(() => {
+    if (!location.state?.focusAtRisk) return;
+    const t = setTimeout(() => {
+      inventoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [location.state]);
+
   const globalRunningScan = activeScans && activeScans.length > 0 
     ? activeScans.find(s => s.status === 'Running' || s.status === 'Pending') 
     : null;
@@ -235,6 +248,14 @@ const DeviceDiscovery = () => {
           }));
           startPolling(running._id);
         }
+
+        // Derive "Last Completed" from the most recent finished scan (real data).
+        const lastDone = (data || [])
+          .filter(s => s.status === 'Completed' && s.ended_at)
+          .sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at))[0];
+        if (lastDone) {
+          setScanState(prev => ({ ...prev, lastCompleted: new Date(lastDone.ended_at).toLocaleString() }));
+        }
       })
       .catch(console.error);
   }, []);
@@ -259,8 +280,8 @@ const DeviceDiscovery = () => {
         if (scanData.status === 'Completed' || scanData.status === 'Failed' || scanData.status === 'Cancelled') {
           clearInterval(pollIntervalRef.current);
           if (scanData.status === 'Completed') {
-            setScanState(prev => ({ ...prev, lastCompleted: 'Just now' }));
-            fetchData(); 
+            setScanState(prev => ({ ...prev, lastCompleted: new Date().toLocaleString() }));
+            fetchData();
           }
         }
       } catch (pollErr) {
@@ -502,16 +523,12 @@ const DeviceDiscovery = () => {
       reportContent += `--- DEVICE INFORMATION ---\n`;
       reportContent += `General\n`;
       reportContent += `Hostname: ${device.name}\n`;
-      reportContent += `Vendor: ${device.os.includes('Windows') ? 'Microsoft Corporation' : device.os.includes('Ubuntu') || device.os.includes('Debian') ? 'Canonical Ltd.' : device.os.includes('Cisco') ? 'Cisco Systems' : 'Generic Vendor'}\n`;
       reportContent += `Device Type: ${device.type}\n`;
       reportContent += `OS: ${device.os}\n\n`;
 
       const subIp = device.ip.split('.').slice(0,3).join('.');
       reportContent += `Network Details\n`;
-      reportContent += `Subnet: ${subIp}.0/24\n`;
-      reportContent += `Gateway: ${subIp}.1\n`;
-      reportContent += `DNS Server: ${subIp}.1\n`;
-      reportContent += `VLAN ID: VLAN 10 - ${device.type} Mgmt\n\n`;
+      reportContent += `Subnet (inferred /24): ${subIp}.0/24\n\n`;
 
       reportContent += `Security Overview\n`;
       reportContent += `Risk Level: ${device.risk}\n`;
@@ -601,6 +618,7 @@ const DeviceDiscovery = () => {
 
   return (
     <div className="space-y-8 animate-fade-in">
+      <BackLink />
       {/* ── page header ── */}
       <div className="flex flex-wrap justify-between items-start gap-4">
         <div className="flex flex-col gap-1.5">
@@ -750,7 +768,7 @@ const DeviceDiscovery = () => {
             </div>
             <div className="flex flex-col gap-1">
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Last Completed</p>
-              <p className="text-sm font-medium text-slate-900 dark:text-white">{scanState.lastCompleted}</p>
+              <p className="text-sm font-medium text-slate-900 dark:text-white">{scanState.lastCompleted || 'No scans yet'}</p>
             </div>
           </div>
         </div>
@@ -780,7 +798,7 @@ const DeviceDiscovery = () => {
       </section>
 
       {/* ── discovered devices ── */}
-      <section className="space-y-4">
+      <section ref={inventoryRef} className="space-y-4 scroll-mt-6">
         <SectionLabel>Discovered Devices</SectionLabel>
         <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm overflow-hidden flex flex-col">
         {/* Table Toolbar */}

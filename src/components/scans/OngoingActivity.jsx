@@ -6,7 +6,7 @@ const OngoingActivity = ({ engine = 'nuclei' }) => {
 
   // Keep every engine reference in sync with the selected scanner.
   const engineLabel = engine === 'web' ? 'ZAP + ffuf' : 'Nuclei';
-  const engineTag = engine === 'web' ? 'OWASP ZAP + ffuf' : 'Nuclei v3.x';
+  const engineTag = engine === 'web' ? 'OWASP ZAP + ffuf' : 'Nuclei';
   const streamTitle = engine === 'web' ? 'ZAP + ffuf Output Stream' : 'Nuclei Output Stream';
 
   if (activeScans.length === 0) {

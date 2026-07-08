@@ -569,7 +569,7 @@ const Login = () => {
 
             {/* trust / meta line */}
             <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
-              © {new Date().getFullYear()} CyberGuard · Secured with AES-256 · v1.0.0
+              © {new Date().getFullYear()} CyberGuard · Network Vulnerability Monitoring System
             </p>
           </div>
         </div>

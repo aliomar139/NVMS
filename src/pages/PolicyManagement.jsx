@@ -6,6 +6,24 @@ import EmptyState from '../components/ui/EmptyState';
 const PAGE_SIZE = 10;
 const POLICY_SEARCH_STORAGE_KEY = 'policy_management_search';
 
+// Render the audit stamp as "Action · Mon D, YYYY, h:mm AM" (e.g. "Modified · Jul 8, 2026, 2:30 PM").
+// Falls back to any legacy free-text string for records saved before timestamps were tracked.
+const formatLastModified = (policy) => {
+  const action = policy.last_action;
+  const ts = policy.last_modified_at;
+  if (ts) {
+    const date = new Date(ts);
+    if (!isNaN(date.getTime())) {
+      const formatted = new Intl.DateTimeFormat('en-US', {
+        month: 'short', day: 'numeric', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      }).format(date);
+      return `${action || 'Modified'} · ${formatted}`;
+    }
+  }
+  return policy.last_modified || '—';
+};
+
 const buildPageList = (current, total) => {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
   const pages = [1];
@@ -49,7 +67,7 @@ const PolicyManagement = () => {
           protocol: p.protocol,
           status: p.status,
           violation_risk_level: p.violation_risk_level || 'High',
-          lastModified: p.last_modified,
+          lastModified: formatLastModified(p),
           fromDb: true
         })));
       })
@@ -62,19 +80,17 @@ const PolicyManagement = () => {
 
   const handleAddPolicy = async (newPolicyData) => {
     setErrorMessage(null);
-    const generatedId = `#POL-${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
 
     try {
+      // policy_id is assigned by the backend (sequential, collision-free).
       const res = await fetch('http://localhost:5000/api/data/policies', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          policy_id: generatedId,
           port: newPolicyData.port,
           protocol: newPolicyData.protocol,
           status: newPolicyData.status,
-          violation_risk_level: newPolicyData.violation_risk_level || 'High',
-          last_modified: 'Just now by Admin'
+          violation_risk_level: newPolicyData.violation_risk_level || 'High'
         })
       });
 
@@ -103,8 +119,7 @@ const PolicyManagement = () => {
           port: updatedData.port,
           protocol: updatedData.protocol,
           status: updatedData.status,
-          violation_risk_level: updatedData.violation_risk_level || 'High',
-          last_modified: 'Updated just now by Admin'
+          violation_risk_level: updatedData.violation_risk_level || 'High'
         })
       });
 

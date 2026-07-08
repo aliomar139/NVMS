@@ -379,7 +379,19 @@ router.patch('/devices/:id', async (req, res) => {
 
 router.get('/scans', async (req, res) => {
   try {
-    const scans = await Scan.find().populate('devices').populate('triggered_by', 'name email role');
+    const scans = await Scan.find()
+      .populate('devices')
+      .populate('triggered_by', 'name email role')
+      .lean();
+
+    // Attach a per-scan vulnerability count so the history "Data Summary" column
+    // can show the right metric for vulnerability scans without an N+1 query.
+    const counts = await Vulnerability.aggregate([
+      { $group: { _id: '$scan_id', count: { $sum: 1 } } }
+    ]);
+    const countMap = new Map(counts.map(c => [String(c._id), c.count]));
+    scans.forEach(s => { s.vulnerability_count = countMap.get(String(s._id)) || 0; });
+
     res.json(scans);
   } catch (error) {
     console.error('[api] Unexpected error:', error);
@@ -1105,10 +1117,6 @@ const policyMatchesPort = (policy, portInfo) => {
 const policyFindingCode = (policy) =>
   `POLICY-${(policy.policy_id || policy._id.toString()).replace(/^#/, '')}-${policy.port}`;
 
-const policyCvss = (risk) => risk === 'Critical' ? 10.0
-  : risk === 'High' ? 7.5
-    : risk === 'Medium' ? 5.0 : 2.5;
-
 async function removePolicyFindings(policy) {
   const legacyCode = `POLICY-${policy.port}-${(policy.protocol || '').toUpperCase()}`;
   await Vulnerability.deleteMany({
@@ -1139,7 +1147,7 @@ async function applyPolicyToExistingDevices(policy) {
       title: `[${policy.policy_id}] Policy Violation: Port ${matchingPort.port} Open`,
       cve_id: policyFindingCode(policy),
       severity_level: policy.violation_risk_level || 'High',
-      cvss_score: policyCvss(policy.violation_risk_level || 'High'),
+      cvss_score: null, // policy violations have no scanner-derived CVSS
       port: matchingPort.port,
       protocol: matchingPort.protocol || policy.protocol,
       service_name: matchingPort.service || 'Unknown',
@@ -1171,7 +1179,23 @@ router.post('/policies', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'A policy with this exact port and protocol already exists.' });
     }
     
-    const newPolicy = new Policy(req.body);
+    // Assign the policy ID server-side so it's authoritative and collision-free,
+    // rather than trusting a client-generated random value.
+    const existingIds = await Policy.find({}, 'policy_id').lean();
+    let maxSeq = 0;
+    for (const p of existingIds) {
+      const m = /(\d+)\s*$/.exec(p.policy_id || '');
+      if (m) maxSeq = Math.max(maxSeq, parseInt(m[1], 10));
+    }
+    const generatedId = `#POL-${String(maxSeq + 1).padStart(3, '0')}`;
+
+    const newPolicy = new Policy({
+      ...req.body,
+      policy_id: generatedId,
+      last_action: 'Added',
+      last_modified_at: new Date(),
+      last_modified: undefined // discard any client-supplied legacy string
+    });
     await newPolicy.save();
     await applyPolicyToExistingDevices(newPolicy);
     res.status(201).json(newPolicy);
@@ -1200,7 +1224,7 @@ router.put('/policies/:id', requireAdmin, async (req, res) => {
 
     const updatedPolicy = await Policy.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      { ...req.body, last_action: 'Modified', last_modified_at: new Date() },
       { new: true }
     );
     if (!updatedPolicy) {
@@ -1445,7 +1469,9 @@ router.get('/scans/:id/details', async (req, res) => {
     }
     const vulnerabilities = await Vulnerability.find({ scan_id: scan._id })
       .populate('device_id', 'ip_address hostname');
-    res.json({ scan, vulnerabilities });
+    // Policies let the ports view colour-code known ports and flag violations.
+    const policies = await Policy.find().lean();
+    res.json({ scan, vulnerabilities, policies });
   } catch (error) {
     console.error('[api] Unexpected error:', error);
     res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
@@ -1818,9 +1844,7 @@ async function runDeepDiscoveryScan(scanId, target) {
                        title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
                        cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                        severity_level: matched.violation_risk_level || 'High',
-                       cvss_score:     matched.violation_risk_level === 'Critical' ? 10.0
-                                      : matched.violation_risk_level === 'High'     ? 7.5
-                                      : matched.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
+                       cvss_score:     null, // policy violations have no scanner-derived CVSS
                        port:           portInfo.port,
                        protocol:       portInfo.protocol,
                        service_name:   portInfo.service,
@@ -2092,9 +2116,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
                   title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
                   cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                   severity_level: matched.violation_risk_level || 'High',
-                  cvss_score:     matched.violation_risk_level === 'Critical' ? 10.0
-                                : matched.violation_risk_level === 'High'     ? 7.5
-                                : matched.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
+                  cvss_score:     null, // policy violations have no scanner-derived CVSS
                   port:           portInfo.port,
                   protocol:       portInfo.protocol,
                   service_name:   portInfo.service,
@@ -2585,9 +2607,7 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
                     title: `[${matchedPolicy.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
                     cve_id: `POLICY-${(matchedPolicy.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                     severity_level: matchedPolicy.violation_risk_level || 'High',
-                    cvss_score: matchedPolicy.violation_risk_level === 'Critical' ? 10.0
-                              : matchedPolicy.violation_risk_level === 'High'     ? 7.5
-                              : matchedPolicy.violation_risk_level === 'Medium'   ? 5.0 : 2.5,
+                    cvss_score: null, // policy violations have no scanner-derived CVSS
                     port: portInfo.port,
                     protocol: portInfo.protocol,
                     service_name: portInfo.service,
@@ -3659,6 +3679,9 @@ router.put('/system/config', async (req, res) => {
     }
     
     // Update fields conditionally
+    if (req.body.general) {
+      settings.general = { ...settings.general, ...req.body.general };
+    }
     if (req.body.smtp) {
       settings.smtp = { ...settings.smtp, ...req.body.smtp };
     }
@@ -3686,48 +3709,64 @@ router.get('/dashboard/compliance', async (req, res) => {
     
     let compliantDevices = 0;
     let nonCompliantDevices = 0;
-    
+    const violations = []; // one entry per non-compliant device, with reasons
+
     devices.forEach(device => {
-      let isCompliant = true;
-      
-      // A device is non-compliant if it violates ANY policy.
+      const reasons = [];
+
+      // Collect every policy this device breaks (so the UI can explain "why").
       for (const policy of policies) {
         if (isBlockingPolicy(policy)) {
-          // Policy says: PORT MUST BE CLOSED
-          // If the device has it OPEN -> Violation
-          const hasOpenPort = (device.open_ports || []).some(portInfo => policyMatchesPort(policy, portInfo));
-          
-          if (hasOpenPort) {
-            isCompliant = false;
-            break;
+          // Policy says the port MUST be closed — an open match is a violation.
+          const match = (device.open_ports || []).find(portInfo => policyMatchesPort(policy, portInfo));
+          if (match) {
+            reasons.push({
+              policyId: policy.policy_id,
+              port: match.port,
+              protocol: match.protocol || policy.protocol,
+              detail: `Port ${match.port} is open but policy requires it ${policy.status}`
+            });
           }
         } else if (/^Open$/i.test(policy.status || '')) {
-          // Policy says: PORT MUST BE OPEN 
-          // If the device DOES NOT have it OPEN -> Violation
+          // Policy says the port MUST be open — only penalise devices we actually scanned.
           const hasOpenPort = (device.open_ports || []).some(portInfo => policyMatchesPort(policy, portInfo));
-          
-          if (!hasOpenPort && (device.open_ports || []).length > 0) { // Only penalize if we actually scanned it
-            isCompliant = false;
-            break;
+          if (!hasOpenPort && (device.open_ports || []).length > 0) {
+            reasons.push({
+              policyId: policy.policy_id,
+              port: policy.port,
+              protocol: policy.protocol,
+              detail: `Port ${policy.port} should be open per policy but was not detected`
+            });
           }
         }
       }
-      
-      if (isCompliant) compliantDevices++;
-      else nonCompliantDevices++;
+
+      if (reasons.length === 0) {
+        compliantDevices++;
+      } else {
+        nonCompliantDevices++;
+        violations.push({
+          deviceId: device._id,
+          ip: device.ip_address,
+          hostname: device.hostname || null,
+          reasons
+        });
+      }
     });
-    
+
     const totalDevices = devices.length;
     let complianceScore = 100;
     if (totalDevices > 0) {
        complianceScore = Math.round((compliantDevices / totalDevices) * 100);
     }
-    
+
     res.json({
       score: complianceScore,
       totalDevices,
       compliantDevices,
-      nonCompliantDevices
+      nonCompliantDevices,
+      activePolicies: policies.length,
+      violations
     });
   } catch (error) {
     console.error('[api] Unexpected error:', error);

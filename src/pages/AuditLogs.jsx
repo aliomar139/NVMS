@@ -32,12 +32,15 @@ const AuditLogs = () => {
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
-    // Generate an authentic unified activity timeline from disparate system entities
+    // Build a unified activity timeline purely from real persisted records.
+    const token = localStorage.getItem('token');
+    const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
     Promise.all([
       fetch('http://localhost:5000/api/data/scans').then(r => r.json()).catch(() => []),
       fetch('http://localhost:5000/api/data/devices').then(r => r.json()).catch(() => []),
-      fetch('http://localhost:5000/api/data/policies').then(r => r.json()).catch(() => [])
-    ]).then(([scans, devices, policies]) => {
+      fetch('http://localhost:5000/api/data/policies').then(r => r.json()).catch(() => []),
+      fetch('http://localhost:5000/api/data/users', { headers: authHeaders }).then(r => r.json()).catch(() => [])
+    ]).then(([scans, devices, policies, users]) => {
       const unified = [];
 
       // Scan Events
@@ -81,38 +84,47 @@ const AuditLogs = () => {
         }
       });
 
-      // Policy Rules Events
+      // Policy Rules Events — use the real modification/creation time recorded on the policy.
       (policies || []).forEach(p => {
+        const when = p.last_modified_at || p.created_at;
+        if (!when) return;
         unified.push({
           id: `pol-${p._id}`,
-          timestamp: p.created_at ? new Date(p.created_at) : new Date(Date.now() - Math.random() * 86400000 * 2),
+          timestamp: new Date(when),
           user: 'System Administrator',
-          action: p.status === 'Allowed' ? 'Security Policy Allowed' : 'Security Policy Blocked',
+          action: p.last_action === 'Added'
+            ? 'Security Policy Created'
+            : (p.status === 'Allowed' ? 'Security Policy Allowed' : 'Security Policy Blocked'),
           target: `${p.protocol} Port ${p.port}`,
           type: p.status === 'Allowed' ? 'success' : 'error',
           icon: 'policy'
         });
       });
 
-      // Mock user authentication events
-      const now = Date.now();
-      unified.push({
-        id: 'auth-login-admin',
-        timestamp: new Date(now - 3600000),
-        user: 'Adminstrator (admin@cyber.edu)',
-        action: 'User Session Authenticated',
-        target: 'System Console',
-        type: 'info',
-        icon: 'login'
-      });
-      unified.push({
-        id: 'auth-login-analyst',
-        timestamp: new Date(now - 7200000 * 3),
-        user: 'SOC Analyst',
-        action: 'Alert Dashboard Accessed',
-        target: 'Dashboard Workspace',
-        type: 'info',
-        icon: 'visibility'
+      // User account + authentication events — from real records in the users collection.
+      (Array.isArray(users) ? users : []).forEach(u => {
+        if (u.created_at) {
+          unified.push({
+            id: `user-${u._id}`,
+            timestamp: new Date(u.created_at),
+            user: u.name || u.email || 'Unknown user',
+            action: `Account Provisioned (${u.role || 'User'})`,
+            target: u.email || u.name || '—',
+            type: 'info',
+            icon: 'person_add'
+          });
+        }
+        if (u.last_session_at) {
+          unified.push({
+            id: `login-${u._id}`,
+            timestamp: new Date(u.last_session_at),
+            user: u.name || u.email || 'Unknown user',
+            action: 'User Session Authenticated',
+            target: u.email || 'System Console',
+            type: 'info',
+            icon: 'login'
+          });
+        }
       });
 
       unified.sort((a, b) => b.timestamp - a.timestamp);

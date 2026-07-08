@@ -79,11 +79,12 @@ const seedDatabase = async () => {
     console.log('Created vulnerabilities');
 
     // Seed Policies
+    const HOUR = 60 * 60 * 1000;
     const policiesData = [
-      { policy_id: '#POL-001', port: 443, protocol: 'HTTPS / TLS', status: 'Allowed', last_modified: '2h ago by Admin' },
-      { policy_id: '#POL-002', port: 80, protocol: 'HTTP', status: 'Closed', last_modified: '5h ago by System' },
-      { policy_id: '#POL-003', port: 22, protocol: 'SSH', status: 'Allowed (VPN Only)', last_modified: '1d ago by Admin' },
-      { policy_id: '#POL-004', port: 3389, protocol: 'RDP', status: 'Closed', last_modified: '3d ago by SecurityBot' }
+      { policy_id: '#POL-001', port: 443, protocol: 'HTTPS / TLS', status: 'Allowed', last_action: 'Modified', last_modified_at: new Date(Date.now() - 2 * HOUR) },
+      { policy_id: '#POL-002', port: 80, protocol: 'HTTP', status: 'Closed', last_action: 'Added', last_modified_at: new Date(Date.now() - 5 * HOUR) },
+      { policy_id: '#POL-003', port: 22, protocol: 'SSH', status: 'Allowed (VPN Only)', last_action: 'Modified', last_modified_at: new Date(Date.now() - 24 * HOUR) },
+      { policy_id: '#POL-004', port: 3389, protocol: 'RDP', status: 'Closed', last_action: 'Added', last_modified_at: new Date(Date.now() - 72 * HOUR) }
     ];
     await Policy.insertMany(policiesData);
     console.log('Created policies');

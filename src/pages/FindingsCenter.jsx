@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import EmptyState from '../components/ui/EmptyState';
 import { PageSkeleton } from '../components/ui/Skeleton';
+import BackLink from '../components/ui/BackLink';
 
 const severityOrder = { Critical: 5, High: 4, Medium: 3, Low: 2, Info: 1, Informational: 1 };
 const FINDINGS_PAGE_SIZE = 15;
@@ -222,6 +223,8 @@ const FindingDetailPanel = ({ finding, onClose, onStatusChange }) => {
 
 const FindingsCenter = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const listRef = useRef(null);
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -237,6 +240,21 @@ const FindingsCenter = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
+
+  // Arriving from a dashboard posture tile: preset the matching filter and
+  // scroll straight to the reported items.
+  useEffect(() => {
+    const { focusSeverity, focusCategory } = location.state || {};
+    if (!focusSeverity && !focusCategory) return;
+    if (focusSeverity) setSeverityFilter(focusSeverity);
+    if (focusCategory) setCategoryFilter(focusCategory);
+    setStatusFilter('Open');
+    // Wait for the list to render, then bring it into view.
+    const t = setTimeout(() => {
+      listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [location.state]);
 
   const fetchFindings = async () => {
     setLoading(true);
@@ -413,6 +431,7 @@ const FindingsCenter = () => {
 
   return (
     <div className="space-y-8 animate-fade-in">
+      <BackLink />
       {/* ── page header ── */}
       <div className="flex flex-wrap justify-between items-start gap-4">
         <div className="flex flex-col gap-1.5">
@@ -490,7 +509,7 @@ const FindingsCenter = () => {
             onAction={fetchFindings}
           />
         ) : (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
+          <div ref={listRef} className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden scroll-mt-6">
             {/* Toolbar */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col gap-3">
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_140px_140px_150px_150px] gap-3">

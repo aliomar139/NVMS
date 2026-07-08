@@ -218,41 +218,62 @@ const Dashboard = () => {
     return acc;
   }, {});
 
-  // Compute real-time policy violations
+  // Compute real-time policy violations + per-device compliance in one pass.
   let policyViolationCounts = { critical: 0, high: 0, medium: 0, low: 0 };
   let totalPolicyViolations = 0;
+  let compliantDevices = 0;
+  let nonCompliantDevices = 0;
+  const atRiskDeviceIds = new Set(); // devices with any open finding (vuln or policy)
 
   devices.forEach(device => {
+    const openPorts = device.open_ports || [];
+    let deviceViolated = false;
+
     policies.forEach(policy => {
       let isViolated = false;
       if (policy.status === 'Closed') {
-        const hasOpenPort = device.open_ports.some(p => 
-          parseInt(p.port) === parseInt(policy.port) && 
+        const hasOpenPort = openPorts.some(p =>
+          parseInt(p.port) === parseInt(policy.port) &&
           (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
         );
-        if (hasOpenPort) {
-          isViolated = true;
-        }
+        if (hasOpenPort) isViolated = true;
       } else if (policy.status === 'Open') {
-        const hasOpenPort = device.open_ports.some(p => 
-          parseInt(p.port) === parseInt(policy.port) && 
+        const hasOpenPort = openPorts.some(p =>
+          parseInt(p.port) === parseInt(policy.port) &&
           (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
         );
-        if (!hasOpenPort && device.open_ports.length > 0) {
-          isViolated = true;
-        }
+        if (!hasOpenPort && openPorts.length > 0) isViolated = true;
       }
 
       if (isViolated) {
         totalPolicyViolations++;
+        deviceViolated = true;
         const risk = (policy.violation_risk_level || 'High').toLowerCase();
         if (risk === 'critical') policyViolationCounts.critical++;
         else if (risk === 'high') policyViolationCounts.high++;
         else if (risk === 'medium') policyViolationCounts.medium++;
-        else if (risk === 'low') policyViolationCounts.low++;
+        else policyViolationCounts.low++;
       }
     });
+
+    if (policies.length > 0) {
+      if (deviceViolated) nonCompliantDevices++;
+      else compliantDevices++;
+    }
+    if (deviceViolated) atRiskDeviceIds.add(String(device._id));
   });
+
+  // A device is also "at risk" if it carries any open vulnerability.
+  openVulns.forEach(v => {
+    const id = v.device_id && (v.device_id._id || v.device_id);
+    if (id) atRiskDeviceIds.add(String(id));
+  });
+  const devicesAtRisk = atRiskDeviceIds.size;
+
+  // Policy compliance across the fleet (null when there are no policies to check).
+  const complianceScore = (policies.length > 0 && devices.length > 0)
+    ? Math.round((compliantDevices / devices.length) * 100)
+    : null;
 
   // Combine vulnerabilities and policy violations for final counts
   const severityCounts = {
@@ -264,6 +285,16 @@ const Dashboard = () => {
 
   const highRiskCount = (severityCounts.critical || 0) + (severityCounts.high || 0);
 
+  // Real derived gauges (no arbitrary constants):
+  //  - scanCompletionRate: share of recorded scans that finished successfully.
+  //  - riskPosture: share of open findings that are NOT high/critical (100 = all clear).
+  const scanCompletionRate = scans.length
+    ? Math.round((scans.filter(s => s.status === 'Completed').length / scans.length) * 100)
+    : 0;
+  const riskPosture = (stats.activeVulns || 0) === 0
+    ? 100
+    : Math.round(((stats.activeVulns - highRiskCount) / stats.activeVulns) * 100);
+
   const hasCritical = severityCounts.critical > 0;
   const hasHigh = severityCounts.high > 0;
   const hasMedium = severityCounts.medium > 0;
@@ -272,25 +303,28 @@ const Dashboard = () => {
   let calculatedPostureLevel = 'Stable';
   let calculatedRiskScore = 100;
 
+  // Risk score is driven by what's shown on the posture tiles: open findings
+  // weighted by severity (critical heaviest → high → medium → low) plus policy
+  // violations. Higher score = safer.
   if (hasCritical) {
     calculatedPostureLevel = 'Critical';
     // Score range [0, 49]
-    calculatedRiskScore = Math.max(10, 50 - severityCounts.critical * 12 - severityCounts.high * 4 - offlineNodes * 3);
+    calculatedRiskScore = Math.max(10, 50 - severityCounts.critical * 12 - severityCounts.high * 4 - totalPolicyViolations * 2);
   } else if (hasHigh) {
     calculatedPostureLevel = 'Elevated';
     // Score range [50, 79]
-    calculatedRiskScore = Math.max(50, 80 - severityCounts.high * 8 - severityCounts.medium * 3 - offlineNodes * 3);
+    calculatedRiskScore = Math.max(50, 80 - severityCounts.high * 8 - severityCounts.medium * 3 - totalPolicyViolations * 2);
   } else if (hasMedium) {
     calculatedPostureLevel = 'Elevated';
     // Score range [80, 89]
-    calculatedRiskScore = Math.max(80, 90 - severityCounts.medium * 4 - severityCounts.low * 1 - offlineNodes * 2);
-  } else if (hasLow) {
+    calculatedRiskScore = Math.max(80, 90 - severityCounts.medium * 4 - severityCounts.low * 1 - totalPolicyViolations * 2);
+  } else if (hasLow || totalPolicyViolations > 0) {
     calculatedPostureLevel = 'Stable';
     // Score range [90, 98]
-    calculatedRiskScore = Math.max(90, 98 - severityCounts.low * 2 - offlineNodes * 2);
+    calculatedRiskScore = Math.max(90, 98 - severityCounts.low * 2 - totalPolicyViolations * 2);
   } else {
     calculatedPostureLevel = 'Stable';
-    calculatedRiskScore = Math.max(0, 100 - offlineNodes * 2);
+    calculatedRiskScore = 100;
   }
 
   // Ensure risk score is a clean integer
@@ -400,17 +434,21 @@ const Dashboard = () => {
 
   const kpiData = [
     {
-      title: 'Network Health',
-      value: dashboardLoading ? '--' : stats.networkStatus,
-      icon: 'sensors',
-      iconColor: stats.networkStatus === 'Online' ? 'text-green-500' : (stats.networkStatus === 'Checking...' ? 'text-slate-500' : 'text-red-500'),
-      state: postureLevel,
-      progress: onlineRate,
-      accent: stats.networkStatus === 'Online' ? 'border-l-emerald-500' : 'border-l-red-500',
+      title: 'Policy Compliance',
+      value: dashboardLoading ? '--' : (complianceScore === null ? 'N/A' : `${complianceScore}%`),
+      icon: 'verified_user',
+      iconColor: complianceScore === null ? 'text-slate-500' : complianceScore >= 90 ? 'text-emerald-500' : complianceScore >= 70 ? 'text-amber-500' : 'text-red-500',
+      state: dashboardLoading ? 'Loading' : (policies.length ? `${nonCompliantDevices} non-compliant` : 'No policies'),
+      progress: complianceScore === null ? 0 : complianceScore,
+      accent: 'border-l-emerald-500',
       loading: dashboardLoading,
+      link: '/policies',
+      linkLabel: 'View policies',
       trend: dashboardLoading
         ? { value: 'Syncing telemetry', icon: 'sync', color: 'text-slate-500 dark:text-slate-400' }
-        : { value: stats.networkTrend, icon: stats.networkStatus === 'Online' ? 'arrow_upward' : 'remove', color: stats.networkStatus === 'Online' ? 'text-green-600 dark:text-green-400' : 'text-slate-600 dark:text-slate-400' }
+        : policies.length
+          ? { value: `${compliantDevices}/${devices.length} devices comply`, icon: 'policy', color: 'text-primary' }
+          : { value: 'Define policies to measure', icon: 'add_circle', color: 'text-slate-600 dark:text-slate-400' }
     },
     {
       title: 'Open Risks',
@@ -418,9 +456,11 @@ const Dashboard = () => {
       icon: 'warning',
       iconColor: 'text-amber-500',
       state: dashboardLoading ? 'Loading' : `${highRiskCount} high priority`,
-      progress: Math.max(0, 100 - (severityCounts.critical || 0) * 30 - (severityCounts.high || 0) * 12),
+      progress: riskPosture,
       accent: highRiskCount > 0 ? 'border-l-amber-500' : 'border-l-emerald-500',
       loading: dashboardLoading,
+      link: '/findings',
+      linkLabel: 'View all findings',
       trend: dashboardLoading
         ? { value: 'Waiting for findings', icon: 'pending', color: 'text-slate-500 dark:text-slate-400' }
         : { value: `${stats.criticalVulns} Critical Risks`, icon: 'priority_high', color: 'text-amber-600 dark:text-amber-400' }
@@ -431,9 +471,11 @@ const Dashboard = () => {
       icon: 'policy',
       iconColor: 'text-primary',
       state: dashboardLoading ? 'Loading' : hasActiveScans ? 'Running now' : 'Recorded',
-      progress: scans.length ? Math.min(100, 55 + scans.length * 8) : 15,
+      progress: scanCompletionRate,
       accent: hasActiveScans ? 'border-l-primary' : 'border-l-slate-300',
       loading: dashboardLoading,
+      link: '/scans-history',
+      linkLabel: 'View scan history',
       trend: dashboardLoading
         ? { value: 'Loading scan history', icon: 'pending', color: 'text-slate-500 dark:text-slate-400' }
         : { value: hasActiveScans ? `${activeScans.length} active scan` : 'Recorded in system', icon: hasActiveScans ? 'radar' : 'history', color: hasActiveScans ? 'text-primary' : 'text-slate-600 dark:text-slate-400' }
@@ -447,6 +489,8 @@ const Dashboard = () => {
       progress: onlineRate,
       accent: offlineNodes > 0 ? 'border-l-amber-500' : 'border-l-primary',
       loading: dashboardLoading,
+      link: '/discovery',
+      linkLabel: 'View protected assets',
       trend: dashboardLoading
         ? { value: 'Discovering assets', icon: 'pending', color: 'text-slate-500 dark:text-slate-400' }
         : { value: `${stats.onlineNodes} agents active`, icon: 'check_circle', color: 'text-primary' }
@@ -551,34 +595,53 @@ const Dashboard = () => {
               <span className="material-symbols-outlined text-[26px]">{postureConfig.icon}</span>
             </span>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 Current Posture
+                <span
+                  className="material-symbols-outlined text-[15px] text-slate-400 cursor-help"
+                  title={'Risk score (0–100, higher is safer) is driven by the figures on the right:\n• Open findings — critical count most, then high, then medium/low\n• Policy violations — each open breach lowers the score\nPosture level: Critical if any critical finding · Elevated if high/medium findings · Stable otherwise.'}
+                >
+                  info
+                </span>
               </p>
               <div className="flex flex-wrap items-baseline gap-3 mt-1.5">
                 <h2 className={`text-3xl font-bold ${postureConfig.text}`}>
                   {postureLevel}
                 </h2>
                 <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  {riskScore === null ? 'Risk score pending' : `Risk score ${riskScore}/100`}
+                  {riskScore === null ? 'Risk score pending' : `Risk score ${riskScore}/100 · higher is safer`}
                 </span>
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-2xl leading-relaxed">
                 {postureConfig.message}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                What moves the score: open findings (critical &amp; high weigh most) and policy violations. Tap any figure to jump to the reported items.
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 xl:min-w-[440px]">
             {[
-              { label: 'Critical', value: dashboardLoading || dashboardError ? '--' : severityCounts.critical || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-red-500' },
-              { label: 'High', value: dashboardLoading || dashboardError ? '--' : severityCounts.high || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-orange-500' },
-              { label: 'Offline', value: dashboardLoading || dashboardError ? '--' : offlineNodes, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-amber-500' },
-              { label: 'Online', value: dashboardLoading || dashboardError ? '--' : `${onlineRate}%`, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-emerald-500' }
+              { label: 'Critical', value: dashboardLoading || dashboardError ? '--' : severityCounts.critical || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-red-500', hint: 'Open critical findings', link: '/findings', focus: { focusSeverity: 'Critical' } },
+              { label: 'High', value: dashboardLoading || dashboardError ? '--' : severityCounts.high || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-orange-500', hint: 'Open high findings', link: '/findings', focus: { focusSeverity: 'High' } },
+              { label: 'Policy Violations', value: dashboardLoading || dashboardError ? '--' : totalPolicyViolations, tone: dashboardLoading || dashboardError ? 'text-slate-400' : (totalPolicyViolations > 0 ? 'text-amber-500' : 'text-emerald-500'), hint: 'Ports breaching policy', link: '/findings', focus: { focusCategory: 'Policy Violation' } },
+              { label: 'Devices at Risk', value: dashboardLoading || dashboardError ? '--' : devicesAtRisk, tone: dashboardLoading || dashboardError ? 'text-slate-400' : (devicesAtRisk > 0 ? 'text-rose-500' : 'text-emerald-500'), hint: 'Assets with open issues', link: '/discovery', focus: { focusAtRisk: true } }
             ].map(item => (
-              <div key={item.label} className="rounded-xl bg-white/70 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-700/50 px-4 py-3.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{item.label}</p>
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => navigate(item.link, { state: { from: '/dashboard', fromLabel: 'Dashboard', ...item.focus } })}
+                title={`${item.hint} — click to view`}
+                className="group text-left rounded-xl bg-white/70 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-700/50 px-4 py-3.5 hover:border-primary/50 hover:bg-white dark:hover:bg-slate-900/70 transition-colors"
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{item.label}</p>
+                  <span className="material-symbols-outlined text-[15px] text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-opacity">arrow_forward</span>
+                </div>
                 <p className={`text-2xl font-bold mt-0.5 ${item.tone}`}>{item.value}</p>
-              </div>
+                <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 leading-tight">{item.hint}</p>
+              </button>
             ))}
           </div>
         </div>
@@ -589,7 +652,7 @@ const Dashboard = () => {
         <SectionLabel>Overview</SectionLabel>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {kpiData.map((kpi, index) => (
-            <KPICard key={index} {...kpi} />
+            <KPICard key={index} {...kpi} linkState={{ from: '/dashboard', fromLabel: 'Dashboard' }} />
           ))}
         </div>
       </section>

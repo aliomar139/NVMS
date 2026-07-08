@@ -1,6 +1,22 @@
 const nodemailer = require('nodemailer');
 const SystemSettings = require('../models/SystemSettings');
 
+// Only deliver to mainstream consumer inboxes we trust to accept our mail.
+// Anything else (corporate domains, typo'd TLDs, disposable addresses) is skipped
+// rather than risking bounces / spam-listing of the sending account.
+const ALLOWED_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'outlook.com',
+  'hotmail.com',
+]);
+
+const isDeliverableEmail = (email) => {
+  if (!email || typeof email !== 'string') return false;
+  const match = email.trim().toLowerCase().match(/^[^\s@]+@([^\s@]+\.[^\s@]+)$/);
+  if (!match) return false;
+  return ALLOWED_EMAIL_DOMAINS.has(match[1]);
+};
+
 /**
  * Email service to handle sending notifications for scan results.
  * Uses SMTP configuration from database or environment variables.
@@ -14,6 +30,11 @@ const SystemSettings = require('../models/SystemSettings');
 const sendScanNotification = async (toEmail, scanDetails) => {
   if (!toEmail) {
     console.warn('[EmailService] No recipient email provided. Skipping email notification.');
+    return;
+  }
+
+  if (!isDeliverableEmail(toEmail)) {
+    console.warn(`[EmailService] Recipient "${toEmail}" is not a supported provider (gmail/outlook/hotmail). Skipping email notification.`);
     return;
   }
 

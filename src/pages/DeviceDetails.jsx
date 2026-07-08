@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import VulnerabilityExplorer from '../components/vulnerabilities/VulnerabilityExplorer';
 import { PageSkeleton } from '../components/ui/Skeleton';
+import BackLink from '../components/ui/BackLink';
 
 const SectionLabel = ({ children }) => (
   <div className="flex items-center gap-3">
@@ -59,10 +60,8 @@ const DeviceDetails = () => {
           type: found.device_type || 'Phone',
           status: found.status === 'Online' ? 'Active' : (found.status || 'Unknown'),
           risk: 'Low',
+          // /24 is inferred from the host address; we don't probe the actual mask.
           subnet: subnetParts ? `${subnetParts}.0/24` : 'Not Detected',
-          gateway: subnetParts ? `${subnetParts}.1` : 'Not Detected',
-          dns: subnetParts ? `${subnetParts}.1` : 'Not Detected',
-          vlan: 'Not Detected',
           lastSeen: found.last_seen ? new Date(found.last_seen).toLocaleString() : 'Not Detected',
           lastScan: found.last_seen ? new Date(found.last_seen).toLocaleString() : 'Not Detected',
           createdAt: found.created_at ? new Date(found.created_at).toLocaleDateString() : 'Not Detected',
@@ -169,8 +168,6 @@ const DeviceDetails = () => {
         status: found.status === 'Online' ? 'Active' : (found.status || 'Unknown'),
         risk: riskLevel,
         subnet: subnetParts ? `${subnetParts}.0/24` : 'Not Detected',
-        gateway: subnetParts ? `${subnetParts}.1` : 'Not Detected',
-        dns: subnetParts ? `${subnetParts}.1` : 'Not Detected',
         lastSeen: found.last_seen ? new Date(found.last_seen).toLocaleString() : 'Not Detected',
         lastScan: found.last_seen ? new Date(found.last_seen).toLocaleString() : 'Not Detected',
         vulnerabilityCount: deviceVulns.length,
@@ -463,14 +460,8 @@ const DeviceDetails = () => {
 
   return (
     <div className="space-y-8 animate-fade-in relative">
-      {/* Top Navigation */}
-      <button
-        onClick={() => navigate('/discovery')}
-        className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-primary transition-colors w-fit"
-      >
-        <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-        Back to Device Discovery
-      </button>
+      {/* Top Navigation — returns to wherever you came from (dashboard, discovery, …) */}
+      <BackLink fallbackTo="/discovery" fallbackLabel="Device Discovery" />
 
       {/* Header Section */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm p-6 sm:p-8 flex flex-col md:flex-row gap-8 items-start justify-between">
@@ -562,7 +553,7 @@ const DeviceDetails = () => {
             { label: 'Open Ports', value: openPorts.length, icon: 'hub', chip: 'bg-sky-500/10 text-sky-500' },
             { label: 'Detected Vulnerabilities', value: device.vulnerabilityCount ?? 0, icon: 'bug_report', chip: 'bg-red-500/10 text-red-500' },
             { label: 'Last Scan Time', value: device.lastScan, icon: 'schedule', chip: 'bg-emerald-500/10 text-emerald-500' },
-            { label: 'Network Traffic', value: 'Not Detected', icon: 'monitoring', chip: 'bg-primary/10 text-primary' }
+            { label: 'Risk Level', value: device.risk || 'Low', icon: 'shield', chip: 'bg-primary/10 text-primary' }
           ].map((stat, i) => (
             <div key={i} className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 p-5 flex items-center gap-4 shadow-sm hover:border-slate-300 dark:hover:border-slate-600 transition-colors">
               <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${stat.chip}`}>
@@ -613,7 +604,7 @@ const DeviceDetails = () => {
               <div className="flex flex-col gap-3">
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Network Details</h4>
                 <div className="flex flex-col gap-2.5 text-sm">
-                  {[['IP Address', device.ip, true], ['MAC Address', device.mac, true], ['Subnet', device.subnet, false], ['Gateway', device.gateway, false], ['DNS Server', device.dns, false], ['VLAN ID', device.vlan, false]].map(([label, value, mono]) => (
+                  {[['IP Address', device.ip, true], ['MAC Address', device.mac, true], ['Subnet', device.subnet, false]].map(([label, value, mono]) => (
                     <div key={label} className="flex gap-3">
                       <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 w-24">{label}:</span>
                       <span className={`font-medium text-slate-900 dark:text-white break-words ${mono ? 'font-mono' : ''}`}>{value}</span>

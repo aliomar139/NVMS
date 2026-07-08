@@ -110,6 +110,12 @@ const Settings = () => {
              smtp: config.smtp || { host: '', port: 587, secure: false, user: '', password: '', enabled: false },
              dataRetention: config.dataRetention || { scanHistoryDays: 0 }
           });
+          if (config.general) {
+            setGeneralSettings({
+              systemName: config.general.systemName ?? 'CyberGuard Enterprise',
+              organizationName: config.general.organizationName ?? 'Academic University'
+            });
+          }
           if (config.scanPreferences) {
             setScanSettings(prev => ({
               ...prev,
@@ -205,7 +211,7 @@ const Settings = () => {
       const res = await fetch('http://localhost:5000/api/data/system/config', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(systemConfig)
+        body: JSON.stringify({ ...systemConfig, general: generalSettings })
       });
       if (!res.ok) throw new Error('Failed to save config');
       showNotification('Global system configuration saved successfully.', 'success');
@@ -643,21 +649,23 @@ const Settings = () => {
                   
                   <hr className="border-slate-200 dark:border-slate-800" />
                   
-                  <InputField label="System Name Display">
-                    <input 
-                      type="text" 
+                  <InputField label="System Name Display" helper={user.role !== 'admin' ? 'Only administrators can change global identity settings.' : undefined}>
+                    <input
+                      type="text"
                       value={generalSettings.systemName}
                       onChange={(e) => setGeneralSettings({...generalSettings, systemName: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold"
+                      disabled={user.role !== 'admin'}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </InputField>
 
                   <InputField label="Organization Identifier">
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={generalSettings.organizationName}
                       onChange={(e) => setGeneralSettings({...generalSettings, organizationName: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold"
+                      disabled={user.role !== 'admin'}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </InputField>
 

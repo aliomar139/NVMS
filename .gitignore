@@ -4,5 +4,4 @@ dist/
 data/
 _trash/
 *.log
-docs/NVMS-Presentation-Prompt-and-Content.md
-docs/NVMS-Presentation-Prompt.md
+docs/

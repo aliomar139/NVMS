@@ -202,6 +202,13 @@ const Account = () => {
                         </div>
                       </div>
                       <div>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Previous Login</span>
+                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                          <span className="material-symbols-outlined text-[16px] text-slate-400">history</span>
+                          {user.previous_session_at ? new Date(user.previous_session_at).toLocaleString() : 'First session'}
+                        </div>
+                      </div>
+                      <div>
                         <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Timezone</span>
                         <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
                           <span className="material-symbols-outlined text-[16px] text-slate-400">schedule</span>

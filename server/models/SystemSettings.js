@@ -13,6 +13,11 @@ const systemSettingsSchema = new mongoose.Schema({
     enabled: { type: Boolean, default: false }
   },
   
+  general: {
+    systemName: { type: String, default: 'CyberGuard Enterprise' },
+    organizationName: { type: String, default: 'Academic University' }
+  },
+
   dataRetention: {
     // 0 means never delete. Otherwise, number of days.
     scanHistoryDays: { type: Number, default: 0 }
