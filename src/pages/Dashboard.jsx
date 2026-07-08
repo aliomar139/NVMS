@@ -338,40 +338,35 @@ const Dashboard = () => {
       bar: 'bg-slate-300 dark:bg-slate-600',
       text: 'text-slate-500 dark:text-slate-400',
       bg: 'bg-slate-50 dark:bg-slate-800/40',
-      border: 'border-slate-200 dark:border-slate-700',
-      message: 'Collecting live telemetry before calculating network posture.'
+      border: 'border-slate-200 dark:border-slate-700'
     },
     Unavailable: {
       icon: 'sync_problem',
       bar: 'bg-slate-400 dark:bg-slate-600',
       text: 'text-slate-500 dark:text-slate-400',
       bg: 'bg-slate-50 dark:bg-slate-800/40',
-      border: 'border-slate-200 dark:border-slate-700',
-      message: 'Dashboard telemetry is unavailable. Refresh or check the API connection.'
+      border: 'border-slate-200 dark:border-slate-700'
     },
     Stable: {
       icon: 'verified_user',
       bar: 'bg-emerald-500',
       text: 'text-emerald-600 dark:text-emerald-400',
       bg: 'bg-emerald-50 dark:bg-emerald-900/10',
-      border: 'border-emerald-200 dark:border-emerald-800/60',
-      message: 'Core services are reachable and current risk is within target range.'
+      border: 'border-emerald-200 dark:border-emerald-800/60'
     },
     Elevated: {
       icon: 'shield_lock',
       bar: 'bg-amber-500',
       text: 'text-amber-600 dark:text-amber-400',
       bg: 'bg-amber-50 dark:bg-amber-900/10',
-      border: 'border-amber-200 dark:border-amber-800/60',
-      message: 'Open findings or offline nodes need review before posture returns to target.'
+      border: 'border-amber-200 dark:border-amber-800/60'
     },
     Critical: {
       icon: 'emergency_home',
       bar: 'bg-red-500',
       text: 'text-red-600 dark:text-red-400',
       bg: 'bg-red-50 dark:bg-red-900/10',
-      border: 'border-red-200 dark:border-red-800/60',
-      message: 'Critical exposure is active. Prioritize remediation and verification scans.'
+      border: 'border-red-200 dark:border-red-800/60'
     }
   }[postureLevel];
   const latestScan = [...scans]
@@ -587,14 +582,14 @@ const Dashboard = () => {
       </div>
 
       {/* ── posture hero ── */}
-      <section className={`${postureConfig.bg} ${postureConfig.border} rounded-2xl border shadow-sm overflow-hidden`}>
+      <section className={`${postureConfig.border} rounded-lg border bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden`}>
         <div className={`h-1 ${postureConfig.bar}`} />
-        <div className="p-6 lg:p-7 grid grid-cols-1 xl:grid-cols-[1fr_auto] gap-6 xl:gap-10 xl:items-center">
-          <div className="flex items-start gap-4">
-            <span className={`shrink-0 w-12 h-12 rounded-xl flex items-center justify-center bg-white/70 dark:bg-slate-900/40 ${postureConfig.text}`}>
+        <div className="p-5 lg:p-6 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(440px,0.9fr)] gap-5 xl:gap-7 xl:items-center">
+          <div className="flex items-center gap-4 min-w-0">
+            <span className={`shrink-0 w-11 h-11 rounded-lg flex items-center justify-center bg-slate-100 dark:bg-slate-900/60 ring-1 ring-slate-200/70 dark:ring-slate-700/70 ${postureConfig.text}`}>
               <span className="material-symbols-outlined text-[26px]">{postureConfig.icon}</span>
             </span>
-            <div>
+            <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 Current Posture
                 <span
@@ -604,24 +599,18 @@ const Dashboard = () => {
                   info
                 </span>
               </p>
-              <div className="flex flex-wrap items-baseline gap-3 mt-1.5">
-                <h2 className={`text-3xl font-bold ${postureConfig.text}`}>
+              <div className="flex flex-wrap items-center gap-3 mt-2">
+                <h2 className={`text-3xl font-bold leading-none ${postureConfig.text}`}>
                   {postureLevel}
                 </h2>
-                <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                <span className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   {riskScore === null ? 'Risk score pending' : `Risk score ${riskScore}/100 · higher is safer`}
                 </span>
               </div>
-              <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-2xl leading-relaxed">
-                {postureConfig.message}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
-                What moves the score: open findings (critical &amp; high weigh most) and policy violations. Tap any figure to jump to the reported items.
-              </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 xl:min-w-[440px]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
               { label: 'Critical', value: dashboardLoading || dashboardError ? '--' : severityCounts.critical || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-red-500', hint: 'Open critical findings', link: '/findings', focus: { focusSeverity: 'Critical' } },
               { label: 'High', value: dashboardLoading || dashboardError ? '--' : severityCounts.high || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-orange-500', hint: 'Open high findings', link: '/findings', focus: { focusSeverity: 'High' } },
@@ -633,14 +622,16 @@ const Dashboard = () => {
                 type="button"
                 onClick={() => navigate(item.link, { state: { from: '/dashboard', fromLabel: 'Dashboard', ...item.focus } })}
                 title={`${item.hint} — click to view`}
-                className="group text-left rounded-xl bg-white/70 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-700/50 px-4 py-3.5 hover:border-primary/50 hover:bg-white dark:hover:bg-slate-900/70 transition-colors"
+                className="group flex min-h-[106px] flex-col justify-between text-left rounded-lg bg-slate-50/80 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-700/60 px-3.5 py-3 hover:border-primary/50 hover:bg-white dark:hover:bg-slate-900/70 focus:outline-none focus:ring-2 focus:ring-primary/30 transition-colors"
               >
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{item.label}</p>
-                  <span className="material-symbols-outlined text-[15px] text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-opacity">arrow_forward</span>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider leading-tight text-slate-500 dark:text-slate-400">{item.label}</p>
+                  <span className="material-symbols-outlined shrink-0 text-[15px] text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-opacity">arrow_forward</span>
                 </div>
-                <p className={`text-2xl font-bold mt-0.5 ${item.tone}`}>{item.value}</p>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 leading-tight">{item.hint}</p>
+                <div>
+                  <p className={`text-2xl font-bold leading-none ${item.tone}`}>{item.value}</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1.5 leading-tight">{item.hint}</p>
+                </div>
               </button>
             ))}
           </div>
