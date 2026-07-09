@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+const { canAccessFeature } = require('../shared/rbac');
 
 const InputField = ({ label, helper, children }) => (
   <div className="flex flex-col gap-1.5 mb-5 last:mb-0">
@@ -86,6 +87,7 @@ const Settings = () => {
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef(null);
+  const isAdmin = user.role === 'admin';
 
   useEffect(() => {
     const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
@@ -148,8 +150,7 @@ const Settings = () => {
       }
     };
     
-    // Admins need global settings, but users don't necessarily. We fetch it anyway if permissions allow it.
-    fetchSystemConfig();
+    if (storedUser.role === 'admin') fetchSystemConfig();
     fetchNotificationPrefs();
   }, []);
 
@@ -297,12 +298,18 @@ const Settings = () => {
 
   // --- UI Layouts ---
   const tabs = [
-    { id: 'profile', label: 'Profile', icon: 'shield_person' },
-    { id: 'scan', label: 'Scan Preferences', icon: 'radar' },
-    { id: 'notifications', label: 'Notifications & Email', icon: 'mark_email_unread' },
-    { id: 'system', label: 'System Config', icon: 'settings_suggest' },
-    { id: 'data', label: 'Data Management', icon: 'database' }
-  ];
+    { id: 'profile', label: 'Profile', icon: 'shield_person', feature: 'settingsProfile' },
+    { id: 'scan', label: 'Scan Preferences', icon: 'radar', feature: 'systemSettings' },
+    { id: 'notifications', label: 'Notifications & Email', icon: 'mark_email_unread', feature: 'settingsNotifications' },
+    { id: 'system', label: 'System Config', icon: 'settings_suggest', feature: 'systemSettings' },
+    { id: 'data', label: 'Data Management', icon: 'database', feature: 'systemDataManagement' }
+  ].filter(tab => canAccessFeature(user, tab.feature));
+
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.some(tab => tab.id === activeTab)) {
+      setActiveTab(tabs[0].id);
+    }
+  }, [activeTab, tabs]);
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 animate-fade-in">
@@ -500,7 +507,7 @@ const Settings = () => {
                   </section>
 
                   {/* Admin SMTP Config */}
-                  {user.role === 'admin' && (
+                  {isAdmin && (
                     <section className="max-w-xl flex flex-col gap-4 mt-6">
                       <SectionLabel>Global SMTP Configuration (Admin)</SectionLabel>
 
@@ -649,12 +656,12 @@ const Settings = () => {
                   
                   <hr className="border-slate-200 dark:border-slate-800" />
                   
-                  <InputField label="System Name Display" helper={user.role !== 'admin' ? 'Only administrators can change global identity settings.' : undefined}>
+                  <InputField label="System Name Display" helper={!isAdmin ? 'Only administrators can change global identity settings.' : undefined}>
                     <input
                       type="text"
                       value={generalSettings.systemName}
                       onChange={(e) => setGeneralSettings({...generalSettings, systemName: e.target.value})}
-                      disabled={user.role !== 'admin'}
+                      disabled={!isAdmin}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </InputField>
@@ -664,12 +671,12 @@ const Settings = () => {
                       type="text"
                       value={generalSettings.organizationName}
                       onChange={(e) => setGeneralSettings({...generalSettings, organizationName: e.target.value})}
-                      disabled={user.role !== 'admin'}
+                      disabled={!isAdmin}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </InputField>
 
-                  {user.role === 'admin' && (
+                  {isAdmin && (
                     <>
                       <hr className="border-slate-200 dark:border-slate-800 my-2" />
                       <div className="flex items-center gap-2 mb-2">
@@ -777,7 +784,7 @@ const Settings = () => {
                         </p>
                       </div>
                       
-                      {user.role === 'admin' ? (
+                      {isAdmin ? (
                         <button
                           onClick={handleClearDatabase}
                           className="flex-shrink-0 inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 transition-colors shadow-sm shadow-red-500/25 whitespace-nowrap"

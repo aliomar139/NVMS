@@ -1,20 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+const { canAccessFeature } = require('../shared/rbac');
 
 const STATIC_ACTIONS = [
-  { type: 'Page', icon: 'dashboard', label: 'Dashboard', detail: 'Network posture and operations overview', path: '/dashboard' },
-  { type: 'Page', icon: 'wifi_tethering_error', label: 'Device Discovery', detail: 'Discover and review network devices', path: '/discovery' },
-  { type: 'Action', icon: 'security', label: 'Run Vulnerability Scan', detail: 'Open scan configuration', path: '/scans' },
-  { type: 'Page', icon: 'bug_report', label: 'Findings Center', detail: 'Triage vulnerabilities and remediation status', path: '/findings' },
-  { type: 'Page', icon: 'history', label: 'Scan History', detail: 'Review completed and running scans', path: '/scans-history' },
-  { type: 'Page', icon: 'gpp_maybe', label: 'Policy Management', detail: 'Configure port and protocol rules', path: '/policies', adminOnly: true },
-  { type: 'Page', icon: 'content_cut', label: 'Audit Logs', detail: 'Review administrative and security events', path: '/logs' },
-  { type: 'Page', icon: 'description', label: 'Submit Report', detail: 'Create a shift or incident report', path: '/reports' },
-  { type: 'Page', icon: 'history_edu', label: 'Reports History', detail: 'Review submitted reports', path: '/reports-history' },
-  { type: 'Page', icon: 'construction', label: 'Toolchain & Labs', detail: 'Scanner and lab readiness', path: '/toolchain' },
-  { type: 'Page', icon: 'monitor_heart', label: 'Activity Center', detail: 'Global operational timeline', path: '/activity' },
-  { type: 'Page', icon: 'settings', label: 'Settings', detail: 'System preferences', path: '/settings' }
+  { type: 'Page', icon: 'dashboard', label: 'Dashboard', detail: 'Network posture and operations overview', path: '/dashboard', feature: 'dashboard' },
+  { type: 'Page', icon: 'wifi_tethering_error', label: 'Device Discovery', detail: 'Discover and review network devices', path: '/discovery', feature: 'deviceDiscovery' },
+  { type: 'Action', icon: 'security', label: 'Run Vulnerability Scan', detail: 'Open scan configuration', path: '/scans', feature: 'scanConfiguration' },
+  { type: 'Page', icon: 'bug_report', label: 'Findings Center', detail: 'Triage vulnerabilities and remediation status', path: '/findings', feature: 'findingsCenter' },
+  { type: 'Page', icon: 'history', label: 'Scan History', detail: 'Review completed and running scans', path: '/scans-history', feature: 'scansHistory' },
+  { type: 'Page', icon: 'gpp_maybe', label: 'Policy Management', detail: 'View port and protocol rules', path: '/policies', feature: 'policyView' },
+  { type: 'Page', icon: 'content_cut', label: 'Audit Logs', detail: 'Review permitted security events', path: '/logs', feature: 'auditLogs' },
+  { type: 'Page', icon: 'description', label: 'Submit Report', detail: 'Create a shift or incident report', path: '/reports', feature: 'shiftReports' },
+  { type: 'Page', icon: 'history_edu', label: 'Reports History', detail: 'Review submitted reports', path: '/reports-history', feature: 'shiftReportsHistory' },
+  { type: 'Page', icon: 'construction', label: 'Toolchain & Labs', detail: 'Scanner and lab readiness', path: '/toolchain', feature: 'toolchain' },
+  { type: 'Page', icon: 'monitor_heart', label: 'Activity Center', detail: 'Operational timeline', path: '/activity', feature: 'activityCenter' },
+  { type: 'Page', icon: 'settings', label: 'Settings', detail: 'System preferences', path: '/settings', feature: 'settingsProfile' }
 ];
 
 const CACHE_TTL_MS = 30000;
@@ -99,7 +100,7 @@ const CommandPalette = ({ open, onClose }) => {
           label: policy.policy_id || `${policy.protocol || 'tcp'}:${policy.port}`,
           detail: `${policy.status || 'Unknown'} | ${policy.protocol || 'tcp'}/${policy.port || 'any'} | ${policy.violation_risk_level || 'Risk not set'}`,
           path: '/policies',
-          adminOnly: true
+          feature: 'policyView'
         }))
       ];
 
@@ -124,8 +125,8 @@ const CommandPalette = ({ open, onClose }) => {
 
   const results = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    const availableActions = STATIC_ACTIONS.filter(item => !item.adminOnly || user.role === 'admin');
-    const availableResources = resources.filter(item => !item.adminOnly || user.role === 'admin');
+    const availableActions = STATIC_ACTIONS.filter(item => !item.feature || canAccessFeature(user, item.feature));
+    const availableResources = resources.filter(item => !item.feature || canAccessFeature(user, item.feature));
     const allItems = [...availableActions, ...availableResources];
 
     if (!normalizedQuery) return allItems.slice(0, 12);
@@ -141,7 +142,7 @@ const CommandPalette = ({ open, onClose }) => {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] bg-slate-950/50 backdrop-blur-sm p-4 flex items-start justify-center pt-24"
+      className="fixed inset-0 z-[120] bg-slate-950/70 p-4 flex items-start justify-center pt-24"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -159,7 +160,7 @@ const CommandPalette = ({ open, onClose }) => {
           <kbd className="rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10px] font-bold text-slate-400">ESC</kbd>
         </div>
 
-        <div className="max-h-[520px] overflow-y-auto p-2">
+        <div className="max-h-[520px] overflow-y-auto overscroll-contain p-2">
           {loading && (
             <div className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-slate-400">
               <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
@@ -180,6 +181,7 @@ const CommandPalette = ({ open, onClose }) => {
               key={`${item.type}-${item.label}-${item.path}-${item.detail}`}
               type="button"
               onClick={() => openResult(item)}
+              style={{ contentVisibility: 'auto', containIntrinsicSize: '0 60px' }}
               className="w-full flex items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <span className="material-symbols-outlined text-primary text-[22px]">{item.icon}</span>

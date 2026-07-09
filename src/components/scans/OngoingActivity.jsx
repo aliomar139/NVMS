@@ -2,7 +2,8 @@ import React from 'react';
 import { useScan } from '../../context/ScanContext';
 
 const OngoingActivity = ({ engine = 'nuclei' }) => {
-  const { activeScans } = useScan();
+  const { activeAssessmentScans } = useScan();
+  const activeScans = activeAssessmentScans || [];
 
   // Keep every engine reference in sync with the selected scanner.
   const engineLabel = engine === 'web' ? 'ZAP + ffuf' : 'Nuclei';

@@ -3,6 +3,10 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import VulnerabilityExplorer from '../components/vulnerabilities/VulnerabilityExplorer';
 import { PageSkeleton } from '../components/ui/Skeleton';
 import BackLink from '../components/ui/BackLink';
+import { useScan } from '../context/ScanContext';
+
+const ACTIVE_SCAN_STATUSES = ['Pending', 'Running'];
+const PORT_SCAN_STORAGE_PREFIX = 'device_port_scan_state';
 
 const SectionLabel = ({ children }) => (
   <div className="flex items-center gap-3">
@@ -17,18 +21,24 @@ const DeviceDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const { addScan, fetchActiveScans } = useScan();
 
   const [device, setDevice] = useState(null);
   const [vulnerabilities, setVulnerabilities] = useState([]);
   const [openPorts, setOpenPorts] = useState([]);
   const [policies, setPolicies] = useState([]);
   const [portScanState, setPortScanState] = useState({ status: 'Idle', error: null, scanId: null });
+  const [portActionBusy, setPortActionBusy] = useState(false);
   const [fullScanState, setFullScanState] = useState({ status: 'Idle', error: null, scanId: null });
   const portScanIntervalRef = useRef(null);
   const fullScanIntervalRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+
+  const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+  const currentUserId = currentUser._id || currentUser.id || 'anonymous';
+  const portScanStorageKey = `${PORT_SCAN_STORAGE_PREFIX}:${currentUserId}:${id}`;
 
   useEffect(() => {
     // Fetch device by ID and its vulnerabilities in parallel
@@ -184,6 +194,160 @@ const DeviceDetails = () => {
   };
 
   // Full scan (header button) — runs nmap -A, enriches hostname/MAC/OS + ports
+  const savePortScanState = (scanId) => {
+    if (!scanId) return;
+    localStorage.setItem(portScanStorageKey, JSON.stringify({
+      scanId,
+      deviceId: id,
+      target: device?.ip || null,
+      startedAt: Date.now()
+    }));
+  };
+
+  const clearSavedPortScanState = () => {
+    localStorage.removeItem(portScanStorageKey);
+  };
+
+  const applyPortScanStatus = async (scanData, fallbackScanId) => {
+    const status = scanData?.status;
+    const scanId = scanData?._id || fallbackScanId;
+
+    if (ACTIVE_SCAN_STATUSES.includes(status)) {
+      savePortScanState(scanId);
+      setPortScanState({ status: 'Scanning', error: null, scanId });
+      return true;
+    }
+
+    if (status === 'Completed') {
+      clearSavedPortScanState();
+      setPortScanState({ status: 'Done', error: null, scanId: null });
+      await reloadDevice();
+    } else if (status === 'Failed') {
+      clearSavedPortScanState();
+      setPortScanState({ status: 'Failed', error: scanData.error_message || 'Port scan failed.', scanId: null });
+    } else if (status === 'Cancelled') {
+      clearSavedPortScanState();
+      setPortScanState({ status: 'Idle', error: null, scanId: null });
+    } else {
+      setPortScanState(prev => (
+        prev.status === 'Scanning' && prev.scanId === scanId
+          ? prev
+          : { status: 'Scanning', error: null, scanId }
+      ));
+      return true;
+    }
+
+    return false;
+  };
+
+  const pollPortScanStatus = async (scanId) => {
+    if (!scanId) return false;
+    const statusRes = await fetch(`http://localhost:5000/api/data/scans/${scanId}/status`);
+    if (!statusRes.ok) {
+      setPortScanState(prev => (
+        prev.status === 'Scanning' && prev.scanId === scanId
+          ? prev
+          : { status: 'Scanning', error: null, scanId }
+      ));
+      return true;
+    }
+
+    const scanData = await statusRes.json();
+    return applyPortScanStatus(scanData, scanId);
+  };
+
+  const startPortScanPolling = (scanId) => {
+    if (!scanId) return;
+    if (portScanIntervalRef.current) clearInterval(portScanIntervalRef.current);
+
+    setPortScanState({ status: 'Scanning', error: null, scanId });
+    savePortScanState(scanId);
+
+    portScanIntervalRef.current = setInterval(async () => {
+      try {
+        const stillActive = await pollPortScanStatus(scanId);
+        if (!stillActive && portScanIntervalRef.current) {
+          clearInterval(portScanIntervalRef.current);
+          portScanIntervalRef.current = null;
+        }
+      } catch (pollErr) {
+        console.error('Port scan poll error:', pollErr);
+      }
+    }, 3000);
+
+    pollPortScanStatus(scanId).catch(pollErr => console.error('Port scan poll error:', pollErr));
+  };
+
+  const restoreActivePortScan = async () => {
+    if (!device) return false;
+
+    const saved = localStorage.getItem(portScanStorageKey);
+    if (saved) {
+      try {
+        const savedState = JSON.parse(saved);
+        if (savedState?.scanId) {
+          const stillActive = await pollPortScanStatus(savedState.scanId);
+          if (stillActive) {
+            startPortScanPolling(savedState.scanId);
+            return true;
+          }
+        }
+      } catch (error) {
+        clearSavedPortScanState();
+      }
+    }
+
+    const scansRes = await fetch('http://localhost:5000/api/data/scans');
+    if (!scansRes.ok) return false;
+    const scans = await scansRes.json();
+    const activeScan = (scans || []).find(scan => {
+      const isActive = ACTIVE_SCAN_STATUSES.includes(scan.status);
+      const isPortScan = scan.scan_type === 'Port Scan';
+      const matchesTarget = scan.target === device.ip;
+      const matchesDevice = (scan.devices || []).some(scanDevice => {
+        const scanDeviceId = scanDevice?._id || scanDevice;
+        return String(scanDeviceId) === String(device.id);
+      });
+      return isActive && isPortScan && (matchesTarget || matchesDevice);
+    });
+
+    if (activeScan) {
+      startPortScanPolling(activeScan._id);
+      return true;
+    }
+
+    clearSavedPortScanState();
+    return false;
+  };
+
+  useEffect(() => {
+    if (!device) return undefined;
+
+    let cancelled = false;
+    const syncActiveScan = async () => {
+      try {
+        if (!cancelled) await restoreActivePortScan();
+      } catch (error) {
+        console.error('Failed to restore active port scan:', error);
+      }
+    };
+
+    syncActiveScan();
+
+    const handleVisibilityCheck = () => {
+      if (document.visibilityState === 'visible') syncActiveScan();
+    };
+
+    window.addEventListener('focus', syncActiveScan);
+    document.addEventListener('visibilitychange', handleVisibilityCheck);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', syncActiveScan);
+      document.removeEventListener('visibilitychange', handleVisibilityCheck);
+    };
+  }, [device?.id, device?.ip, portScanStorageKey]);
+
   const handleFullScan = async () => {
     if (!device) return;
     if (fullScanIntervalRef.current) clearInterval(fullScanIntervalRef.current);
@@ -227,9 +391,20 @@ const DeviceDetails = () => {
 
   // Port scan (card button) — runs nmap -p- -sV to scan all ports and detect services
   const handlePortScan = async () => {
-    if (!device) return;
+    if (!device || portActionBusy) return;
+    setPortActionBusy(true);
+
+    if (portScanState.status === 'Scanning') {
+      try {
+        await handleCancelScan(portScanState.scanId, 'port');
+      } finally {
+        setPortActionBusy(false);
+      }
+      return;
+    }
+
     if (portScanIntervalRef.current) clearInterval(portScanIntervalRef.current);
-    setPortScanState({ status: 'Scanning', error: null });
+    setPortScanState({ status: 'Scanning', error: null, scanId: null });
 
     try {
       const userStr = localStorage.getItem('user');
@@ -245,32 +420,13 @@ const DeviceDetails = () => {
       if (!res.ok) throw new Error(data.error || 'Failed to start port scan');
 
       const scanId = data.scanId;
-      setPortScanState({ status: 'Scanning', error: null, scanId: scanId });
-
-      // Poll every 3 seconds for status
-      portScanIntervalRef.current = setInterval(async () => {
-        try {
-          const statusRes = await fetch(`http://localhost:5000/api/data/scans/${scanId}/status`);
-          const scanData = await statusRes.json();
-
-          if (scanData.status === 'Completed') {
-            clearInterval(portScanIntervalRef.current);
-            setPortScanState({ status: 'Done', error: null });
-            await reloadDevice();
-          } else if (scanData.status === 'Failed') {
-            clearInterval(portScanIntervalRef.current);
-            setPortScanState({ status: 'Failed', error: scanData.error_message || 'Port scan failed.', scanId: null });
-          } else if (scanData.status === 'Cancelled') {
-            clearInterval(portScanIntervalRef.current);
-            setPortScanState({ status: 'Idle', error: null, scanId: null });
-          }
-
-        } catch (pollErr) {
-          console.error('Port scan poll error:', pollErr);
-        }
-      }, 3000);
+      startPortScanPolling(scanId);
+      addScan(scanId);
     } catch (err) {
-      setPortScanState({ status: 'Failed', error: err.message });
+      clearSavedPortScanState();
+      setPortScanState({ status: 'Failed', error: err.message, scanId: null });
+    } finally {
+      setPortActionBusy(false);
     }
   };
 
@@ -280,11 +436,14 @@ const DeviceDetails = () => {
       const res = await fetch(`http://localhost:5000/api/data/scans/${scanId}/cancel`, {
         method: 'POST'
       });
-      if (!res.ok) throw new Error('Failed to cancel scan');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to cancel scan');
       
       if (type === 'port') {
         clearInterval(portScanIntervalRef.current);
+        clearSavedPortScanState();
         setPortScanState({ status: 'Idle', error: null, scanId: null });
+        await fetchActiveScans();
       } else {
         clearInterval(fullScanIntervalRef.current);
         setFullScanState({ status: 'Idle', error: null, scanId: null });
@@ -648,13 +807,17 @@ const DeviceDetails = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={handlePortScan}
-                  disabled={portScanState.status === 'Scanning' || !device}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
+                  disabled={!device || portActionBusy || (portScanState.status === 'Scanning' && !portScanState.scanId)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
+                    portScanState.status === 'Scanning'
+                      ? 'bg-red-500 hover:bg-red-600 shadow-red-500/25'
+                      : 'bg-primary hover:bg-primary/90 shadow-primary/25'
+                  }`}
                 >
-                  <span className={`material-symbols-outlined text-[14px] ${portScanState.status === 'Scanning' ? 'animate-spin' : ''}`}>
-                    {portScanState.status === 'Scanning' ? 'refresh' : 'radar'}
+                  <span className={`material-symbols-outlined text-[14px] ${portActionBusy ? 'animate-spin' : ''}`}>
+                    {portActionBusy ? 'refresh' : (portScanState.status === 'Scanning' ? 'cancel' : 'radar')}
                   </span>
-                  {portScanState.status === 'Scanning' ? 'Scanning…' : 'Scan Ports'}
+                  {portActionBusy ? (portScanState.status === 'Scanning' ? 'Cancelling...' : 'Starting...') : (portScanState.status === 'Scanning' ? 'Cancel Scan' : 'Scan Ports')}
                 </button>
                 <button
                   onClick={handleClearPorts}
@@ -664,14 +827,6 @@ const DeviceDetails = () => {
                   <span className="material-symbols-outlined text-[14px]">delete_outline</span>
                   Clear Ports
                 </button>
-                {portScanState.status === 'Scanning' && (
-                  <button
-                    onClick={() => handleCancelScan(portScanState.scanId, 'port')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-500 hover:bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors shrink-0"
-                  >
-                    Cancel
-                  </button>
-                )}
               </div>
 
 

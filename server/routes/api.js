@@ -14,8 +14,15 @@ const xml2js = require('xml2js');
 const fs = require('fs');
 const path = require('path');
 const { sendScanNotification } = require('../services/emailService');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFeature } = require('../middleware/auth');
 const { isValidTarget } = require('../utils/validateTarget');
+const {
+  canViewAllData,
+  getRole,
+  getUserId,
+  isOwner,
+  scopeQueryToUserRole
+} = require('../../src/shared/rbac');
 
 // Scanner executables. Each defaults to the bare command (found via the server
 // process's PATH); set the matching *_PATH var in .env to an absolute path if
@@ -89,6 +96,93 @@ function untrackProcess(scanId, proc) {
     activeProcesses.get(sid).delete(proc);
     if (activeProcesses.get(sid).size === 0) activeProcesses.delete(sid);
   }
+}
+
+function forbidden(res, message = 'You do not have permission to perform this action.') {
+  return res.status(403).json({ error: message });
+}
+
+async function getRequestUser(req) {
+  if (!req.user?.id) return null;
+  return User.findById(req.user.id).select('name email role');
+}
+
+async function getScanOwnerId(scanId) {
+  const scan = await Scan.findById(scanId).select('triggered_by').lean();
+  return scan?.triggered_by || null;
+}
+
+function deviceIdentityQuery(ipAddress, ownerId) {
+  return ownerId
+    ? { ip_address: ipAddress, owner: ownerId }
+    : { ip_address: ipAddress, owner: null };
+}
+
+async function getVisibleDeviceIds(user) {
+  if (canViewAllData(user)) return null;
+  const userId = getUserId(user);
+  const [ownedIds, scanDeviceIds] = await Promise.all([
+    Device.distinct('_id', { owner: userId }),
+    Scan.distinct('devices', { triggered_by: userId })
+  ]);
+  return Array.from(new Set([...ownedIds, ...scanDeviceIds].filter(Boolean).map(String)));
+}
+
+async function scopedDeviceQuery(user, query = {}) {
+  if (canViewAllData(user)) return query;
+  const ids = await getVisibleDeviceIds(user);
+  return { ...query, _id: { $in: ids } };
+}
+
+async function canAccessDevice(user, deviceId) {
+  if (canViewAllData(user)) return true;
+  const ids = await getVisibleDeviceIds(user);
+  return ids.includes(String(deviceId));
+}
+
+async function getVisibleScanIds(user) {
+  if (canViewAllData(user)) return null;
+  return Scan.distinct('_id', { triggered_by: getUserId(user) });
+}
+
+async function scopedVulnerabilityQuery(user, query = {}) {
+  if (canViewAllData(user)) return query;
+  const userId = getUserId(user);
+  const [scanIds, deviceIds] = await Promise.all([
+    getVisibleScanIds(user),
+    getVisibleDeviceIds(user)
+  ]);
+  return {
+    ...query,
+    $or: [
+      { owner: userId },
+      { scan_id: { $in: scanIds } },
+      { device_id: { $in: deviceIds } }
+    ]
+  };
+}
+
+async function canAccessScan(user, scanOrId) {
+  if (canViewAllData(user)) return true;
+  const scan = typeof scanOrId === 'object' && scanOrId?._id
+    ? scanOrId
+    : await Scan.findById(scanOrId).select('triggered_by');
+  if (!scan) return false;
+  return isOwner(user, scan.triggered_by);
+}
+
+async function canAccessVulnerability(user, vuln) {
+  if (canViewAllData(user)) return true;
+  if (isOwner(user, vuln.owner)) return true;
+  if (vuln.scan_id && await canAccessScan(user, vuln.scan_id)) return true;
+  if (vuln.device_id && await canAccessDevice(user, vuln.device_id)) return true;
+  return false;
+}
+
+async function ensureVisibleDeviceSelection(user, ids = []) {
+  if (canViewAllData(user)) return true;
+  const visibleIds = await getVisibleDeviceIds(user);
+  return ids.every(id => visibleIds.includes(String(id)));
 }
 
 /**
@@ -342,7 +436,7 @@ const WEB_ASSESSMENT_PROFILES = {
 
 router.get('/devices', async (req, res) => {
   try {
-    const devices = await Device.find();
+    const devices = await Device.find(await scopedDeviceQuery(req.user));
     res.json(devices);
   } catch (error) {
     console.error('[api] Unexpected error:', error);
@@ -350,7 +444,7 @@ router.get('/devices', async (req, res) => {
   }
 });
 
-router.delete('/devices/:id', async (req, res) => {
+router.delete('/devices/:id', requireFeature('deviceMutation'), async (req, res) => {
   try {
     const deleted = await Device.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Device not found.' });
@@ -364,6 +458,13 @@ router.delete('/devices/:id', async (req, res) => {
 router.patch('/devices/:id', async (req, res) => {
   try {
     const { open_ports } = req.body;
+    if (!Array.isArray(open_ports)) {
+      return res.status(400).json({ error: 'open_ports must be an array.' });
+    }
+    const allowed = await canAccessDevice(req.user, req.params.id);
+    if (!allowed) {
+      return forbidden(res, 'You can only update ports for devices in your permitted scope.');
+    }
     const updated = await Device.findByIdAndUpdate(
       req.params.id,
       { open_ports },
@@ -379,7 +480,8 @@ router.patch('/devices/:id', async (req, res) => {
 
 router.get('/scans', async (req, res) => {
   try {
-    const scans = await Scan.find()
+    const scanQuery = scopeQueryToUserRole({}, req.user, 'triggered_by');
+    const scans = await Scan.find(scanQuery)
       .populate('devices')
       .populate('triggered_by', 'name email role')
       .lean();
@@ -387,6 +489,7 @@ router.get('/scans', async (req, res) => {
     // Attach a per-scan vulnerability count so the history "Data Summary" column
     // can show the right metric for vulnerability scans without an N+1 query.
     const counts = await Vulnerability.aggregate([
+      { $match: { scan_id: { $in: scans.map(s => s._id) } } },
       { $group: { _id: '$scan_id', count: { $sum: 1 } } }
     ]);
     const countMap = new Map(counts.map(c => [String(c._id), c.count]));
@@ -399,9 +502,28 @@ router.get('/scans', async (req, res) => {
   }
 });
 
+router.get('/scans/linkable', async (req, res) => {
+  try {
+    const scanQuery = scopeQueryToUserRole({}, req.user, 'triggered_by');
+    const scans = await Scan.find(scanQuery)
+      .select('scan_type scan_profile target status started_at ended_at scheduled_at')
+      .sort({ started_at: -1, scheduled_at: -1, ended_at: -1, _id: -1 })
+      .limit(200)
+      .lean();
+
+    res.json(scans);
+  } catch (error) {
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
+  }
+});
+
 router.get('/vulnerabilities', async (req, res) => {
   try {
-    const vulns = await Vulnerability.find().populate('device_id').populate('scan_id').populate('policy_id');
+    const vulns = await Vulnerability.find(await scopedVulnerabilityQuery(req.user))
+      .populate('device_id')
+      .populate('scan_id')
+      .populate('policy_id');
     res.json(vulns);
   } catch (error) {
     console.error('[api] Unexpected error:', error);
@@ -409,11 +531,13 @@ router.get('/vulnerabilities', async (req, res) => {
   }
 });
 
-router.delete('/vulnerabilities', requireAdmin, async (req, res) => {
+router.delete('/vulnerabilities', async (req, res) => {
   try {
-    const result = await Vulnerability.deleteMany({});
+    const result = await Vulnerability.deleteMany(await scopedVulnerabilityQuery(req.user));
     res.json({
-      message: 'All findings deleted successfully.',
+      message: canViewAllData(req.user)
+        ? 'All findings deleted successfully.'
+        : 'Your findings deleted successfully.',
       deletedCount: result.deletedCount || 0
     });
   } catch (error) {
@@ -427,6 +551,12 @@ router.patch('/vulnerabilities/:id/status', async (req, res) => {
     const { status } = req.body;
     if (!['Open', 'Solved'].includes(status)) {
       return res.status(400).json({ error: 'Status must be Open or Solved.' });
+    }
+
+    const existing = await Vulnerability.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Vulnerability not found.' });
+    if (!await canAccessVulnerability(req.user, existing)) {
+      return forbidden(res, 'You can only update findings in your permitted scope.');
     }
 
     const vuln = await Vulnerability.findByIdAndUpdate(
@@ -853,6 +983,9 @@ router.post('/toolchain/setup-complete', async (req, res) => {
   try {
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ error: 'User ID is required.' });
+    if (!canViewAllData(req.user) && !isOwner(req.user, userId)) {
+      return forbidden(res, 'You can only complete setup for your own account.');
+    }
 
     const snapshot = await getToolchainSnapshot();
     const blocking = snapshot.health.filter(item => !item.ok);
@@ -882,7 +1015,7 @@ router.post('/toolchain/setup-complete', async (req, res) => {
   }
 });
 
-router.post('/toolchain/labs/start', async (req, res) => {
+router.post('/toolchain/labs/start', requireFeature('toolchain'), async (req, res) => {
   try {
     const docker = await ensureDockerDesktopReady();
     const results = [];
@@ -902,7 +1035,7 @@ router.post('/toolchain/labs/start', async (req, res) => {
   }
 });
 
-router.post('/toolchain/zap/start', async (req, res) => {
+router.post('/toolchain/zap/start', requireFeature('toolchain'), async (req, res) => {
   try {
     const zapStatus = await getZapStatus();
     if (zapStatus.online) {
@@ -918,7 +1051,7 @@ router.post('/toolchain/zap/start', async (req, res) => {
   }
 });
 
-router.post('/toolchain/zap/stop', async (req, res) => {
+router.post('/toolchain/zap/stop', requireFeature('toolchain'), async (req, res) => {
   try {
     const zapStatus = await getZapStatus();
     if (!zapStatus.online) {
@@ -941,7 +1074,7 @@ router.post('/toolchain/zap/stop', async (req, res) => {
   }
 });
 
-router.post('/toolchain/demo/start', async (req, res) => {
+router.post('/toolchain/demo/start', requireFeature('toolchain'), async (req, res) => {
   try {
     const docker = await ensureDockerDesktopReady();
     const labResults = [];
@@ -970,7 +1103,7 @@ router.post('/toolchain/demo/start', async (req, res) => {
   }
 });
 
-router.get('/users', async (req, res) => {
+router.get('/users', requireFeature('userManagement'), async (req, res) => {
   try {
     const users = await User.find().select('-password_hash');
     res.json(users);
@@ -1041,7 +1174,15 @@ router.delete('/users/:id', requireAdmin, async (req, res) => {
 // Shift Reports
 router.get('/reports', async (req, res) => {
   try {
-    const reports = await ShiftReport.find()
+    const userId = getUserId(req.user);
+    const role = getRole(req.user);
+    const reportQuery = canViewAllData(req.user)
+      ? {}
+      : role === 'analyst'
+        ? { $or: [{ officerId: userId }, { review: true }] }
+        : { officerId: userId };
+
+    const reports = await ShiftReport.find(reportQuery)
       .populate('officerId', 'name email role')
       .populate('linkedScans', 'scan_type scan_profile target status started_at')
       .sort({ createdAt: -1 });
@@ -1054,10 +1195,19 @@ router.get('/reports', async (req, res) => {
 
 router.post('/reports', async (req, res) => {
   try {
-    const { officerId, officerName, shiftDateTime, activityLog, review, linkedScans, linkedAlerts, attachments } = req.body;
+    const { shiftDateTime, activityLog, review, linkedScans, linkedAlerts, attachments } = req.body;
+    const currentUser = await getRequestUser(req);
 
-    if (!officerName || !shiftDateTime || !activityLog) {
+    if (!currentUser || !shiftDateTime || !activityLog) {
       return res.status(400).json({ error: 'Name, Date, and Activity Log are required.' });
+    }
+
+    const safeLinkedScans = Array.isArray(linkedScans) ? linkedScans : [];
+    if (!canViewAllData(req.user)) {
+      const allowed = await Promise.all(safeLinkedScans.map(scanId => canAccessScan(req.user, scanId)));
+      if (allowed.some(value => !value)) {
+        return forbidden(res, 'Reports can only link scans in your permitted scope.');
+      }
     }
 
     // Guard attachment size — files are stored inline as base64, so cap them to
@@ -1080,12 +1230,12 @@ router.post('/reports', async (req, res) => {
     }
 
     const newReport = new ShiftReport({
-      officerId,
-      officerName,
+      officerId: currentUser._id,
+      officerName: currentUser.name,
       shiftDateTime,
       activityLog,
       review,
-      linkedScans,
+      linkedScans: safeLinkedScans,
       linkedAlerts,
       attachments: safeAttachments
     });
@@ -1270,13 +1420,35 @@ router.delete('/policies', requireAdmin, async (req, res) => {
   }
 });
 
-// Bulk delete all devices (also removes all vulnerabilities and scans)
+// Bulk delete devices. Admin wipes global inventory; other roles clear their account scope.
 router.delete('/devices', async (req, res) => {
   try {
-    await Device.deleteMany({});
-    await Vulnerability.deleteMany({});
-    await Scan.deleteMany({});
-    res.json({ message: 'All devices deleted successfully.' });
+    if (canViewAllData(req.user)) {
+      await Device.deleteMany({});
+      await Vulnerability.deleteMany({});
+      await Scan.deleteMany({});
+      return res.json({ message: 'All devices deleted successfully.' });
+    }
+
+    const userId = getUserId(req.user);
+    const scanIds = await Scan.distinct('_id', { triggered_by: userId });
+    const [deviceResult, vulnResult, scanResult] = await Promise.all([
+      Device.deleteMany({ owner: userId }),
+      Vulnerability.deleteMany({
+        $or: [
+          { owner: userId },
+          { scan_id: { $in: scanIds } }
+        ]
+      }),
+      Scan.deleteMany({ triggered_by: userId })
+    ]);
+
+    res.json({
+      message: 'Your devices, scans, and related findings deleted successfully.',
+      deletedDevices: deviceResult.deletedCount || 0,
+      deletedScans: scanResult.deletedCount || 0,
+      deletedFindings: vulnResult.deletedCount || 0
+    });
   } catch (error) {
     console.error('[api] Unexpected error:', error);
     res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
@@ -1289,7 +1461,8 @@ router.delete('/devices', async (req, res) => {
 router.post('/scans/start', async (req, res) => {
   try {
     debugLog(`POST /scans/start target=${req.body?.target} type=${req.body?.scanType}`);
-    const { target, scanType, triggeredBy, triggeredByEmail, scheduledTime } = req.body;
+    const { target, scanType, scheduledTime } = req.body;
+    const currentUser = await getRequestUser(req);
     if (!target) {
       return res.status(400).json({ error: 'Target is required.' });
     }
@@ -1315,8 +1488,8 @@ router.post('/scans/start', async (req, res) => {
       scan_type:    effectiveScanType,
       target:       target,
       scan_profile: config.profile,
-      triggered_by: triggeredBy || null,
-      triggered_by_email: triggeredByEmail || null,
+      triggered_by: req.user.id,
+      triggered_by_email: currentUser?.email || null,
       status:       initialStatus,
       progress:     0,
       scheduled_at: isScheduled && scheduledTime ? new Date(scheduledTime) : null,
@@ -1345,10 +1518,14 @@ router.post('/scans/start', async (req, res) => {
 router.post('/scans/nuclei/start', async (req, res) => {
   try {
     debugLog(`POST /scans/nuclei/start target=${req.body?.target} type=${req.body?.scanType}`);
-    const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds } = req.body;
+    const { target, scanType, intensity, selectedDeviceIds } = req.body;
+    const currentUser = await getRequestUser(req);
     
     if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
       return res.status(400).json({ error: 'Selected devices are required for targeted vulnerability scans.' });
+    }
+    if (!await ensureVisibleDeviceSelection(req.user, selectedDeviceIds)) {
+      return forbidden(res, 'Selected devices are outside your permitted scope.');
     }
 
     const NUCLEI_SCAN_MAP = {
@@ -1366,8 +1543,8 @@ router.post('/scans/nuclei/start', async (req, res) => {
       scan_type:    scanType || 'vulnerability',
       target:       target || 'Targeted Context',
       scan_profile: NUCLEI_SCAN_MAP[scanType] || 'Targeted Context',
-      triggered_by: triggeredBy || null,
-      triggered_by_email: triggeredByEmail || null,
+      triggered_by: req.user.id,
+      triggered_by_email: currentUser?.email || null,
       status:       'Pending',
       progress:     0,
       started_at:   new Date(),
@@ -1393,10 +1570,14 @@ router.post('/scans/nuclei/start', async (req, res) => {
 router.post('/scans/web-assessment/start', async (req, res) => {
   try {
     debugLog(`POST /scans/web-assessment/start target=${req.body?.target} type=${req.body?.scanType}`);
-    const { target, scanType, intensity, triggeredBy, triggeredByEmail, selectedDeviceIds, ffufTarget } = req.body;
+    const { target, scanType, intensity, selectedDeviceIds, ffufTarget } = req.body;
+    const currentUser = await getRequestUser(req);
 
     if (!selectedDeviceIds || selectedDeviceIds.length === 0) {
       return res.status(400).json({ error: 'Selected devices are required for a web assessment.' });
+    }
+    if (!await ensureVisibleDeviceSelection(req.user, selectedDeviceIds)) {
+      return forbidden(res, 'Selected devices are outside your permitted scope.');
     }
 
     const webProfile = WEB_ASSESSMENT_PROFILES[scanType] || WEB_ASSESSMENT_PROFILES['Full Web Assessment'];
@@ -1405,8 +1586,8 @@ router.post('/scans/web-assessment/start', async (req, res) => {
       scan_type:    scanType || 'Full Web Assessment',
       target:       target || 'Selected Web Assets',
       scan_profile: webProfile.profile,
-      triggered_by: triggeredBy || null,
-      triggered_by_email: triggeredByEmail || null,
+      triggered_by: req.user.id,
+      triggered_by_email: currentUser?.email || null,
       status:       'Pending',
       progress:     0,
       started_at:   new Date(),
@@ -1433,11 +1614,26 @@ router.post('/scans/web-assessment/start', async (req, res) => {
   }
 });
 
-// 2. Bulk delete all scans
+// 2. Bulk delete scans. Admin clears all scan history; other roles clear their own.
 router.delete('/scans', async (req, res) => {
   try {
-    await Scan.deleteMany({});
-    res.json({ message: 'All scans deleted successfully.' });
+    if (canViewAllData(req.user)) {
+      await Scan.deleteMany({});
+      return res.json({ message: 'All scans deleted successfully.' });
+    }
+
+    const userId = getUserId(req.user);
+    const scanIds = await Scan.distinct('_id', { triggered_by: userId });
+    const [scanResult, vulnResult] = await Promise.all([
+      Scan.deleteMany({ triggered_by: userId }),
+      Vulnerability.deleteMany({ scan_id: { $in: scanIds } })
+    ]);
+
+    res.json({
+      message: 'Your scan history deleted successfully.',
+      deletedScans: scanResult.deletedCount || 0,
+      deletedFindings: vulnResult.deletedCount || 0
+    });
   } catch (error) {
     console.error('[api] Unexpected error:', error);
     res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
@@ -1450,6 +1646,9 @@ router.get('/scans/:id/status', async (req, res) => {
     const scan = await Scan.findById(req.params.id);
     if (!scan) {
       return res.status(404).json({ error: 'Scan not found.' });
+    }
+    if (!await canAccessScan(req.user, scan)) {
+      return forbidden(res, 'You can only view scans in your permitted scope.');
     }
     res.json(scan);
   } catch (error) {
@@ -1467,11 +1666,14 @@ router.get('/scans/:id/details', async (req, res) => {
     if (!scan) {
       return res.status(404).json({ error: 'Scan not found.' });
     }
-    const vulnerabilities = await Vulnerability.find({ scan_id: scan._id })
+    if (!await canAccessScan(req.user, scan)) {
+      return forbidden(res, 'You can only view scans in your permitted scope.');
+    }
+    const vulnerabilities = await Vulnerability.find(await scopedVulnerabilityQuery(req.user, { scan_id: scan._id }))
       .populate('device_id', 'ip_address hostname');
     const scanPayload = scan.toObject();
     if (scan.scan_type === 'Port Scan' && (!scan.devices || scan.devices.length === 0)) {
-      const device = await Device.findOne({ ip_address: scan.target });
+      const device = await Device.findOne(await scopedDeviceQuery(req.user, { ip_address: scan.target }));
       if (device) scanPayload.devices = [device.toObject()];
     }
     // Policies let the ports view colour-code known ports and flag violations.
@@ -1487,6 +1689,17 @@ router.get('/scans/:id/details', async (req, res) => {
 router.post('/scans/:id/cancel', async (req, res) => {
   try {
     const scanId = req.params.id;
+    const scan = await Scan.findById(scanId).select('triggered_by status');
+    if (!scan) return res.status(404).json({ error: 'Scan not found.' });
+    if (!await canAccessScan(req.user, scan)) {
+      return forbidden(res, 'You can only cancel scans in your permitted scope.');
+    }
+    if (scan.status === 'Cancelled') {
+      return res.json({ message: 'Scan already cancelled.', status: scan.status });
+    }
+    if (scan.status === 'Completed' || scan.status === 'Failed') {
+      return res.json({ message: `Scan already ${scan.status.toLowerCase()}.`, status: scan.status });
+    }
     const procSet = activeProcesses.get(scanId);
 
     if (procSet) {
@@ -1518,11 +1731,16 @@ router.post('/scans/:id/cancel', async (req, res) => {
 // ─── QUICK SCAN (single pass, plain ping sweep) ────────────────────────────────
 async function runQuickScan(scanId, target) {
   try {
+    const scanOwner = await getScanOwnerId(scanId);
     console.log('\n==============================================');
     console.log('[QUICK SCAN] Starting single-pass ping sweep');
     console.log('[QUICK SCAN] Target:', target, '| Scan ID:', scanId.toString());
 
-    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 10 });
+    const runStart = await Scan.updateOne(
+      { _id: scanId, status: { $ne: 'Cancelled' } },
+      { status: 'Running', progress: 10 }
+    );
+    if (runStart.modifiedCount === 0) return;
 
     const args = ['-sn', '-oX', '-', target];
     console.log('[QUICK SCAN] Executing: nmap', args.join(' '));
@@ -1616,10 +1834,10 @@ async function runQuickScan(scanId, target) {
             discoveredCount++;
 
             const device = await Device.findOneAndUpdate(
-              { ip_address: ipAddress },
+              deviceIdentityQuery(ipAddress, scanOwner),
               { mac_address: macAddress, hostname, status: 'Online',
                 operating_system: vendor !== 'Unknown' ? vendor : 'Unknown OS',
-                device_type: 'Phone', last_seen: new Date() },
+                device_type: 'Phone', open_ports: [], owner: scanOwner, last_seen: new Date() },
               { new: true, upsert: true }
             );
             discoveredDeviceIds.push(device._id);
@@ -1655,6 +1873,7 @@ async function runQuickScan(scanId, target) {
 async function runDeepDiscoveryScan(scanId, target) {
   try {
     const label = 'DEEP DISCOVERY';
+    const scanOwner = await getScanOwnerId(scanId);
     console.log(`\n==============================================`);
     console.log(`[${label}] Starting discovery-first phase for ${target} | Scan ID: ${scanId.toString()}`);
 
@@ -1813,6 +2032,7 @@ async function runDeepDiscoveryScan(scanId, target) {
              hostname:    hostname !== 'Unknown' ? hostname : undefined,
              status:      'Online',
              open_ports:  openPorts,
+             owner:       scanOwner,
              last_seen:   new Date()
         };
         if (detectedOS) deviceUpdate.operating_system = detectedOS;
@@ -1821,7 +2041,7 @@ async function runDeepDiscoveryScan(scanId, target) {
         Object.keys(deviceUpdate).forEach(k => deviceUpdate[k] === undefined && delete deviceUpdate[k]);
 
         const device = await Device.findOneAndUpdate(
-             { ip_address: ipAddress },
+             deviceIdentityQuery(ipAddress, scanOwner),
              deviceUpdate,
              { new: true, upsert: true }
         );
@@ -1846,6 +2066,7 @@ async function runDeepDiscoveryScan(scanId, target) {
                        scan_id:        scanId,
                        device_id:      device._id,
                        policy_id:      matched._id,
+                       owner:          scanOwner,
                        title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
                        cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                        severity_level: matched.violation_risk_level || 'High',
@@ -1892,6 +2113,7 @@ async function runDeepDiscoveryScan(scanId, target) {
  */
 async function _runRangePortScan(scanId, target, { label, command, profile }) {
   try {
+    const scanOwner = await getScanOwnerId(scanId);
     console.log(`\n==============================================`);
     console.log(`[${label}] Starting discovery-first phase for ${target} | Scan ID: ${scanId.toString()}`);
 
@@ -2081,6 +2303,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
               hostname:    hostname !== 'Unknown' ? hostname : undefined,
               status:      'Online',
               open_ports:  openPorts,
+              owner:       scanOwner,
               last_seen:   new Date()
             };
             // OS: prefer actual detection over vendor
@@ -2091,7 +2314,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
             Object.keys(deviceUpdate).forEach(k => deviceUpdate[k] === undefined && delete deviceUpdate[k]);
 
             const device = await Device.findOneAndUpdate(
-              { ip_address: ipAddress },
+              deviceIdentityQuery(ipAddress, scanOwner),
               deviceUpdate,
               { new: true, upsert: true }
             );
@@ -2118,6 +2341,7 @@ async function _runRangePortScan(scanId, target, { label, command, profile }) {
                   scan_id:        scanId,
                   device_id:      device._id,
                   policy_id:      matched._id,
+                  owner:          scanOwner,
                   title:          `[${matched.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
                   cve_id:         `POLICY-${(matched.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                   severity_level: matched.violation_risk_level || 'High',
@@ -2292,6 +2516,7 @@ function mergeHosts(...arrays) {
 // ─── FULL DISCOVERY SCAN — 3-pass with deduplication ─────────────────────────
 async function runFullDiscoveryScan(scanId, target) {
   try {
+    const scanOwner = await getScanOwnerId(scanId);
     console.log('\n==============================================');
     console.log('[FULL SCAN] STARTING 5-PASS DISCOVERY SCAN');
     console.log('[FULL SCAN] Target:', target, '| Scan ID:', scanId.toString());
@@ -2362,13 +2587,15 @@ async function runFullDiscoveryScan(scanId, target) {
       discoveredCount++;
 
       const device = await Device.findOneAndUpdate(
-        { ip_address: d.ipAddress },
+        deviceIdentityQuery(d.ipAddress, scanOwner),
         {
           mac_address:      d.macAddress,
           hostname:         d.hostname,
           status:           'Online',
           operating_system: d.vendor !== 'Unknown' ? d.vendor : 'Unknown OS',
           device_type:      'Phone',
+          open_ports:       [],
+          owner:            scanOwner,
           last_seen:        new Date()
         },
         { new: true, upsert: true }
@@ -2405,17 +2632,40 @@ async function runFullDiscoveryScan(scanId, target) {
 router.post('/scans/portscan', async (req, res) => {
   try {
     debugLog(`POST /scans/portscan target=${req.body?.target}`);
-    const { target, deviceId, triggeredBy } = req.body;
+    const { target, deviceId } = req.body;
+    if (deviceId && !await canAccessDevice(req.user, deviceId)) {
+      return forbidden(res, 'Selected device is outside your permitted scope.');
+    }
     if (!target) return res.status(400).json({ error: 'Target IP is required.' });
     if (!isValidTarget(target)) {
       return res.status(400).json({ error: 'Invalid target. Use an IP, CIDR range, hostname, or URL.' });
+    }
+
+    const activePortScanQuery = {
+      scan_type: 'Port Scan',
+      triggered_by: req.user.id,
+      status: { $in: ['Pending', 'Running'] },
+      ...(deviceId
+        ? { $or: [{ target }, { devices: deviceId }] }
+        : { target })
+    };
+
+    const existingScan = await Scan.findOne(activePortScanQuery).select('_id status');
+    if (existingScan) {
+      return res.status(200).json({
+        message: 'Port scan already running',
+        scanId: existingScan._id,
+        status: existingScan.status,
+        reused: true
+      });
     }
 
     const newScan = new Scan({
       scan_type: 'Port Scan',
       target: target,
       scan_profile: 'Service Version',
-      triggered_by: triggeredBy || null,
+      triggered_by: req.user.id,
+      devices: deviceId ? [deviceId] : [],
       status: 'Pending',
       progress: 0,
       started_at: new Date()
@@ -2446,6 +2696,7 @@ router.post('/scans/portscan', async (req, res) => {
 async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
   return new Promise(async (resolve) => {
     try {
+      const scanOwner = await getScanOwnerId(scanId);
       console.log(`\n[${label}] Probing: ${target}`);
       
       // Run: nmap -p- (all ports) -sV (service version) -O (OS detection) --open (filter to open only)
@@ -2540,7 +2791,7 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
             if (deviceId) {
               existingDevice = await Device.findById(deviceId);
             } else {
-              existingDevice = await Device.findOne({ ip_address: target });
+              existingDevice = await Device.findOne(deviceIdentityQuery(target, scanOwner));
             }
 
             // ── Build update payload — only update fields that nmap actually found ──
@@ -2549,6 +2800,7 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
               open_ports: openPorts,  // Always update ports to current scan results
               last_seen: new Date()
             };
+            if (scanOwner) deviceUpdate.owner = scanOwner;
             
             // Only update hostname if we detected a new one, otherwise keep existing
             if (detectedHostname) {
@@ -2578,7 +2830,7 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
             if (deviceId) {
               targetDevice = await Device.findByIdAndUpdate(deviceId, deviceUpdate, { new: true });
             } else {
-              targetDevice = await Device.findOneAndUpdate({ ip_address: target }, deviceUpdate, { new: true, upsert: true });
+              targetDevice = await Device.findOneAndUpdate(deviceIdentityQuery(target, scanOwner), deviceUpdate, { new: true, upsert: true });
             }
 
             // ── Policy Violation Logic ──
@@ -2609,6 +2861,7 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
                     scan_id: scanId,
                     device_id: targetDevice._id,
                     policy_id: matchedPolicy._id,
+                    owner: scanOwner,
                     title: `[${matchedPolicy.policy_id}] Policy Violation: Port ${portInfo.port} Open`,
                     cve_id: `POLICY-${(matchedPolicy.policy_id || '').replace(/^#/, '')}-${portInfo.port}`,
                     severity_level: matchedPolicy.violation_risk_level || 'High',
@@ -2652,10 +2905,19 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
 async function runPortScan(scanId, target, deviceId) {
   try {
     console.log('\n[PORT SCAN] Starting comprehensive port scan (nmap -p- -sV -O) on:', target);
-    await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 10 });
+    const runStart = await Scan.updateOne(
+      { _id: scanId, status: { $ne: 'Cancelled' } },
+      { status: 'Running', progress: 10 }
+    );
+    if (runStart.modifiedCount === 0) return;
 
     // Use shared helper to probe ports and OS
     const { device, violationCount, error } = await probePortsAndOS(scanId, target, deviceId, 'PORT SCAN');
+    const latestScan = await Scan.findById(scanId).select('status').lean();
+    if (latestScan?.status === 'Cancelled') {
+      notifyScanUser(scanId);
+      return;
+    }
 
     if (error) {
       await Scan.findByIdAndUpdate(scanId, {
@@ -2682,6 +2944,11 @@ async function runPortScan(scanId, target, deviceId) {
     console.log('[PORT SCAN] Complete. Device record enriched.');
   } catch (error) {
     console.error('[PORT SCAN] Fatal error:', error.message);
+    const latestScan = await Scan.findById(scanId).select('status').lean();
+    if (latestScan?.status === 'Cancelled') {
+      notifyScanUser(scanId);
+      return;
+    }
     await Scan.findByIdAndUpdate(scanId, {
       status: 'Failed',
       error_message: 'Runner error: ' + error.message,
@@ -2697,6 +2964,11 @@ async function runPortScan(scanId, target, deviceId) {
  */
 async function runFullPortScan(scanId, target) {
   try {
+    const scan = await Scan.findById(scanId).select('triggered_by').lean();
+    const scanOwnerUser = scan?.triggered_by
+      ? await User.findById(scan.triggered_by).select('role').lean()
+      : null;
+    if (scanOwnerUser && !scanOwnerUser.id) scanOwnerUser.id = scan.triggered_by;
     console.log('\n==============================================');
     console.log('[FULL SCAN] Starting Full Scan (Ports & OS) for current inventory. Requested target:', target);
     console.log('[FULL SCAN] Scan ID:', scanId.toString());
@@ -2704,9 +2976,9 @@ async function runFullPortScan(scanId, target) {
     await Scan.findByIdAndUpdate(scanId, { status: 'Running', progress: 5 });
 
     console.log('[FULL SCAN] Loading current inventory devices.');
-    const inventoryDevices = await Device.find({
+    const inventoryDevices = await Device.find(await scopedDeviceQuery(scanOwnerUser, {
       ip_address: { $exists: true, $nin: [null, ''] }
-    }).sort({ ip_address: 1 });
+    })).sort({ ip_address: 1 });
 
     if (inventoryDevices.length === 0) {
       console.log('[FULL SCAN] No inventory devices found. Completing scan.');
@@ -2779,6 +3051,7 @@ async function runWebAssessmentScan(scanId, payload) {
   const ffufWordlist = getDefaultFfufWordlist();
   const ffufOutputFile = path.join(tempDir, `ffuf_web_${scanId}.json`);
   const profile = WEB_ASSESSMENT_PROFILES[payload.scanType] || WEB_ASSESSMENT_PROFILES['Full Web Assessment'];
+  const scanOwner = await getScanOwnerId(scanId);
 
   try {
     console.log('\n==============================================');
@@ -3058,6 +3331,7 @@ async function runWebAssessmentScan(scanId, payload) {
         scan_id: scanId,
         first_seen_scan_id: scanId,
         device_id: context.deviceId,
+        owner: scanOwner,
         title: `ffuf: Discovered ${parsedUrl.pathname}`,
         cve_id: 'N/A',
         severity_level: ffufItem.status === 401 || ffufItem.status === 403 ? 'Low' : 'Info',
@@ -3083,6 +3357,7 @@ async function runWebAssessmentScan(scanId, payload) {
         scan_id: scanId,
         first_seen_scan_id: scanId,
         device_id: context.deviceId,
+        owner: scanOwner,
         title: `ZAP: ${alert.alert}`,
         cve_id: alert.cweid && alert.cweid !== '-1' ? `CWE-${alert.cweid}` : 'N/A',
         severity_level: risk,
@@ -3117,6 +3392,7 @@ async function runWebAssessmentScan(scanId, payload) {
       if (existing) {
         await Vulnerability.findByIdAndUpdate(existing._id, {
           scan_id: scanId,
+          owner: scanOwner,
           last_seen: new Date(),
           status: 'Open',
           evidence: doc.evidence
@@ -3152,6 +3428,7 @@ async function runNucleiTargetedScan(scanId, payload) {
   const os = require('os');
   const tempDir = os.tmpdir();
   const path = require('path');
+  const scanOwner = await getScanOwnerId(scanId);
   
   const webTargetFile = path.join(tempDir, `web_targets_${scanId}.txt`);
   const netTargetFile = path.join(tempDir, `net_targets_${scanId}.txt`);
@@ -3465,6 +3742,7 @@ async function runNucleiTargetedScan(scanId, payload) {
                     findingDocsMap.set(dedupeKey, {
                       scan_id: scanId,
                       device_id: deviceContext.deviceId,
+                      owner: scanOwner,
                       title: `Nuclei: ${titleStr}`,
                       cve_id: cveStr,
                       severity_level: severityString.charAt(0).toUpperCase() + severityString.slice(1),
@@ -3513,6 +3791,7 @@ async function runNucleiTargetedScan(scanId, payload) {
                          findingDocsMap.set(dedupeKey, {
                            scan_id: scanId,
                            device_id: deviceContext.deviceId,
+                           owner: scanOwner,
                            title: `Nuclei: ${templateId}`,
                            cve_id: 'N/A',
                            severity_level: severityString.charAt(0).toUpperCase() + severityString.slice(1),
@@ -3605,6 +3884,7 @@ async function runNucleiTargetedScan(scanId, payload) {
           await Vulnerability.findByIdAndUpdate(match._id, {
             last_seen: new Date(),
             scan_id: scanId,
+            owner: scanOwner,
             evidence: finding.evidence // Update evidence with latest
           });
           matchedExistingIds.add(match._id.toString());
@@ -3663,7 +3943,7 @@ async function runNucleiTargetedScan(scanId, payload) {
 
 // ========== SYSTEM CONFIGURATION ========== //
 
-router.get('/system/config', async (req, res) => {
+router.get('/system/config', requireFeature('systemSettings'), async (req, res) => {
   try {
     let settings = await SystemSettings.findOne();
     if (!settings) {
@@ -3677,7 +3957,7 @@ router.get('/system/config', async (req, res) => {
   }
 });
 
-router.put('/system/config', async (req, res) => {
+router.put('/system/config', requireFeature('systemSettings'), async (req, res) => {
   try {
     let settings = await SystemSettings.findOne();
     if (!settings) {
@@ -3710,7 +3990,7 @@ router.put('/system/config', async (req, res) => {
 
 router.get('/dashboard/compliance', async (req, res) => {
   try {
-    const devices = await Device.find();
+    const devices = await Device.find(await scopedDeviceQuery(req.user));
     const policies = await Policy.find();
     
     let compliantDevices = 0;

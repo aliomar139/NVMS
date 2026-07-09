@@ -225,7 +225,6 @@ const FindingsCenter = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const listRef = useRef(null);
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
   const [findings, setFindings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -443,17 +442,15 @@ const FindingsCenter = () => {
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {user.role === 'admin' && (
-            <button
-              type="button"
-              onClick={() => setShowDeleteAllModal(true)}
-              disabled={findings.length === 0}
-              className="inline-flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
-              <span className="hidden sm:inline">Delete All</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowDeleteAllModal(true)}
+            disabled={findings.length === 0}
+            className="inline-flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
+            <span className="hidden sm:inline">Delete All</span>
+          </button>
           <button
             type="button"
             onClick={fetchFindings}

@@ -4,6 +4,31 @@ import TargetSelection from '../components/scans/TargetSelection';
 import ScanSummary from '../components/scans/ScanSummary';
 import OngoingActivity from '../components/scans/OngoingActivity';
 
+const normalizeId = (value) => {
+  if (!value) return null;
+  if (typeof value === 'string') return value;
+  if (value._id) return String(value._id);
+  if (value.id) return String(value.id);
+  return String(value);
+};
+
+const mapScanDevice = (device) => {
+  if (!device || typeof device !== 'object') return null;
+  const id = normalizeId(device);
+  if (!id) return null;
+  const openPorts = device.open_ports || [];
+  return {
+    id,
+    name: (device.hostname && device.hostname !== 'Unknown') ? device.hostname : (device.ip_address || 'Unknown'),
+    ip: device.ip_address || '',
+    os: device.operating_system || 'Unknown',
+    status: device.status || 'Unknown',
+    openPorts: openPorts.map(p => typeof p === 'object' ? p.port : p).filter(Boolean),
+    openPortsCount: openPorts.length,
+    fromDb: true
+  };
+};
+
 const ScanConfiguration = () => {
   const [scanType, setScanType] = useState(localStorage.getItem('vscan_type') || 'quick');
   const [intensity] = useState(localStorage.getItem('vscan_intensity') || 'standard');
@@ -37,29 +62,60 @@ const ScanConfiguration = () => {
   }, [engine, scanType]);
 
   useEffect(() => {
-    fetch('http://localhost:5000/api/data/devices')
-      .then(res => res.json())
-      .then(data => {
-        const mappedDevices = data.map(d => {
-          const openPorts = d.open_ports || [];
-          return {
-            id: d._id,
-            name: d.hostname || 'Unknown',
-            ip: d.ip_address,
-            os: d.operating_system || 'Unknown',
-            status: d.status,
-            openPorts: openPorts.map(p => p.port),
-            openPortsCount: openPorts.length,
-            fromDb: true
-          };
+    let cancelled = false;
+
+    const loadDevices = async () => {
+      try {
+        const [devicesRes, scansRes] = await Promise.all([
+          fetch('http://localhost:5000/api/data/devices'),
+          fetch('http://localhost:5000/api/data/scans')
+        ]);
+
+        const [devicesData, scansData] = await Promise.all([
+          devicesRes.ok ? devicesRes.json() : [],
+          scansRes.ok ? scansRes.json() : []
+        ]);
+
+        const mergedById = new Map();
+        (Array.isArray(devicesData) ? devicesData : [])
+          .map(mapScanDevice)
+          .filter(Boolean)
+          .forEach(device => mergedById.set(device.id, device));
+
+        (Array.isArray(scansData) ? scansData : []).forEach(scan => {
+          (scan.devices || [])
+            .map(mapScanDevice)
+            .filter(Boolean)
+            .forEach(device => {
+              const existing = mergedById.get(device.id);
+              mergedById.set(device.id, {
+                ...device,
+                ...existing,
+                openPorts: existing?.openPorts?.length ? existing.openPorts : device.openPorts,
+                openPortsCount: Math.max(existing?.openPortsCount || 0, device.openPortsCount || 0)
+              });
+            });
         });
-        
-        // Sort by decreasing order of ports
-        mappedDevices.sort((a, b) => b.openPortsCount - a.openPortsCount);
-        setDevices(mappedDevices);
-      })
-      .catch(console.error);
+
+        const mappedDevices = Array.from(mergedById.values())
+          .filter(device => device.ip)
+          .sort((a, b) => b.openPortsCount - a.openPortsCount || a.ip.localeCompare(b.ip));
+
+        if (!cancelled) setDevices(mappedDevices);
+      } catch (error) {
+        console.error('Failed to fetch scan-scope devices:', error);
+        if (!cancelled) setDevices([]);
+      }
+    };
+
+    loadDevices();
+    return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    const currentIds = new Set(devices.map(device => device.id));
+    setSelectedDevices(current => current.filter(id => currentIds.has(id)));
+  }, [devices]);
 
   useEffect(() => {
     fetch('http://localhost:5000/api/data/system/config')

@@ -6,6 +6,7 @@ const User = require('../models/User');
 const PendingUser = require('../models/PendingUser');
 const { sendOtpEmail } = require('../services/emailService');
 const { verifyToken } = require('../middleware/auth');
+const { canViewAllData, isOwner } = require('../../src/shared/rbac');
 const rateLimit = require('express-rate-limit');
 
 const router = express.Router();
@@ -210,8 +211,15 @@ router.post('/change-password', verifyToken, async (req, res) => {
 });
 
 // ─── Get Notification Preferences ────────────────────────────────────────────
-router.get('/users/:id/preferences', async (req, res) => {
+function canAccessUserParam(req) {
+  return canViewAllData(req.user) || isOwner(req.user, req.params.id);
+}
+
+router.get('/users/:id/preferences', verifyToken, async (req, res) => {
   try {
+    if (!canAccessUserParam(req)) {
+      return res.status(403).json({ error: 'You can only access your own notification preferences.' });
+    }
     const user = await User.findById(req.params.id).select('notificationPreferences');
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json({ notificationPreferences: user.notificationPreferences });
@@ -221,8 +229,11 @@ router.get('/users/:id/preferences', async (req, res) => {
 });
 
 // ─── Update Notification Preferences ─────────────────────────────────────────
-router.put('/users/:id/preferences', async (req, res) => {
+router.put('/users/:id/preferences', verifyToken, async (req, res) => {
   try {
+    if (!canAccessUserParam(req)) {
+      return res.status(403).json({ error: 'You can only update your own notification preferences.' });
+    }
     const { notificationPreferences } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found' });

@@ -5,6 +5,19 @@ const ScanContext = createContext();
 
 export const useScan = () => useContext(ScanContext);
 
+const ACTIVE_STATUSES = ['Running', 'Pending'];
+const DISCOVERY_SCAN_TYPES = [
+  'Full Discovery Scan',
+  'Full Scan (Ports & OS)',
+  'Deep Discovery (Aggressive)',
+  'Quick Scan (Ping Sweep)'
+];
+
+const isActiveScan = (scan) => ACTIVE_STATUSES.includes(scan.status);
+const isPortScan = (scan) => scan.scan_type === 'Port Scan';
+const isDiscoveryScan = (scan) => DISCOVERY_SCAN_TYPES.includes(scan.scan_type);
+const isAssessmentScan = (scan) => isActiveScan(scan) && !isPortScan(scan) && !isDiscoveryScan(scan);
+
 export const ScanProvider = ({ children }) => {
   const [activeScans, setActiveScans] = useState([]);
   const { addNotification } = useNotifications();
@@ -57,7 +70,7 @@ export const ScanProvider = ({ children }) => {
         }
       });
 
-      const running = data.filter(s => s.status === 'Running' || s.status === 'Pending');
+      const running = data.filter(isActiveScan);
       setActiveScans(running);
 
       if (running.length === 0 && pollIntervalRef.current) {
@@ -89,8 +102,12 @@ export const ScanProvider = ({ children }) => {
     if (!pollIntervalRef.current) startPolling();
   };
 
+  const activePortScans = activeScans.filter(isPortScan);
+  const activeDiscoveryScans = activeScans.filter(isDiscoveryScan);
+  const activeAssessmentScans = activeScans.filter(isAssessmentScan);
+
   return (
-    <ScanContext.Provider value={{ activeScans, fetchActiveScans, addScan }}>
+    <ScanContext.Provider value={{ activeScans, activeAssessmentScans, activeDiscoveryScans, activePortScans, fetchActiveScans, addScan }}>
       {children}
     </ScanContext.Provider>
   );

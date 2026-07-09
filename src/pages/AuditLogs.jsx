@@ -35,11 +35,13 @@ const AuditLogs = () => {
     // Build a unified activity timeline purely from real persisted records.
     const token = localStorage.getItem('token');
     const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+    const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+    const isAdmin = currentUser.role === 'admin';
     Promise.all([
       fetch('http://localhost:5000/api/data/scans').then(r => r.json()).catch(() => []),
       fetch('http://localhost:5000/api/data/devices').then(r => r.json()).catch(() => []),
-      fetch('http://localhost:5000/api/data/policies').then(r => r.json()).catch(() => []),
-      fetch('http://localhost:5000/api/data/users', { headers: authHeaders }).then(r => r.json()).catch(() => [])
+      isAdmin ? fetch('http://localhost:5000/api/data/policies').then(r => r.json()).catch(() => []) : Promise.resolve([]),
+      isAdmin ? fetch('http://localhost:5000/api/data/users', { headers: authHeaders }).then(r => r.json()).catch(() => []) : Promise.resolve([])
     ]).then(([scans, devices, policies, users]) => {
       const unified = [];
 
@@ -165,7 +167,7 @@ const AuditLogs = () => {
             Unified Audit Logs
           </h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm">
-            Immutable chronological record of system events, active scans, policies, and authentication operations.
+            Chronological record of events, scans, and device activity in your permitted scope.
           </p>
         </div>
 

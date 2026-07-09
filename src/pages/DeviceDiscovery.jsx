@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
 import EmptyState from '../components/ui/EmptyState';
 import BackLink from '../components/ui/BackLink';
+const { canAccessFeature } = require('../shared/rbac');
 
 const DISCOVERY_FILTER_STORAGE_KEY = 'device_discovery_filters';
 const PAGE_SIZE = 10; // devices shown per page
@@ -59,7 +60,9 @@ const buildPageList = (current, total) => {
 
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
-  const { addScan, activeScans } = useScan();
+  const { addScan, activeDiscoveryScans } = useScan();
+  const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+  const canMutateDevices = canAccessFeature(currentUser, 'deviceMutation');
   const [ipRange, setIpRange] = useState(() => {
     // Prefer the subnet configured in Settings (scanPreferences.targetRange),
     // falling back to the last-used discovery range, then a sensible default.
@@ -106,8 +109,8 @@ const DeviceDiscovery = () => {
     return () => clearTimeout(t);
   }, [location.state]);
 
-  const globalRunningScan = activeScans && activeScans.length > 0 
-    ? activeScans.find(s => s.status === 'Running' || s.status === 'Pending') 
+  const globalRunningScan = activeDiscoveryScans && activeDiscoveryScans.length > 0 
+    ? activeDiscoveryScans.find(s => s.status === 'Running' || s.status === 'Pending') 
     : null;
   const isScanning = !!globalRunningScan;
 
@@ -235,7 +238,7 @@ const DeviceDiscovery = () => {
     fetch('http://localhost:5000/api/data/scans')
       .then(res => res.json())
       .then(data => {
-        const running = data.find(s => s.status === 'Running' || s.status === 'Pending');
+        const running = data.find(s => (s.status === 'Running' || s.status === 'Pending') && DISCOVERY_SCAN_TYPES.has(s.scan_type));
         if (running) {
           setScanState(prev => ({
             ...prev,
@@ -975,13 +978,15 @@ const DeviceDiscovery = () => {
                   <td className="px-3 py-3 text-[11px] text-slate-500 dark:text-slate-400 truncate">{device.lastSeen}</td>
                   <td className="px-3 py-3 text-right">
                     <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button 
-                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
-                        title="Delete device"
-                        onClick={(e) => handleDeleteDevice(e, device.id)}
-                      >
-                        <span className="material-symbols-outlined text-[18px]">delete</span>
-                      </button>
+                      {canMutateDevices && (
+                        <button 
+                          className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+                          title="Delete device"
+                          onClick={(e) => handleDeleteDevice(e, device.id)}
+                        >
+                          <span className="material-symbols-outlined text-[18px]">delete</span>
+                        </button>
+                      )}
                       <button 
                         className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
                         title="View details"

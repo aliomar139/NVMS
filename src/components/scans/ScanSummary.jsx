@@ -8,10 +8,10 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
   const [showModal, setShowModal] = useState(false);
   const [scanResults, setScanResults] = useState(null);
   const navigate = useNavigate();
-  const { addScan, activeScans } = useScan();
+  const { addScan, activeAssessmentScans } = useScan();
   
-  const globalRunningScan = activeScans && activeScans.length > 0 
-    ? activeScans.find(s => s.status === 'Running' || s.status === 'Pending') 
+  const globalRunningScan = activeAssessmentScans && activeAssessmentScans.length > 0 
+    ? activeAssessmentScans.find(s => s.status === 'Running' || s.status === 'Pending') 
     : null;
   const isGlobalScanRunning = !!globalRunningScan;
 

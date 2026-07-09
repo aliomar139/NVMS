@@ -13,6 +13,10 @@
  */
 
 const jwt = require('jsonwebtoken');
+const {
+  canAccessFeature,
+  canManagePolicies
+} = require('../../src/shared/rbac');
 
 // Required environment variable — server/index.js refuses to boot without it.
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -37,10 +41,22 @@ function requireAdmin(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ error: 'Authentication required. Please sign in.' });
   }
-  if (req.user.role !== 'admin') {
+  if (!canManagePolicies(req.user)) {
     return res.status(403).json({ error: 'Administrator privileges are required for this action.' });
   }
   return next();
 }
 
-module.exports = { verifyToken, requireAdmin };
+function requireFeature(feature) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    }
+    if (!canAccessFeature(req.user, feature)) {
+      return res.status(403).json({ error: 'You do not have permission to access this feature.' });
+    }
+    return next();
+  };
+}
+
+module.exports = { verifyToken, requireAdmin, requireFeature };

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useScan } from '../context/ScanContext';
 import { useToast } from '../context/ToastContext';
 import { PageSkeleton } from '../components/ui/Skeleton';
+const { canAccessFeature } = require('../shared/rbac');
 
 const API_BASE = 'http://localhost:5000/api/data';
 
@@ -19,6 +20,7 @@ const Toolchain = () => {
   const { showToast } = useToast();
   const actionLoadingRef = useRef(null);
   const scanRunningRef = useRef(false);
+  const canManageToolchain = canAccessFeature(user, 'toolchain');
 
   useEffect(() => {
     actionLoadingRef.current = actionLoading;
@@ -150,15 +152,17 @@ const Toolchain = () => {
             <span className={`material-symbols-outlined text-[18px] ${loading ? 'animate-spin' : ''}`}>refresh</span>
             Refresh
           </button>
-          <button
-            onClick={() => runAction('demo', '/toolchain/demo/start')}
-            disabled={!!actionLoading || demoReady}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 disabled:opacity-50"
-            title={demoReady ? 'Demo environment is already running' : 'Start labs and ZAP if needed'}
-          >
-            <span className={`material-symbols-outlined text-[18px] ${actionLoading === 'demo' ? 'animate-spin' : ''}`}>play_circle</span>
-            {demoReady ? 'Demo Environment Running' : 'Run Demo Environment'}
-          </button>
+          {canManageToolchain && (
+            <button
+              onClick={() => runAction('demo', '/toolchain/demo/start')}
+              disabled={!!actionLoading || demoReady}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 disabled:opacity-50"
+              title={demoReady ? 'Demo environment is already running' : 'Start labs and ZAP if needed'}
+            >
+              <span className={`material-symbols-outlined text-[18px] ${actionLoading === 'demo' ? 'animate-spin' : ''}`}>play_circle</span>
+              {demoReady ? 'Demo Environment Running' : 'Run Demo Environment'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -288,15 +292,17 @@ const Toolchain = () => {
                     <span className="material-symbols-outlined text-primary">deployed_code</span>
                     Lab Containers
                   </h2>
-                  <button
-                    onClick={() => runAction('labs', '/toolchain/labs/start')}
-                    disabled={!!actionLoading || labsRunning}
-                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 disabled:opacity-50"
-                    title={labsRunning ? 'Lab containers are already running' : 'Start lab containers'}
-                  >
-                    <span className={`material-symbols-outlined text-[16px] ${actionLoading === 'labs' ? 'animate-spin' : ''}`}>play_arrow</span>
-                    {labsRunning ? 'Labs Running' : 'Start Labs'}
-                  </button>
+                  {canManageToolchain && (
+                    <button
+                      onClick={() => runAction('labs', '/toolchain/labs/start')}
+                      disabled={!!actionLoading || labsRunning}
+                      className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 disabled:opacity-50"
+                      title={labsRunning ? 'Lab containers are already running' : 'Start lab containers'}
+                    >
+                      <span className={`material-symbols-outlined text-[16px] ${actionLoading === 'labs' ? 'animate-spin' : ''}`}>play_arrow</span>
+                      {labsRunning ? 'Labs Running' : 'Start Labs'}
+                    </button>
+                  )}
                 </div>
                 <div className="space-y-3">
                   {data.containers.map(container => (
@@ -325,6 +331,7 @@ const Toolchain = () => {
                     <span className="material-symbols-outlined text-primary">policy</span>
                     Scanner Services
                   </h2>
+                  {canManageToolchain && (
                   <button
                     onClick={() => zapOnline
                       ? runAction('zap-stop', '/toolchain/zap/stop')
@@ -338,6 +345,7 @@ const Toolchain = () => {
                     </span>
                     {actionLoading === 'zap-stop' ? 'Stopping…' : zapOnline ? 'Stop ZAP' : zapStarting ? 'Starting…' : 'Start ZAP'}
                   </button>
+                  )}
                 </div>
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800">
                   <div className="flex items-center justify-between">

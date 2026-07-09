@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import PolicyForm from '../components/policies/PolicyForm';
 import EmptyState from '../components/ui/EmptyState';
+const { canManagePolicies } = require('../shared/rbac');
 
 const PAGE_SIZE = 10;
 const POLICY_SEARCH_STORAGE_KEY = 'policy_management_search';
@@ -46,6 +47,8 @@ const PolicyManagement = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const formRef = useRef(null);
   const location = useLocation();
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const canEditPolicies = canManagePolicies(user);
 
   const handleEditClick = (policy) => {
     setEditingPolicy(policy);
@@ -244,46 +247,51 @@ const PolicyManagement = () => {
             Policy Management
           </h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-2xl leading-relaxed mt-2">
-            Configure enterprise-grade network access rules and port security protocols.
-            Ensure all traffic aligns with security standards.
+            {canEditPolicies
+              ? 'Configure enterprise-grade network access rules and port security protocols.'
+              : 'Review the network access rules and port security protocols that apply to your environment.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/50">
-            <span className="material-symbols-outlined text-[18px]">lock</span>
-            <span className="text-xs font-semibold uppercase tracking-wider">Admin Only</span>
+          <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border ${canEditPolicies ? 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800/50' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'}`}>
+            <span className="material-symbols-outlined text-[18px]">{canEditPolicies ? 'lock_open' : 'visibility'}</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">{canEditPolicies ? 'Admin Controls' : 'Read Only'}</span>
           </div>
-          <button
-            onClick={() => setShowDeleteAllModal(true)}
-            disabled={policies.length === 0}
-            className="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm shadow-red-500/25"
-          >
-            <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
-            Delete All Policies
-          </button>
+          {canEditPolicies && (
+            <button
+              onClick={() => setShowDeleteAllModal(true)}
+              disabled={policies.length === 0}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm shadow-red-500/25"
+            >
+              <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
+              Delete All Policies
+            </button>
+          )}
         </div>
       </div>
 
-      <section className="space-y-4">
-        <SectionLabel>Define Policy</SectionLabel>
-        <div ref={formRef}>
-          {errorMessage && (
-            <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-200 dark:border-red-800/50 text-red-600 dark:text-red-400 flex items-center gap-3 animate-fade-in shadow-sm">
-              <span className="material-symbols-outlined shrink-0 text-xl">error</span>
-              <p className="text-sm font-semibold">{errorMessage}</p>
-            </div>
-          )}
-          <PolicyForm
-            onAddPolicy={handleAddPolicy}
-            onUpdatePolicy={handleUpdatePolicy}
-            editingPolicy={editingPolicy}
-            onCancelEdit={() => {
-              setEditingPolicy(null);
-              setErrorMessage(null);
-            }}
-          />
-        </div>
-      </section>
+      {canEditPolicies && (
+        <section className="space-y-4">
+          <SectionLabel>Define Policy</SectionLabel>
+          <div ref={formRef}>
+            {errorMessage && (
+              <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-200 dark:border-red-800/50 text-red-600 dark:text-red-400 flex items-center gap-3 animate-fade-in shadow-sm">
+                <span className="material-symbols-outlined shrink-0 text-xl">error</span>
+                <p className="text-sm font-semibold">{errorMessage}</p>
+              </div>
+            )}
+            <PolicyForm
+              onAddPolicy={handleAddPolicy}
+              onUpdatePolicy={handleUpdatePolicy}
+              editingPolicy={editingPolicy}
+              onCancelEdit={() => {
+                setEditingPolicy(null);
+                setErrorMessage(null);
+              }}
+            />
+          </div>
+        </section>
+      )}
 
       <section className="space-y-4">
         <SectionLabel>Existing Policies</SectionLabel>
@@ -311,7 +319,7 @@ const PolicyManagement = () => {
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Status</th>
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Violation Risk</th>
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Last Modified</th>
-                  <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 text-right">Actions</th>
+                  {canEditPolicies && <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -329,33 +337,35 @@ const PolicyManagement = () => {
                     <td className="px-4 py-3">{getStatusBadge(policy.status)}</td>
                     <td className="px-4 py-3">{getRiskBadge(policy.violation_risk_level)}</td>
                     <td className="px-4 py-3 text-sm text-slate-500 dark:text-slate-400 tabular-nums">{policy.lastModified}</td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={() => handleEditClick(policy)}
-                          className="p-2 text-slate-400 hover:text-amber-500 transition-colors"
-                          aria-label="Edit"
-                        >
-                          <span className="material-symbols-outlined text-lg">edit</span>
-                        </button>
-                        <button
-                          onClick={() => setPolicyToDelete(policy)}
-                          className="p-2 text-slate-400 hover:text-red-500 transition-colors"
-                          aria-label="Delete"
-                        >
-                          <span className="material-symbols-outlined text-lg">delete</span>
-                        </button>
-                      </div>
-                    </td>
+                    {canEditPolicies && (
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            onClick={() => handleEditClick(policy)}
+                            className="p-2 text-slate-400 hover:text-amber-500 transition-colors"
+                            aria-label="Edit"
+                          >
+                            <span className="material-symbols-outlined text-lg">edit</span>
+                          </button>
+                          <button
+                            onClick={() => setPolicyToDelete(policy)}
+                            className="p-2 text-slate-400 hover:text-red-500 transition-colors"
+                            aria-label="Delete"
+                          >
+                            <span className="material-symbols-outlined text-lg">delete</span>
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
                 {filteredPolicies.length === 0 && (
                   <tr>
-                    <td colSpan="7">
+                    <td colSpan={canEditPolicies ? 7 : 6}>
                       <EmptyState
                         icon={policies.length === 0 ? 'rule' : 'manage_search'}
                         title={policies.length === 0 ? 'No active policies yet' : 'No policies match this search'}
-                        description={policies.length === 0 ? 'Use the policy form above to define the first network access rule.' : 'Try searching by policy ID, port, or protocol.'}
+                        description={policies.length === 0 ? (canEditPolicies ? 'Use the policy form above to define the first network access rule.' : 'No policies have been defined yet.') : 'Try searching by policy ID, port, or protocol.'}
                         secondaryLabel={policies.length > 0 ? 'Clear Search' : undefined}
                         onSecondary={policies.length > 0 ? () => setSearchQuery('') : undefined}
                       />

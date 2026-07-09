@@ -96,16 +96,25 @@ const ShiftReports = () => {
     setAttachments(attachments.filter((_, i) => i !== idx));
   };
 
+  const getScanTime = (scan) => {
+    const timestamp = scan.started_at || scan.scheduled_at || scan.ended_at;
+    const parsed = timestamp ? new Date(timestamp).getTime() : 0;
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+
   // ── Scan picker ───────────────────────────────────────────────
   const openScanPicker = async () => {
     setShowScanPicker(true);
     setLoadingScans(true);
     setScanError(null);
     try {
-      const res = await fetch('http://localhost:5000/api/data/scans');
+      const res = await fetch('http://localhost:5000/api/data/scans/linkable');
       if (!res.ok) throw new Error('Failed to load scans');
       const data = await res.json();
-      setScans(Array.isArray(data) ? data : []);
+      const sortedScans = Array.isArray(data)
+        ? [...data].sort((a, b) => getScanTime(b) - getScanTime(a) || String(b._id || '').localeCompare(String(a._id || '')))
+        : [];
+      setScans(sortedScans);
     } catch (err) {
       setScanError('Could not load scans. Is the server running?');
     } finally {
@@ -267,11 +276,11 @@ const ShiftReports = () => {
       {/* Scan picker modal */}
       {showScanPicker && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4"
           onClick={() => setShowScanPicker(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[70vh] overflow-hidden flex flex-col rounded-xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 shadow-sm"
+            className="w-full max-w-lg max-h-[70vh] overflow-hidden flex flex-col rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/60 shadow-xl shadow-slate-900/10"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-700/60">
@@ -284,7 +293,7 @@ const ShiftReports = () => {
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
-            <div className="overflow-y-auto p-2">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
               {loadingScans && <p className="p-4 text-sm text-slate-500">Loading scans…</p>}
               {scanError && <p className="p-4 text-sm text-red-500">{scanError}</p>}
               {!loadingScans && !scanError && scans.length === 0 && (
@@ -295,6 +304,7 @@ const ShiftReports = () => {
                   key={scan._id}
                   type="button"
                   onClick={() => addScan(scan)}
+                  style={{ contentVisibility: 'auto', containIntrinsicSize: '0 60px' }}
                   className="w-full text-left p-3 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">

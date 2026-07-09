@@ -6,6 +6,7 @@ import { NotificationProvider } from './context/NotificationContext';
 import { ToastProvider } from './context/ToastContext';
 import Layout from './components/Layout';
 import { PageSkeleton } from './components/ui/Skeleton';
+const { canAccessFeature } = require('./shared/rbac');
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const PolicyManagement = lazy(() => import('./pages/PolicyManagement'));
@@ -44,9 +45,12 @@ function PublicOnlyRoute({ children }) {
   return token ? <Navigate to="/dashboard" replace /> : children;
 }
 
-function AdminOnlyRoute({ children }) {
+function FeatureRoute({ feature, children }) {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
-  return user.role === 'admin' ? children : <Navigate to="/dashboard" replace />;
+  if (feature === 'toolchain' && user.environment_setup_required === true && user.environment_setup_completed !== true) {
+    return children;
+  }
+  return canAccessFeature(user, feature) ? children : <Navigate to="/dashboard" replace />;
 }
 
 function EnvironmentReadyRoute({ children }) {
@@ -91,14 +95,14 @@ function App() {
                   <Route path="discovery" element={<LazyPage><DeviceDiscovery /></LazyPage>} />
                   <Route path="discovery/:id" element={<LazyPage><DeviceDetails /></LazyPage>} />
                   <Route path="policies" element={
-                    <AdminOnlyRoute>
+                    <FeatureRoute feature="policyView">
                       <LazyPage><PolicyManagement /></LazyPage>
-                    </AdminOnlyRoute>
+                    </FeatureRoute>
                   } />
                   <Route path="users" element={
-                    <AdminOnlyRoute>
+                    <FeatureRoute feature="userManagement">
                       <LazyPage><UserManagement /></LazyPage>
-                    </AdminOnlyRoute>
+                    </FeatureRoute>
                   } />
                   <Route path="scans" element={<LazyPage><ScanConfiguration /></LazyPage>} />
                   <Route path="scans-history" element={<LazyPage><ScansHistory /></LazyPage>} />
@@ -106,9 +110,9 @@ function App() {
                   <Route path="reports" element={<LazyPage><ShiftReports /></LazyPage>} />
                   <Route path="reports-history" element={<LazyPage><ShiftReportsHistory /></LazyPage>} />
                   <Route path="settings" element={<LazyPage><Settings /></LazyPage>} />
-                  <Route path="logs" element={<LazyPage><AuditLogs /></LazyPage>} />
-                  <Route path="activity" element={<LazyPage><ActivityCenter /></LazyPage>} />
-                  <Route path="toolchain" element={<LazyPage><Toolchain /></LazyPage>} />
+                  <Route path="logs" element={<FeatureRoute feature="auditLogs"><LazyPage><AuditLogs /></LazyPage></FeatureRoute>} />
+                  <Route path="activity" element={<FeatureRoute feature="activityCenter"><LazyPage><ActivityCenter /></LazyPage></FeatureRoute>} />
+                  <Route path="toolchain" element={<FeatureRoute feature="toolchain"><LazyPage><Toolchain /></LazyPage></FeatureRoute>} />
                   <Route path="account" element={<LazyPage><Account /></LazyPage>} />
                 </Route>
 

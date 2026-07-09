@@ -53,12 +53,16 @@ const ActivityCenter = () => {
   useEffect(() => {
     setLoading(true);
     setError(false);
+    const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+    const isAdmin = currentUser.role === 'admin';
 
     Promise.all([
       fetch('http://localhost:5000/api/data/scans').then(res => res.ok ? res.json() : Promise.reject(new Error('Scans failed'))),
       fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.ok ? res.json() : Promise.reject(new Error('Findings failed'))),
       fetch('http://localhost:5000/api/data/devices').then(res => res.ok ? res.json() : Promise.reject(new Error('Devices failed'))),
-      fetch('http://localhost:5000/api/data/policies').then(res => res.ok ? res.json() : Promise.reject(new Error('Policies failed')))
+      isAdmin
+        ? fetch('http://localhost:5000/api/data/policies').then(res => res.ok ? res.json() : Promise.reject(new Error('Policies failed')))
+        : Promise.resolve([])
     ]).then(([scans, vulnerabilities, devices, policies]) => {
       setData({ scans, vulnerabilities, devices, policies });
     }).catch(error => {
@@ -113,7 +117,7 @@ const ActivityCenter = () => {
             </span>
           </div>
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-2xl">
-            A timeline of scans triggered across the environment — what ran, how many assets it touched, and when.
+            A timeline of scans in your permitted scope - what ran, how many assets it touched, and when.
           </p>
         </div>
       </div>

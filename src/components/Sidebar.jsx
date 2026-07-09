@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
+const { canAccessFeature } = require('../shared/rbac');
 
 const SIDEBAR_GROUP_STORAGE_KEY = 'sidebar_open_groups_v3';
 
@@ -9,58 +10,60 @@ const MENU_GROUPS = [
     id: 'monitoring',
     label: 'Monitoring',
     items: [
-      { path: '/dashboard', icon: 'dashboard', label: 'Overview' },
-      { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery' },
-      { path: '/activity', icon: 'monitor_heart', label: 'Activity Center' }
+      { path: '/dashboard', icon: 'dashboard', label: 'Overview', feature: 'dashboard' },
+      { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery', feature: 'deviceDiscovery' },
+      { path: '/activity', icon: 'monitor_heart', label: 'Activity Center', feature: 'activityCenter' }
     ]
   },
   {
     id: 'assessment',
     label: 'Assessment',
     items: [
-      { path: '/scans', icon: 'security', label: 'Vulnerability Scans' },
-      { path: '/findings', icon: 'bug_report', label: 'Findings Center' },
-      { path: '/scans-history', icon: 'history', label: 'Scans History' }
+      { path: '/scans', icon: 'security', label: 'Vulnerability Scans', feature: 'scanConfiguration' },
+      { path: '/findings', icon: 'bug_report', label: 'Findings Center', feature: 'findingsCenter' },
+      { path: '/scans-history', icon: 'history', label: 'Scans History', feature: 'scansHistory' }
     ]
   },
   {
     id: 'governance',
     label: 'Governance',
     items: [
-      { path: '/policies', icon: 'gpp_maybe', label: 'Policy Management' },
-      { path: '/logs', icon: 'content_cut', label: 'Audit Logs' }
+      { path: '/policies', icon: 'gpp_maybe', label: 'Policy Management', feature: 'policyView' },
+      { path: '/logs', icon: 'content_cut', label: 'Audit Logs', feature: 'auditLogs' }
     ]
   },
   {
     id: 'reports',
     label: 'Reports',
     items: [
-      { path: '/reports', icon: 'description', label: 'Submit Report' },
-      { path: '/reports-history', icon: 'history_edu', label: 'Reports History' }
+      { path: '/reports', icon: 'description', label: 'Submit Report', feature: 'shiftReports' },
+      { path: '/reports-history', icon: 'history_edu', label: 'Reports History', feature: 'shiftReportsHistory' }
     ]
   },
   {
     id: 'administration',
     label: 'Administration',
     items: [
-      { path: '/users', icon: 'group', label: 'User Management' },
-      { path: '/toolchain', icon: 'construction', label: 'Toolchain & Labs' },
-      { path: '/settings', icon: 'settings', label: 'Settings' }
+      { path: '/users', icon: 'group', label: 'User Management', feature: 'userManagement' },
+      { path: '/toolchain', icon: 'construction', label: 'Toolchain & Labs', feature: 'toolchain' },
+      { path: '/settings', icon: 'settings', label: 'Settings', feature: 'settingsProfile' }
     ]
   }
 ];
 
 const Sidebar = ({ isOpen }) => {
   useLocation(); // re-render on route change so the active state stays in sync
-  const { activeScans } = useScan();
+  const { activeAssessmentScans, activeDiscoveryScans, activePortScans } = useScan();
 
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const setupRequired = user.environment_setup_required === true && user.environment_setup_completed !== true;
-  const activeScanCount = (activeScans || []).length;
+  const activeAssessmentCount = (activeAssessmentScans || []).length;
+  const activeDiscoveryCount = (activeDiscoveryScans || []).length + (activePortScans || []).length;
 
   // Badges: { value, tone }. Primary = live/info, amber = attention required.
   const itemBadges = {
-    '/scans': activeScanCount ? { value: activeScanCount, tone: 'primary' } : null,
+    '/activity': activeDiscoveryCount ? { value: activeDiscoveryCount, tone: 'primary' } : null,
+    '/scans': activeAssessmentCount ? { value: activeAssessmentCount, tone: 'primary' } : null,
     '/toolchain': setupRequired ? { value: 1, tone: 'amber' } : null
   };
 
@@ -70,8 +73,9 @@ const Sidebar = ({ isOpen }) => {
         if (setupRequired) {
           return item.path === '/toolchain';
         }
-        if (user.role !== 'admin') {
-          return item.path !== '/policies' && item.path !== '/users';
+        if (item.path === '/toolchain' && setupRequired) return true;
+        if (item.feature) {
+          return canAccessFeature(user, item.feature);
         }
         return true;
       };
