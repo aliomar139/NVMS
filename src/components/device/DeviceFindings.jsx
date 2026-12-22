@@ -6,7 +6,7 @@ import { timeAgo } from '../../utils/timeAgo';
 
 const BATCH = 12;
 
-const Finding = ({ finding, onStatus }) => {
+const Finding = ({ finding, onStatus, showDevice }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const active = isOpenFinding(finding);
@@ -22,7 +22,7 @@ const Finding = ({ finding, onStatus }) => {
         <span className="min-w-0 flex-1">
           <span className={`block text-sm font-medium ${active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400 line-through'}`}>{finding.title || finding.cve_id || 'Untitled finding'}</span>
           <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
-            {active ? levelName(level) : 'Solved'}{finding.cvss_score ? `, CVSS ${finding.cvss_score}` : ''}{finding.port ? <>, port <span className="font-mono">{finding.port}</span></> : ''}{finding.cve_id ? <>, <span className="font-mono">{finding.cve_id}</span></> : ''}
+            {active ? levelName(level) : 'Solved'}{showDevice && finding.device_id?.ip_address ? <> on <span className="font-mono">{finding.device_id.ip_address}</span></> : ''}{finding.cvss_score ? `, CVSS ${finding.cvss_score}` : ''}{finding.port ? <>, port <span className="font-mono">{finding.port}</span></> : ''}{finding.cve_id ? <>, <span className="font-mono">{finding.cve_id}</span></> : ''}
           </span>
         </span>
         <span className="material-symbols-outlined text-[18px] text-slate-500 dark:text-slate-400">{open ? 'expand_less' : 'expand_more'}</span>
@@ -42,12 +42,12 @@ const Finding = ({ finding, onStatus }) => {
   );
 };
 
-const DeviceFindings = ({ findings, onStatus }) => {
+const DeviceFindings = ({ findings, onStatus, showDevice = false }) => {
   const [limit, setLimit] = useState(BATCH);
   return (
     <>
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-        {findings.slice(0, limit).map((finding) => <Finding key={finding._id} finding={finding} onStatus={onStatus} />)}
+        {findings.slice(0, limit).map((finding) => <Finding key={finding._id} finding={finding} onStatus={onStatus} showDevice={showDevice} />)}
       </ul>
       {findings.length > limit && <div className="border-t border-slate-100 dark:border-slate-800 p-4 text-center"><button type="button" className={SECONDARY} onClick={() => setLimit(limit + BATCH)}>Show {Math.min(BATCH, findings.length - limit)} more</button></div>}
     </>

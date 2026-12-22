@@ -1,319 +1,154 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import ReportForm from '../components/reports/ReportForm';
-import LinkedItems from '../components/reports/LinkedItems';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import Evidence from '../components/reports/Evidence';
+import ScanPicker, { scanWhen } from '../components/reports/ScanPicker';
+import Sheet, { RULED } from '../components/reports/Sheet';
+import { TEMPLATES } from '../components/reports/templates';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import PageHeader from '../components/ui/PageHeader';
+import { PRIMARY, SECONDARY } from '../components/ui/controls';
 import { useToast } from '../context/ToastContext';
-import SectionLabel from '../components/ui/SectionLabel';
+import { clock, shortDate } from '../utils/dates';
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB per file (matches backend guard)
-const DRAFT_STORAGE_KEY = 'shift_report_draft';
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // same limit as the server
+const DRAFT = 'shift_report_draft';
+
+/** Local time in the form a datetime-local field expects. */
+const localNow = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const readDraft = () => {
+  try { return JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { return null; }
+};
+const readFile = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve({ filename: file.name, mimetype: file.type, size: file.size, dataBase64: String(reader.result).split(',')[1] || '' });
+  reader.onerror = reject;
+  reader.readAsDataURL(file);
+});
 
 const ShiftReports = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const [formData, setFormData] = useState({
-    officerId: '',
-    officerName: '',
-    shiftDateTime: new Date().toISOString().slice(0, 16),
-    activityLog: '',
-    review: false
-  });
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const [draft, setDraft] = useState(readDraft);
+  const [when, setWhen] = useState(() => draft?.formData?.shiftDateTime || localNow());
+  const [text, setText] = useState(() => draft?.formData?.activityLog || '');
+  const [review, setReview] = useState(() => Boolean(draft?.formData?.review));
+  const [scans, setScans] = useState(() => (Array.isArray(draft?.linkedItems) ? draft.linkedItems : []));
+  const [files, setFiles] = useState([]);
+  const [picking, setPicking] = useState(false);
+  const [template, setTemplate] = useState(null);
+  const [problem, setProblem] = useState('');
+  const [fileProblem, setFileProblem] = useState('');
+  const [sending, setSending] = useState(false);
+  const field = useRef(null);
 
-  useEffect(() => {
-    const savedUser = localStorage.getItem('user');
-    if (savedUser) {
-      const user = JSON.parse(savedUser);
-      setFormData(prev => ({
-        ...prev,
-        officerId: user._id || user.id,
-        officerName: user.name || ''
-      }));
-    }
-  }, []);
+  // The page grows with the writing, in whole lines.
+  useLayoutEffect(() => {
+    const node = field.current;
+    const scroller = node.closest('main');
+    const top = scroller?.scrollTop;
+    node.style.height = 'auto';
+    node.style.height = `${Math.max(14, Math.ceil(node.scrollHeight / 32)) * 32}px`;
+    if (scroller) scroller.scrollTop = top;
+  }, [text]);
 
-  // Linked scans (real scan documents) and uploaded attachments.
-  const [linkedItems, setLinkedItems] = useState([]);
-  const [attachments, setAttachments] = useState([]);
-  const [submitting, setSubmitting] = useState(false);
+  const useTemplate = (item) => { setText(item.body); setTemplate(null); setProblem(''); requestAnimationFrame(() => field.current?.focus({ preventScroll: true })); };
 
-  // Restore a previously saved draft (text fields + linked scans; file attachments
-  // can't be serialized, so they aren't part of the draft).
-  useEffect(() => {
+  const addFiles = async (list) => {
+    const big = list.filter((file) => file.size > MAX_FILE_BYTES);
+    const results = await Promise.allSettled(list.filter((file) => file.size <= MAX_FILE_BYTES).map(readFile));
+    setFiles((now) => [...now, ...results.filter(({ status }) => status === 'fulfilled').map(({ value }) => value)]);
+    const unread = results.filter(({ status }) => status === 'rejected').length;
+    setFileProblem([big.length ? `Larger than 5 MB, not attached: ${big.map(({ name }) => name).join(', ')}.` : '', unread ? `${unread} could not be read.` : ''].filter(Boolean).join(' '));
+  };
+
+  const saveDraft = () => {
+    const next = { formData: { activityLog: text, shiftDateTime: when, review }, linkedItems: scans, savedAt: new Date().toISOString() };
     try {
-      const saved = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || 'null');
-      if (saved) {
-        if (saved.formData) {
-          setFormData(prev => ({
-            ...prev,
-            activityLog: saved.formData.activityLog ?? prev.activityLog,
-            shiftDateTime: saved.formData.shiftDateTime ?? prev.shiftDateTime,
-            review: saved.formData.review ?? prev.review
-          }));
-        }
-        if (Array.isArray(saved.linkedItems)) setLinkedItems(saved.linkedItems);
-      }
-    } catch (e) {
-      /* ignore malformed draft */
-    }
-  }, []);
-
-  const handleSaveDraft = () => {
-    try {
-      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
-        formData: {
-          activityLog: formData.activityLog,
-          shiftDateTime: formData.shiftDateTime,
-          review: formData.review
-        },
-        linkedItems,
-        savedAt: new Date().toISOString()
-      }));
-      showToast({ message: 'Draft saved locally.', type: 'success' });
-    } catch (e) {
-      showToast({ message: 'Could not save draft.', type: 'error' });
+      localStorage.setItem(DRAFT, JSON.stringify(next));
+      setDraft(next);
+      showToast({ message: files.length ? 'Draft saved on this computer, without the attached files.' : 'Draft saved on this computer.', type: 'success' });
+    } catch {
+      showToast({ message: 'The draft could not be saved.', type: 'error' });
     }
   };
+  const discardDraft = () => { localStorage.removeItem(DRAFT); setDraft(null); setText(''); setScans([]); setReview(false); setWhen(localNow()); };
 
-  // Scan picker modal state.
-  const [showScanPicker, setShowScanPicker] = useState(false);
-  const [scans, setScans] = useState([]);
-  const [loadingScans, setLoadingScans] = useState(false);
-  const [scanError, setScanError] = useState(null);
-
-  const handleRemoveItem = (id) => {
-    setLinkedItems(linkedItems.filter(item => item.id !== id));
-  };
-
-  const handleRemoveAttachment = (idx) => {
-    setAttachments(attachments.filter((_, i) => i !== idx));
-  };
-
-  const getScanTime = (scan) => {
-    const timestamp = scan.started_at || scan.scheduled_at || scan.ended_at;
-    const parsed = timestamp ? new Date(timestamp).getTime() : 0;
-    return Number.isNaN(parsed) ? 0 : parsed;
-  };
-
-  // ── Scan picker ───────────────────────────────────────────────
-  const openScanPicker = async () => {
-    setShowScanPicker(true);
-    setLoadingScans(true);
-    setScanError(null);
-    try {
-      const res = await fetch('http://localhost:5000/api/data/scans/linkable');
-      if (!res.ok) throw new Error('Failed to load scans');
-      const data = await res.json();
-      const sortedScans = Array.isArray(data)
-        ? [...data].sort((a, b) => getScanTime(b) - getScanTime(a) || String(b._id || '').localeCompare(String(a._id || '')))
-        : [];
-      setScans(sortedScans);
-    } catch (err) {
-      setScanError('Could not load scans. Is the server running?');
-    } finally {
-      setLoadingScans(false);
-    }
-  };
-
-  const addScan = (scan) => {
-    if (linkedItems.some(i => i.id === scan._id)) {
-      setShowScanPicker(false);
-      return;
-    }
-    const when = scan.started_at ? new Date(scan.started_at).toLocaleString() : (scan.status || '');
-    setLinkedItems([
-      ...linkedItems,
-      {
-        id: scan._id,
-        type: 'scan',
-        title: `Scan: ${scan.scan_type || 'Scan'}`,
-        description: `${scan.target || ''}${when ? ' · ' + when : ''}`,
-        icon: 'analytics',
-        color: 'text-primary'
-      }
-    ]);
-    setShowScanPicker(false);
-  };
-
-  // ── File attachments → base64 ─────────────────────────────────
-  const readFileAsBase64 = (file) =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result || '';
-        const base64 = String(result).split(',')[1] || '';
-        resolve(base64);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-
-  const handleFilesSelected = async (fileList) => {
-    const files = Array.from(fileList);
-    for (const file of files) {
-      if (file.size > MAX_FILE_BYTES) {
-        alert(`"${file.name}" is larger than 5 MB and was skipped.`);
-        continue;
-      }
-      try {
-        const dataBase64 = await readFileAsBase64(file);
-        setAttachments(prev => [
-          ...prev,
-          { filename: file.name, mimetype: file.type, size: file.size, dataBase64 }
-        ]);
-      } catch {
-        alert(`Could not read "${file.name}".`);
-      }
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (submitting) return;
-    setSubmitting(true);
+  const submit = async (event) => {
+    event.preventDefault();
+    if (sending) return;
+    if (!text.trim()) { setProblem('Write what happened before you submit.'); field.current.focus(); return; }
+    if (Number.isNaN(new Date(when).getTime())) { setProblem('Choose when the shift was.'); return; }
+    setSending(true);
+    setProblem('');
     try {
       const response = await fetch('http://localhost:5000/api/data/reports', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          linkedScans: linkedItems.filter(i => i.type === 'scan').map(i => i.id),
-          linkedAlerts: [],
-          attachments
-        }),
+        body: JSON.stringify({ shiftDateTime: new Date(when).toISOString(), activityLog: text, review, linkedScans: scans.map(({ id }) => id), linkedAlerts: [], attachments: files }),
       });
-
-      if (response.ok) {
-        localStorage.removeItem(DRAFT_STORAGE_KEY); // discard the draft once submitted
-        alert('Report submitted successfully!');
-        navigate('/reports-history');
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        alert(`Error: ${errorData.error || 'Failed to submit report'}`);
-      }
-    } catch (error) {
-      console.error('Error submitting report:', error);
-      alert('Network error - check if server is running.');
-    } finally {
-      setSubmitting(false);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'The report was not saved. Try again.');
+      localStorage.removeItem(DRAFT);
+      showToast({ message: 'Report submitted.', type: 'success' });
+      navigate(data._id ? `/reports-history?report=${data._id}` : '/reports-history');
+    } catch (failure) {
+      setProblem(failure.message === 'Failed to fetch' ? 'The server did not answer. Your text is still here, so try again in a moment.' : failure.message);
+      setSending(false);
     }
   };
 
   return (
-    <div className="space-y-8 animate-fade-in max-w-4xl mx-auto">
-      <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-sm">
-        <span>Reports</span>
-        <span className="material-symbols-outlined text-xs">chevron_right</span>
-        <span className="text-slate-900 dark:text-slate-100 font-medium">Submit shift activity</span>
-      </div>
+    <div className="space-y-6 animate-fade-in">
+      <PageHeader title="Shift report" description="Write down what happened, what you did, and what the next shift should know.">
+        <Link to="/reports-history" className={SECONDARY}>Past reports</Link>
+      </PageHeader>
 
-      <div>
-        <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
-          Shift activity report
-        </h1>
-        <p className="text-slate-500 dark:text-slate-400 text-sm mt-2">
-          Log detailed observations, incidents handled, and vulnerability findings for formal documentation.
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-8">
-        <section className="space-y-4">
-          <SectionLabel>Report details</SectionLabel>
-          <ReportForm formData={formData} setFormData={setFormData} />
-        </section>
-        <section className="space-y-4">
-          <SectionLabel>Linked evidence</SectionLabel>
-          <LinkedItems
-            items={linkedItems}
-            onRemoveItem={handleRemoveItem}
-            attachments={attachments}
-            onRemoveAttachment={handleRemoveAttachment}
-            onOpenScanPicker={openScanPicker}
-            onFilesSelected={handleFilesSelected}
-          />
-        </section>
-
-        <div className="flex items-center justify-between pt-6 border-t border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              id="review"
-              checked={formData.review}
-              onChange={(e) => setFormData({ ...formData, review: e.target.checked })}
-              className="rounded text-primary focus:ring-primary bg-transparent border-slate-300 dark:border-slate-700"
-            />
-            <label htmlFor="review" className="text-sm text-slate-500 dark:text-slate-400">
-              Mark for supervisor review
-            </label>
+      <form onSubmit={submit} noValidate className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center gap-x-1 gap-y-1 text-sm text-slate-600 dark:text-slate-300">
+            <span className="mr-2">Start from</span>
+            {TEMPLATES.map((item) => <button key={item.name} type="button" onClick={() => (text.trim() ? setTemplate(item) : useTemplate(item))} className="min-h-10 rounded-lg px-3 font-medium text-primary transition-colors hover:bg-primary/10">{item.name}</button>)}
+            {draft && <span className="ml-auto">Draft from {shortDate(draft.savedAt)}, {clock(draft.savedAt)} <button type="button" onClick={discardDraft} className="min-h-10 rounded-lg px-2 font-medium text-primary hover:underline">Discard</button></span>}
           </div>
-
-          <div className="flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-              onClick={handleSaveDraft}
-            >
-              Save draft
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-60"
-            >
-              {submitting ? 'Submitting…' : 'Submit report'}
-            </button>
-          </div>
+          <Sheet
+            as="div"
+            heading={(
+              <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+                <div>
+                  <p className="text-xl font-semibold text-slate-900 dark:text-white">Shift report</p>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Signed by {user.name || 'you'}</p>
+                </div>
+                <label className="block text-sm text-slate-600 dark:text-slate-300">Date and time of the shift
+                  <input type="datetime-local" required value={when} onChange={(event) => setWhen(event.target.value)} className="mt-1 block h-10 rounded-none border-0 border-b border-slate-400 bg-transparent px-0 text-sm font-medium text-slate-900 focus:border-primary focus:ring-0 dark:border-slate-500 dark:text-white dark:[color-scheme:dark]" />
+                </label>
+              </div>
+            )}
+            footer={(
+              <div className="space-y-4">
+                <label className="flex min-h-10 w-fit cursor-pointer items-center gap-3 text-sm text-slate-900 dark:text-white">
+                  <input type="checkbox" checked={review} onChange={(event) => setReview(event.target.checked)} className="h-5 w-5 rounded-sm border-slate-500 text-primary dark:border-slate-400 dark:bg-slate-900" />
+                  Ask a supervisor to review this
+                </label>
+                {problem && <p id="report-problem" role="alert" className="text-sm text-red-700 dark:text-red-400">{problem}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" disabled={sending} className={PRIMARY}>{sending ? 'Submitting…' : 'Submit report'}</button>
+                  <button type="button" onClick={saveDraft} className={SECONDARY}>Save draft</button>
+                </div>
+              </div>
+            )}
+          >
+            <textarea ref={field} value={text} onChange={(event) => { setText(event.target.value); if (problem) setProblem(''); }} aria-label="What happened" aria-invalid={Boolean(problem) || undefined} aria-describedby={problem ? 'report-problem' : undefined} placeholder="What happened on this shift?" className={`${RULED} block w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-slate-900 placeholder:text-slate-500 focus:ring-0 dark:text-white dark:placeholder:text-slate-400`} />
+          </Sheet>
         </div>
+        <Evidence scans={scans} files={files} problem={fileProblem} onPickScan={() => setPicking(true)} onFiles={addFiles} onRemoveScan={(id) => setScans((now) => now.filter((item) => item.id !== id))} onRemoveFile={(index) => setFiles((now) => now.filter((_, at) => at !== index))} />
       </form>
 
-      {/* Scan picker modal */}
-      {showScanPicker && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4"
-          onClick={() => setShowScanPicker(false)}
-        >
-          <div
-            className="w-full max-w-lg max-h-[70vh] overflow-hidden flex flex-col rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/60 shadow-xl shadow-slate-900/10"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-700/60">
-              <h3 className="font-semibold text-slate-900 dark:text-white">Link a Scan Result</h3>
-              <button
-                type="button"
-                onClick={() => setShowScanPicker(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
-              {loadingScans && <p className="p-4 text-sm text-slate-500">Loading scans…</p>}
-              {scanError && <p className="p-4 text-sm text-red-500">{scanError}</p>}
-              {!loadingScans && !scanError && scans.length === 0 && (
-                <p className="p-4 text-sm text-slate-500">No scans found. Run a scan first.</p>
-              )}
-              {!loadingScans && !scanError && scans.map((scan) => (
-                <button
-                  key={scan._id}
-                  type="button"
-                  onClick={() => addScan(scan)}
-                  style={{ contentVisibility: 'auto', containIntrinsicSize: '0 60px' }}
-                  className="w-full text-left p-3 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                      {scan.scan_type || 'Scan'} — {scan.target || 'n/a'}
-                    </p>
-                    <p className="text-xs text-slate-500 truncate">
-                      {scan.status}{scan.started_at ? ' · ' + new Date(scan.started_at).toLocaleString() : ''}
-                    </p>
-                  </div>
-                  <span className="material-symbols-outlined text-primary shrink-0">add</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {picking && <ScanPicker linked={scans.map(({ id }) => id)} onClose={() => setPicking(false)} onPick={(scan) => { setScans((now) => [...now, { id: scan._id, type: 'scan', title: scan.scan_type || 'Scan', description: `${scan.target || ''}, ${scanWhen(scan)}` }]); setPicking(false); }} />}
+      {template && <ConfirmDialog title="Replace what you wrote?" confirmLabel="Replace" onConfirm={() => useTemplate(template)} onClose={() => setTemplate(null)}>The {template.name.toLowerCase()} outline takes the place of the text on the page.</ConfirmDialog>}
     </div>
   );
 };
