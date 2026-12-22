@@ -37,6 +37,7 @@ A web dashboard that runs network scanners on your own computer. The website (Re
 - `npm run setup`, `npm run demo`, `npm start`: website on 3000, server on 5000. Accounts are in the README.
 - `npm test`: needs MongoDB, uses its own `nvms_test` database and a stand-in for Nmap. Set `TEST_MONGO_URI` to use another one.
 - `npm run build`: catches broken imports in the website.
+- GitHub runs the tests, the build and the README steps on Linux for every pull request (`.github/workflows/ci.yml`).
 - There are no automated browser tests. Open the page you changed, in light and dark, wide and phone size.
 
 ## Rules
@@ -45,3 +46,9 @@ A web dashboard that runs network scanners on your own computer. The website (Re
 - Check scan targets with `server/utils/validateTarget.js` and start tools with argument lists, never a shell string built from user input.
 - Severity colors are for severity only. Blue is the one accent.
 - Never commit `.env` or `backup.json`.
+
+## Send a change
+
+1. For anything large, open an issue first.
+2. Make a branch, keep it to one topic and run the tests and the build.
+3. Open a pull request and say how you checked it.
