@@ -5,25 +5,10 @@ import { useNotifications } from '../context/NotificationContext';
 import NotificationDropdown from './NotificationDropdown';
 import CommandPalette from './CommandPalette';
 import SystemHealthDrawer from './SystemHealthDrawer';
-const { canAccessFeature } = require('../shared/rbac');
+import { pagesFor } from '../utils/navigation';
 
-// Lightweight page suggestions for the inline header search. Deep search across
-// devices / findings / scans lives in the full command palette (Ctrl+K).
-const QUICK_LINKS = [
-  { icon: 'dashboard', label: 'Overview', path: '/dashboard', feature: 'dashboard' },
-  { icon: 'wifi_tethering_error', label: 'Device discovery', path: '/discovery', feature: 'deviceDiscovery' },
-  { icon: 'security', label: 'Vulnerability scans', path: '/scans', feature: 'scanConfiguration' },
-  { icon: 'bug_report', label: 'Findings center', path: '/findings', feature: 'findingsCenter' },
-  { icon: 'history', label: 'Scans history', path: '/scans-history', feature: 'scansHistory' },
-  { icon: 'gpp_maybe', label: 'Policy management', path: '/policies', feature: 'policyView' },
-  { icon: 'receipt_long', label: 'Audit logs', path: '/logs', feature: 'auditLogs' },
-  { icon: 'description', label: 'Submit report', path: '/reports', feature: 'shiftReports' },
-  { icon: 'history_edu', label: 'Reports history', path: '/reports-history', feature: 'shiftReportsHistory' },
-  { icon: 'group', label: 'User management', path: '/users', feature: 'userManagement' },
-  { icon: 'construction', label: 'Toolchain & labs', path: '/toolchain', feature: 'toolchain' },
-  { icon: 'monitor_heart', label: 'Activity center', path: '/activity', feature: 'activityCenter' },
-  { icon: 'settings', label: 'Settings', path: '/settings', feature: 'settingsProfile' }
-];
+// Page suggestions for the header search. Devices, findings and scans are
+// searched in the full palette (Ctrl+K).
 
 const Header = ({ toggleSidebar }) => {
   const navigate = useNavigate();
@@ -42,9 +27,9 @@ const Header = ({ toggleSidebar }) => {
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const links = QUICK_LINKS.filter((l) => !l.feature || canAccessFeature(user, l.feature));
+    const links = pagesFor(user);
     if (!q) return links.slice(0, 6);
-    return links.filter((l) => l.label.toLowerCase().includes(q)).slice(0, 6);
+    return links.filter((l) => `${l.label} ${l.words || ''}`.toLowerCase().includes(q)).slice(0, 6);
   }, [searchQuery, user.role]);
 
   const goSearch = (path) => {

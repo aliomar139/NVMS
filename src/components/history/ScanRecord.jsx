@@ -71,7 +71,7 @@ const Findings = ({ findings, onStatus }) => {
     <section>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <Heading>{plural(findings.length, 'finding', 'findings')}</Heading>
-        <Link to="/findings" className="text-sm font-medium text-primary hover:underline">Open findings center</Link>
+        <Link to="/findings" className="text-sm font-medium text-primary hover:underline">Open findings</Link>
       </div>
       <div aria-hidden="true" className="mt-3 flex h-2 gap-0.5">{counts.map(([level, count]) => <SeverityMark key={level} severity={level} className="!h-2 !w-auto" style={{ flexGrow: count }} />)}</div>
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600 dark:text-slate-300">{counts.map(([level, count]) => <span key={level} className="flex items-center gap-1.5"><SeverityMark severity={level} />{count} {levelName(level).toLowerCase()}</span>)}</p>

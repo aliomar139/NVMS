@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Pager from '../ui/Pager';
-import { FIELD, SEGMENT, SEGMENT_OFF, SEGMENT_ON } from '../ui/controls';
+import { FIELD, PRIMARY, SEGMENT, SEGMENT_OFF, SEGMENT_ON } from '../ui/controls';
 import { ENGINES, LAB_PORTS, PROFILES, targetsOf } from '../../utils/scanProfiles';
 
 const PAGE_SIZE = 8;
@@ -12,19 +12,25 @@ const GROUPS = [
   ['SSH', [22, 2222]],
 ];
 
-/** One stop on the way to launch. The line between stops fills as they are settled. */
-export const Step = ({ number, title, answer, done, last, children }) => (
+/** One stop on the way to launch. Only one is open; the others show their answer and open when pressed. */
+export const Step = ({ number, title, answer, open, done, last, next, onOpen, onNext, children }) => (
   <li className="relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-4 sm:gap-x-5">
     <div aria-hidden="true" className="flex flex-col items-center">
-      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-mono text-sm font-medium transition-colors ${done ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'border-2 border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{number}</span>
-      {!last && <span className={`w-0.5 flex-1 transition-colors ${done ? 'bg-slate-900 dark:bg-white' : 'bg-slate-200 dark:bg-slate-700'}`} />}
+      <span className={`mt-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full font-mono text-sm font-medium transition-colors ${done || open ? 'bg-primary text-white' : 'border-2 border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300'}`}>{done && !open ? <span className="material-symbols-outlined text-[18px]">check</span> : number}</span>
+      {!last && <span className={`mt-1.5 w-0.5 flex-1 transition-colors ${done && !open ? 'bg-primary' : 'bg-slate-200 dark:bg-slate-700'}`} />}
     </div>
-    <section aria-label={title} className={`min-w-0 ${last ? '' : 'pb-9'}`}>
-      <div className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{title}</h2>
-        {answer && <p className="text-sm tabular-nums text-slate-600 dark:text-slate-300">{answer}</p>}
+    <section aria-label={title} className={`min-w-0 ${last ? '' : 'pb-5'}`}>
+      <h2>
+        <button type="button" id={`step-${number}`} aria-expanded={open} aria-controls={`step-${number}-body`} onClick={onOpen} className={`flex min-h-11 w-full flex-wrap items-center gap-x-3 rounded-lg text-left ${open ? 'cursor-default' : 'group'}`}>
+          <span className="text-lg font-semibold text-slate-900 dark:text-white">{title}</span>
+          <span className="text-sm tabular-nums text-slate-600 dark:text-slate-300">{answer}</span>
+          {!open && <span className="ml-auto text-sm font-medium text-primary group-hover:underline">{done ? 'Change' : 'Choose'}</span>}
+        </button>
+      </h2>
+      <div id={`step-${number}-body`} hidden={!open} className="pb-3 pt-3">
+        {children}
+        {next && <button type="button" onClick={onNext} className={`${PRIMARY} mt-4`}>{next}</button>}
       </div>
-      {children}
     </section>
   </li>
 );

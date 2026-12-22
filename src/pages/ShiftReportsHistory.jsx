@@ -102,7 +102,7 @@ const ShiftReportsHistory = () => {
   let month = '';
   return (
     <div className="space-y-6 animate-fade-in">
-      <PageHeader title="Reports history" description={state === 'ready' && reports.length ? `${reports.length} ${reports.length === 1 ? 'report' : 'reports'} on file. ${waiting ? `${waiting} marked for review.` : 'None marked for review.'}` : 'Every shift report that was submitted.'}>
+      <PageHeader title="Past reports" description={state === 'ready' && reports.length ? `${reports.length} ${reports.length === 1 ? 'report' : 'reports'} on file. ${waiting ? `${waiting} marked for review.` : 'None marked for review.'}` : 'Every shift report that was submitted.'}>
         <Link to="/reports" className={PRIMARY}>Write a report</Link>
       </PageHeader>
 

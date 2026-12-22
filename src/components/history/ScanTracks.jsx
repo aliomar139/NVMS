@@ -10,7 +10,7 @@ const dayLabel = (value) => {
 };
 const ROW = 'grid grid-cols-[3.5rem_3.75rem_minmax(0,1fr)] sm:grid-cols-[6rem_6rem_minmax(0,1fr)]';
 const NODE = {
-  Completed: 'bg-slate-900 dark:bg-white text-white dark:text-slate-900',
+  Completed: 'bg-primary text-white',
   Failed: 'bg-red-600 text-white',
   Cancelled: 'border-2 border-slate-500 bg-white dark:border-slate-400 dark:bg-slate-900 text-slate-600 dark:text-slate-300',
   Scheduled: 'border-2 border-slate-500 bg-white dark:border-slate-400 dark:bg-slate-900 text-slate-600 dark:text-slate-300',

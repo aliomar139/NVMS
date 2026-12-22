@@ -123,7 +123,7 @@ const SystemHealthDrawer = ({ open, onClose }) => {
                   <EmptyState
                     icon="construction"
                     title="Toolchain status unavailable"
-                    description="Open Toolchain & Labs for setup details."
+                    description="Open Tools and labs for setup details."
                   />
                 ) : (
                   <div className="grid grid-cols-1 gap-2">

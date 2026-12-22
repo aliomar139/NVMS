@@ -41,6 +41,7 @@ const ScanConfiguration = () => {
   const [error, setError] = useState('');
   const [launched, setLaunched] = useState(null);
   const [result, setResult] = useState(null);
+  const [step, setStep] = useState(1);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -160,17 +161,22 @@ const ScanConfiguration = () => {
     }
   };
 
+  const goTo = (number) => {
+    setStep(number);
+    requestAnimationFrame(() => document.getElementById(`step-${number}`)?.focus({ preventScroll: true }));
+  };
+
   const engineLabel = ENGINES.find(({ id }) => id === engine).label;
 
   return (
     <div className="space-y-7 animate-fade-in">
-      <PageHeader title="Vulnerability scan" description="Pick a scanner, a check and the devices. The console lists every address before anything is sent." />
+      <PageHeader title="New scan" description="Three short choices. Nothing is sent until you press launch." />
       <MissingToolsNotice key={engine} requires={engine === 'web' ? ['zap-online', 'ffuf'] : ['nuclei']} />
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
         <ol>
-          <Step number={1} title="Scanner" done><EnginePicker engine={engine} onChange={chooseEngine} /></Step>
-          <Step number={2} title="Check" done><ProfilePicker engine={engine} value={scanType} onChange={setScanType} labApp={labApp} onLabApp={setLabApp} /></Step>
-          <Step number={3} title="Targets" last done={targets.length > 0} answer={devices.length > 0 ? `${selected.length} of ${devices.length} chosen` : null}>
+          <Step number={1} title="Scanner" answer={step === 1 ? null : engineLabel} done open={step === 1} onOpen={() => setStep(1)} next="Next: the check" onNext={() => goTo(2)}><EnginePicker engine={engine} onChange={chooseEngine} /></Step>
+          <Step number={2} title="Check" answer={step === 2 ? null : profile.label} done open={step === 2} onOpen={() => setStep(2)} next="Next: the devices" onNext={() => goTo(3)}><ProfilePicker engine={engine} value={scanType} onChange={setScanType} labApp={labApp} onLabApp={setLabApp} /></Step>
+          <Step number={3} title="Devices" last done={targets.length > 0} open={step === 3} onOpen={() => setStep(3)} answer={devices.length > 0 ? `${selected.length} of ${devices.length} chosen` : null}>
             <TargetPicker devices={devices} loading={state === 'loading'} failed={state === 'failed'} onRetry={load} selected={selected} onChange={setSelected} engine={engine} profile={profile} labApp={labApp} />
           </Step>
         </ol>

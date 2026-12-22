@@ -8,6 +8,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import ExportMenu from '../components/ui/ExportMenu';
 import PageHeader from '../components/ui/PageHeader';
+import ViewSwitch, { useView } from '../components/ui/ViewSwitch';
 import Pager from '../components/ui/Pager';
 import SeverityMark from '../components/ui/SeverityMark';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -24,7 +25,7 @@ const { canAccessFeature } = require('../shared/rbac');
 
 const API = 'http://localhost:5000/api/data';
 const DISCOVERY_FILTER_STORAGE_KEY = 'device_discovery_filters';
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 8;
 const ACTIVE = ['Running', 'Pending'];
 const FINISHED = ['Completed', 'Failed', 'Cancelled'];
 
@@ -140,7 +141,7 @@ const DeviceDiscovery = () => {
   const [cell, setCell] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
-  const inventoryRef = useRef(null);
+  const [view, setView] = useView(['map', 'list'], location.state?.focusAtRisk ? 'list' : 'map');
   const poll = useRef(null);
 
   const load = useCallback(async () => {
@@ -204,13 +205,6 @@ const DeviceDiscovery = () => {
     localStorage.setItem(DISCOVERY_FILTER_STORAGE_KEY, JSON.stringify(filters));
     setPage(1);
   }, [filters]);
-
-  // The overview sends people here to see the riskiest devices.
-  useEffect(() => {
-    if (!location.state?.focusAtRisk) return undefined;
-    const timer = setTimeout(() => inventoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
-    return () => clearTimeout(timer);
-  }, [location.state]);
 
   const devices = useMemo(() => {
     const newIds = computeNewDeviceIds(data.scans);
@@ -318,7 +312,7 @@ const DeviceDiscovery = () => {
   const visiblePage = Math.min(page, lastPage);
 
   const set = (change) => setFilters((now) => ({ ...now, ...change }));
-  const open = (device) => navigate(`/discovery/${device.id}`);
+  const open = (device) => navigate(`/discovery/${device.id}`, { state: { from: `/discovery?view=${view}`, fromLabel: 'devices' } });
   const exportRows = shown.map((device) => ({ ...device, vulnerabilities: data.findings.filter((finding) => finding.device_id?._id === device.id) }));
   const offline = devices.filter((device) => !device.online).length;
   const fresh = devices.filter((device) => device.isNew).length;
@@ -331,10 +325,12 @@ const DeviceDiscovery = () => {
   return (
     <div className="space-y-6 animate-fade-in">
       <BackLink />
-      <PageHeader title="Device discovery" description={lead} />
-      <MissingToolsNotice requires={['nmap']} />
+      <PageHeader title="Devices" description={lead}>
+        <ViewSwitch label="View" value={view} onChange={setView} options={[['map', 'Map and scan'], ['list', 'List', loadState === 'ready' ? devices.length : null]]} />
+      </PageHeader>
+      {view === 'map' && <MissingToolsNotice requires={['nmap']} />}
 
-      <section className={`${SURFACE} grid overflow-clip xl:grid-cols-[minmax(0,1fr)_21rem]`}>
+      {view === 'map' && <section className={`${SURFACE} grid overflow-clip xl:grid-cols-[minmax(0,1fr)_21rem]`}>
         <div className="min-w-0 p-4 sm:p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             {subnets.length > 6 ? (
@@ -420,9 +416,15 @@ const DeviceDiscovery = () => {
             )}
           </div>
         </div>
-      </section>
+      </section>}
 
-      <section ref={inventoryRef} className={`${SURFACE} scroll-mt-6`}>
+      {view === 'list' && running && (
+        <button type="button" onClick={() => setView('map')} className={`${SURFACE} flex min-h-12 w-full items-center gap-3 px-5 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60`}>
+          <span className="font-medium text-primary tabular-nums">{Math.round(progress)}%</span>Scanning <span className="font-mono">{running.target}</span><span className="ml-auto font-medium text-primary">Watch</span>
+        </button>
+      )}
+
+      {view === 'list' && <section className={SURFACE}>
         <header className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
           <h2 className="text-base font-medium text-slate-900 dark:text-white">Everything found so far</h2>
           <div className="flex flex-wrap items-center gap-2">
@@ -488,7 +490,7 @@ const DeviceDiscovery = () => {
             <Pager page={visiblePage} pageSize={PAGE_SIZE} total={shown.length} noun="devices" onPage={setPage} />
           </>
         )}
-      </section>
+      </section>}
 
       {deleting && (
         <ConfirmDialog title={deleting === 'all' ? 'Delete all devices?' : `Delete ${deleting.name}?`} confirmLabel={deleting === 'all' ? 'Delete all' : 'Delete device'} busyLabel="Deleting…" busy={busy} onConfirm={remove} onClose={() => setDeleting(null)}>

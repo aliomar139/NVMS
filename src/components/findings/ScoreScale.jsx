@@ -63,7 +63,7 @@ const ScoreScale = ({ findings, bin, currentId, onBin }) => {
   return (
     <div className="flex items-end gap-4 sm:gap-6">
       <div className="min-w-0 flex-1">
-        <div className="grid min-h-[7rem] grid-cols-[repeat(20,minmax(0,1fr))] items-stretch">
+        <div className="grid min-h-[5rem] grid-cols-[repeat(20,minmax(0,1fr))] items-stretch">
           {columns.map((items, index) => <React.Fragment key={index}>{column(index, items)}</React.Fragment>)}
         </div>
         <div aria-hidden="true" className="grid grid-cols-[repeat(20,minmax(0,1fr))] gap-x-0">
@@ -78,7 +78,7 @@ const ScoreScale = ({ findings, bin, currentId, onBin }) => {
       </div>
       {unscored.length > 0 && (
         <div className="w-14 shrink-0 sm:w-20">
-          <div className="min-h-[7rem] flex flex-col justify-end">{column(-1, unscored)}</div>
+          <div className="min-h-[5rem] flex flex-col justify-end">{column(-1, unscored)}</div>
           <span aria-hidden="true" className="block h-1.5 bg-slate-300 dark:bg-slate-600" />
           <span aria-hidden="true" className="mt-2 block text-xs font-medium text-slate-900 dark:text-white sm:text-sm">No score</span>
           <span aria-hidden="true" className="hidden text-xs text-slate-600 dark:text-slate-300 sm:block">not rated</span>

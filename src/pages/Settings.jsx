@@ -84,35 +84,24 @@ const Settings = () => {
   useEffect(() => { load(); }, [load]);
 
   const sections = [
-    ['you', 'You'], ['look', 'Appearance'], ['email', 'Email alerts'],
+    ['you', 'You'], ['email', 'Email alerts'],
     ...(isAdmin ? [['server', 'Mail server'], ['scans', 'Scans'], ['system', 'System']] : []),
     ...(canData ? [['data', 'Data']] : []),
   ];
   const ids = sections.map(([id]) => id).join();
 
-  // Mark the section being read in the index.
   useEffect(() => {
-    if (state !== 'ready') return undefined;
-    const scroller = page.current?.closest('main');
-    if (!scroller) return undefined;
-    const update = () => {
-      const top = scroller.getBoundingClientRect().top + 140;
-      const list = ids.split(',');
-      const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4 && scroller.scrollTop > 0;
-      setActive(atEnd ? list[list.length - 1] : list.filter((id) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= top).pop() || list[0]);
-    };
-    update();
-    scroller.addEventListener('scroll', update, { passive: true });
-    return () => scroller.removeEventListener('scroll', update);
-  }, [state, ids]);
-  useEffect(() => {
-    if (state === 'ready' && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  }, [state, location.hash]);
+    const asked = location.hash.slice(1);
+    setActive(ids.split(',').includes(asked) ? asked : 'you');
+  }, [location.hash, ids]);
+  const show = (id) => { setActive(id); window.history.replaceState(window.history.state, '', `#${id}`); };
+  const at = (id) => ({ id, open: active === id });
 
   const set = (group, change) => { setForm((now) => ({ ...now, [group]: { ...now[group], ...change } })); setProblems({}); };
   const changed = (group, ...keys) => keys.some((key) => form[group][key] !== saved[group][key]);
   const edits = Object.keys(form).flatMap((group) => Object.keys(form[group]).filter((key) => changed(group, key)).map((key) => `${group}.${key}`));
   const dirty = edits.length;
+  const unsaved = new Set(edits.map((edit) => ({ alerts: 'email', scan: 'scans', smtp: 'server', general: 'system', retention: 'system' }[edit.split('.')[0]])));
 
   useEffect(() => {
     if (!dirty) return undefined;
@@ -142,7 +131,8 @@ const Settings = () => {
     const found = check();
     setProblems(found);
     if (Object.keys(found).length) {
-      requestAnimationFrame(() => page.current.querySelector('[role=alert]')?.scrollIntoView({ block: 'center' }));
+      show(['targetRange', 'timeout', 'maxConcurrentScans'].some((key) => found[key]) ? 'scans' : 'server');
+      requestAnimationFrame(() => page.current.querySelector('section:not([hidden]) [role=alert]')?.scrollIntoView({ block: 'center' }));
       return;
     }
     setSaving(true);
@@ -247,19 +237,19 @@ const Settings = () => {
 
   return (
     <div ref={page} className="space-y-7 animate-fade-in">
-      <PageHeader title="Settings" description={isAdmin ? 'Your own preferences first, then what applies to everyone.' : 'Your own preferences.'} />
+      <PageHeader title="Preferences" description={isAdmin ? 'Your own preferences first, then what applies to everyone.' : 'Your own preferences.'} />
       {state === 'loading' && <div role="status" aria-label="Loading settings" className="grid gap-10 lg:grid-cols-[11rem_minmax(0,46rem)]"><div className="hidden h-60 animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/70 lg:block" /><div className="h-[32rem] animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/70" /></div>}
       {state === 'failed' && <p role="alert" className="text-sm text-slate-700 dark:text-slate-200">Your settings could not be loaded. <button type="button" onClick={load} className="min-h-10 font-medium text-primary underline underline-offset-2">Try again</button></p>}
       {state === 'ready' && (
         <div className="grid items-start gap-x-12 gap-y-6 lg:grid-cols-[11rem_minmax(0,46rem)]">
           <nav aria-label="Settings sections" className="-mx-1 flex overflow-x-auto lg:sticky lg:top-6 lg:mx-0 lg:block lg:border-l lg:border-slate-300 lg:dark:border-slate-700">
             {sections.map(([id, label]) => (
-              <a key={id} href={`#${id}`} onClick={(event) => { event.preventDefault(); document.getElementById(id).scrollIntoView(); window.history.replaceState(window.history.state, '', `#${id}`); }} aria-current={active === id ? 'true' : undefined} className={`flex min-h-10 shrink-0 items-center whitespace-nowrap px-3 text-sm transition-colors lg:-ml-px lg:border-l-2 lg:pl-4 ${active === id ? 'font-medium text-slate-900 dark:text-white lg:border-slate-900 lg:dark:border-white' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'}`}>{label}</a>
+              <a key={id} href={`#${id}`} onClick={(event) => { event.preventDefault(); show(id); }} aria-current={active === id ? 'true' : undefined} className={`flex min-h-10 shrink-0 items-center whitespace-nowrap px-3 text-sm transition-colors lg:-ml-px lg:border-l-2 lg:pl-4 ${active === id ? 'font-medium text-slate-900 dark:text-white lg:border-primary' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'}`}>{label}{unsaved.has(id) && <span className="ml-2 h-1.5 w-1.5 rounded-full bg-primary"><span className="sr-only">has unsaved changes</span></span>}</a>
             ))}
           </nav>
 
           <form onSubmit={save} noValidate className="min-w-0">
-            <Section id="you" title="You">
+            <Section {...at('you')} title="You">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0">
                   <p className="text-base font-medium text-slate-900 dark:text-white">{user.name}</p>
@@ -270,17 +260,16 @@ const Settings = () => {
               <dl className="mt-5 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
                 {[['Role', ROLE[user.role] || user.role], ['Signed in', session(user.last_session_at, 'Not recorded')], ['Time before that', session(user.previous_session_at, 'This is your first session')], ['Scanning tools', user.environment_setup_completed ? 'Set up' : user.environment_setup_required ? 'Setup needed' : 'Setup not finished']].map(([term, value]) => <div key={term}><dt className="text-slate-600 dark:text-slate-300">{term}</dt><dd className="mt-0.5 font-medium text-slate-900 dark:text-white">{value}</dd></div>)}
               </dl>
-            </Section>
-
-            <Section id="look" title="Appearance">
+              <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
               <Setting label="Theme" hint="Kept in this browser and applied at once.">
                 <div role="group" aria-label="Theme" className="inline-flex rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800">
                   {[[false, 'Light'], [true, 'Dark']].map(([dark, label]) => <button key={label} type="button" aria-pressed={darkMode === dark} onClick={() => darkMode !== dark && toggleDarkMode()} className={`${SEGMENT} px-5 ${darkMode === dark ? SEGMENT_ON : SEGMENT_OFF}`}>{label}</button>)}
                 </div>
               </Setting>
+              </div>
             </Section>
 
-            <Section id="email" title="Email alerts" text="Choose which scan results are worth an email to you.">
+            <Section {...at('email')} title="Email alerts" text="Choose which scan results are worth an email to you.">
               <MailRoute events={events} serverOk={mailReady} inbox={user.email} server={!isAdmin ? 'Managed by an administrator' : !smtp.enabled ? 'Set in the .env file' : mailReady ? smtp.host : 'Not finished yet'} />
               <Setting label="Send me emails" hint="Turns all of them on or off." changed={changed('alerts', 'emailNotificationsEnabled')}><Switch label="Send me emails" checked={alerts.emailNotificationsEnabled} onChange={(value) => set('alerts', { emailNotificationsEnabled: value })} /></Setting>
               {[['emailOnSuccess', 'A scan finished', 'It ran to the end without trouble.'], ['emailOnFailure', 'A scan failed', 'It stopped before the end.'], ['emailOnCriticalVuln', 'Something critical was found', 'The scan finished and has critical findings.']].map(([key, label, hint]) => (
@@ -290,7 +279,7 @@ const Settings = () => {
 
             {isAdmin && (
               <>
-                <Section id="server" title="Mail server" text="Where emails to everyone are sent from.">
+                <Section {...at('server')} title="Mail server" text="Where emails to everyone are sent from.">
                   <Setting label="Use my own server" hint="When off, the settings in the .env file are used." changed={changed('smtp', 'enabled')}><Switch label="Use my own server" checked={smtp.enabled} onChange={(value) => set('smtp', { enabled: value })} /></Setting>
                   {smtp.enabled && (
                     <>
@@ -310,14 +299,14 @@ const Settings = () => {
                   )}
                 </Section>
 
-                <Section id="scans" title="Scans" text="What Device discovery starts with.">
+                <Section {...at('scans')} title="Scans" text="What a new search for devices starts with.">
                   <Setting label="Network range" htmlFor="range" hint={size ? `${size.toLocaleString('en-US')} ${size === 1 ? 'address' : 'addresses'} in every scan` : 'A range such as 192.168.1.0/24'} changed={changed('scan', 'targetRange')} problem={problems.targetRange}><input id="range" value={scan.targetRange} onChange={(event) => set('scan', { targetRange: event.target.value })} className={`${FIELD} font-mono sm:w-72`} /></Setting>
                   <Setting label="Kind of scan" htmlFor="kind" changed={changed('scan', 'defaultScanType')}><select id="kind" value={scan.defaultScanType} onChange={(event) => set('scan', { defaultScanType: event.target.value })} className={`${FIELD} sm:w-72`}>{Object.entries(DEFAULT_SCANS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Setting>
                   <Setting label="Timeout in seconds" htmlFor="timeout" hint="Stored only. Scans do not use it yet." changed={changed('scan', 'timeout')} problem={problems.timeout}><input id="timeout" type="number" min="1" value={scan.timeout} onChange={(event) => set('scan', { timeout: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
                   <Setting label="Scans at the same time" htmlFor="parallel" hint="Stored only. Scans do not use it yet." changed={changed('scan', 'maxConcurrentScans')} problem={problems.maxConcurrentScans}><input id="parallel" type="number" min="1" value={scan.maxConcurrentScans} onChange={(event) => set('scan', { maxConcurrentScans: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
                 </Section>
 
-                <Section id="system" title="System">
+                <Section {...at('system')} title="System">
                   <Setting label="System name" htmlFor="system-name" hint="Stored only. The app does not show it yet." changed={changed('general', 'systemName')}><input id="system-name" value={general.systemName} onChange={(event) => set('general', { systemName: event.target.value })} className={`${FIELD} sm:w-72`} /></Setting>
                   <Setting label="Organization" htmlFor="organization" hint="Stored only. The app does not show it yet." changed={changed('general', 'organizationName')}><input id="organization" value={general.organizationName} onChange={(event) => set('general', { organizationName: event.target.value })} className={`${FIELD} sm:w-72`} /></Setting>
                   <Setting label="Keep scans for" htmlFor="retention" hint="Older scans are deleted by themselves, for everyone." changed={changed('retention', 'scanHistoryDays')}><select id="retention" value={retention.scanHistoryDays} onChange={(event) => set('retention', { scanHistoryDays: Number(event.target.value) })} className={`${FIELD} sm:w-72`}>{[[0, 'Forever'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [365, '1 year']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Setting>
@@ -326,7 +315,7 @@ const Settings = () => {
             )}
 
             {canData && (
-              <Section id="data" title="Data">
+              <Section {...at('data')} title="Data">
                 <Setting label="Download a backup" hint="People, devices, scans, findings and policies in one file. It holds password hashes, so store it somewhere private."><button type="button" disabled={Boolean(working)} onClick={download} className={SECONDARY}>{working === 'export' ? 'Preparing…' : 'Download'}</button></Setting>
                 <Setting label="Restore a backup" hint="Replaces everything here with what is in the file."><input ref={file} type="file" accept=".json" aria-label="Backup file" onChange={readBackup} className="hidden" /><button type="button" disabled={Boolean(working)} onClick={() => file.current.click()} className={SECONDARY}>Choose a file</button></Setting>
                 <Setting label="Delete all network data" hint="Devices, scans, findings and policies. Accounts, reports and settings stay."><button type="button" disabled={Boolean(working)} onClick={() => setWiping(true)} className={DANGER}>Delete all</button></Setting>

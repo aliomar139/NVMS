@@ -15,7 +15,7 @@ const { canAccessFeature } = require('../shared/rbac');
 
 const API = 'http://localhost:5000/api/data/scans';
 const STORE = 'scan_history_filters';
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 8;
 const STATUSES = ['Completed', 'Running', 'Pending', 'Failed', 'Cancelled'];
 const time = (scan) => new Date(scan.started_at || 0).getTime() || 0;
 const ORDERS = {
@@ -112,7 +112,7 @@ const ScansHistory = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <PageHeader title="Scans history" description="Every scan as a stop on its own track. Open one to see what it found.">
+      <PageHeader title="Scan history" description="Every scan as a stop on its own track. Open one to see what it found.">
         {scans.length > 0 && <button type="button" onClick={() => setClearing(true)} className={DANGER}>{isAdmin ? 'Delete all history' : 'Delete my scans'}</button>}
       </PageHeader>
 

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Lenis from 'lenis';
 import Header from './Header';
+import SectionTabs from './SectionTabs';
 import Sidebar from './Sidebar';
 
 const DESKTOP = '(min-width: 1024px)';
@@ -61,6 +62,7 @@ const Layout = () => {
         <Sidebar isOpen={isSidebarOpen} isMenuOpen={isMenuOpen} onCloseMenu={() => setIsMenuOpen(false)} />
         <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto overscroll-contain">
           <div ref={contentRef} className="px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] mx-auto w-full">
+            <SectionTabs />
             <Outlet />
           </div>
         </main>

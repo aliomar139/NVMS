@@ -16,7 +16,7 @@ import { timeAgo } from '../utils/timeAgo';
 const { canAccessFeature } = require('../shared/rbac');
 
 const API = 'http://localhost:5000/api/data/vulnerabilities';
-const PAGE_SIZE = 15;
+const PAGE_SIZE = 8;
 const WIDE = '(min-width: 1024px)';
 const START = { query: '', severity: 'All', status: 'Open', engine: 'All', category: 'All', bin: null };
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
@@ -186,7 +186,7 @@ const FindingsCenter = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <PageHeader title="Findings center" description={state === 'ready' ? sentence : 'Every problem your scans have found.'}>
+      <PageHeader title="Findings" description={state === 'ready' ? sentence : 'Every problem your scans have found.'}>
         <button type="button" aria-label="Refresh" title="Refresh" disabled={state === 'loading'} onClick={load} className={ICON_BUTTON}><span className="material-symbols-outlined text-[20px]">refresh</span></button>
         {canDelete && <button type="button" disabled={!findings.length} onClick={() => setClearing(true)} className={DANGER}>Delete all</button>}
         <Link to="/scans" className={PRIMARY}>Run a scan</Link>
@@ -228,11 +228,11 @@ const FindingsCenter = () => {
                 </select>
               </div>
             </div>
-            <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600 dark:text-slate-300">
+            {(filtered || notice) && <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600 dark:text-slate-300">
               <p>{plural(listed.length, 'finding', 'findings')}{filters.bin !== null ? `, ${binLabel(filters.bin)}` : ''}</p>
               {filtered && <button type="button" onClick={() => { setFilters(START); setPage(1); }} className="min-h-9 font-medium text-primary hover:underline">Clear filters</button>}
               {notice && <p role={notice.bad ? 'alert' : 'status'} className={notice.bad ? 'text-red-700 dark:text-red-400' : 'text-slate-900 dark:text-white'}>{notice.text}{notice.undo && <button type="button" disabled={busy} onClick={notice.undo} className="ml-2 min-h-9 font-medium text-primary hover:underline">Undo</button>}</p>}
-            </div>
+            </div>}
           </div>
 
           {!listed.length ? (

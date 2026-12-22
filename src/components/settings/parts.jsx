@@ -1,7 +1,7 @@
 import React from 'react';
 
-export const Section = ({ id, title, text, children }) => (
-  <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-6 border-t border-slate-200 py-8 first:border-0 first:pt-0 dark:border-slate-800">
+export const Section = ({ id, open, title, text, children }) => (
+  <section id={id} hidden={!open} aria-labelledby={`${id}-title`} className="pb-8">
     <h2 id={`${id}-title`} className="text-lg font-semibold text-slate-900 dark:text-white">{title}</h2>
     {text && <p className="mt-1 max-w-prose text-sm text-slate-600 dark:text-slate-300">{text}</p>}
     <div className="mt-5">{children}</div>

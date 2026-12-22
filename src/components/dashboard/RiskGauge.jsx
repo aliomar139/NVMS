@@ -47,7 +47,7 @@ const RiskGauge = ({ score, level, counts, violations, atRisk, deviceCount, onSe
           ))
           : <span className="flex-1 rounded-sm bg-slate-200 dark:bg-slate-800" />}
       </div>
-      <ul className="-mx-3 mt-2">
+      <ul className="-mx-3 mt-2 grid grid-cols-2 lg:grid-cols-1">
         {SEVERITIES.map((key) => (
           <li key={key}>
             <button type="button" className={row} onClick={() => onSeverity(LABEL[key])}>
@@ -57,7 +57,7 @@ const RiskGauge = ({ score, level, counts, violations, atRisk, deviceCount, onSe
           </li>
         ))}
       </ul>
-      <ul className="-mx-3 mt-2 border-t border-slate-200 dark:border-slate-800 pt-2">
+      <ul className="-mx-3 mt-2 grid border-t sm:grid-cols-2 lg:grid-cols-1 border-slate-200 dark:border-slate-800 pt-2">
         <li><button type="button" className={row} onClick={onAtRisk}>Devices at risk<span className={figure(atRisk)}>{known ? `${atRisk} of ${deviceCount}` : '–'}</span></button></li>
         <li><button type="button" className={row} onClick={onViolations}>Policy violations<span className={figure(violations)}>{known ? violations : '–'}</span></button></li>
       </ul>

@@ -144,7 +144,7 @@ const PolicyManagement = () => {
   return (
     <div className="space-y-6 animate-fade-in pb-6">
       <PageHeader
-        title="Policy management"
+        title="Policies"
         description={canEdit ? 'Each port is a gate in the wall. Allowed ones let traffic through, closed ones stop it.' : 'The port rules that apply to your devices. Only an administrator can change them.'}
       >
         {canEdit

@@ -24,8 +24,8 @@ const Shell = ({ title, status, children, footer }) => (
   </section>
 );
 
-const Screen = React.forwardRef(({ children, label }, ref) => (
-  <div ref={ref} data-lenis-prevent tabIndex={0} role="region" aria-label={label} className="mx-3 h-64 overflow-auto rounded-lg bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-200 focus-visible:outline-white lg:h-80">{children}</div>
+const Screen = React.forwardRef(({ children, label, empty = false }, ref) => (
+  <div ref={ref} data-lenis-prevent tabIndex={0} role="region" aria-label={label} className={`mx-3 ${empty ? 'h-24' : 'h-56'} overflow-auto rounded-lg bg-slate-900 p-4 dark:bg-slate-950 font-mono text-xs leading-6 text-slate-200 focus-visible:outline-white lg:h-64`}>{children}</div>
 ));
 
 const BUTTON = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors focus-visible:outline-white disabled:cursor-not-allowed';
@@ -76,7 +76,7 @@ const LaunchConsole = ({ running, queued, plan, targets, skipped, deviceCount, s
       footer={(
         <>
           {problem}
-          <button type="button" disabled={!ready || starting} onClick={onLaunch} className={`${BUTTON} ${ready ? 'bg-white text-slate-900 hover:bg-slate-200' : 'border border-slate-600 text-slate-300'}`}>
+          <button type="button" disabled={!ready || starting} onClick={onLaunch} className={`${BUTTON} ${ready ? 'bg-primary text-white hover:bg-primary/90' : 'border border-slate-600 text-slate-300'}`}>
             {starting ? 'Starting…' : 'Launch scan'}
           </button>
           <p className="mt-3 text-xs leading-relaxed text-slate-300">Only scan devices you own or have permission to test.</p>
@@ -86,7 +86,7 @@ const LaunchConsole = ({ running, queued, plan, targets, skipped, deviceCount, s
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 px-5 pb-4 text-sm">
         {plan.map(([term, value]) => <React.Fragment key={term}><dt className="text-slate-300">{term}</dt><dd className="font-medium">{value}</dd></React.Fragment>)}
       </dl>
-      <Screen ref={screen} label="Addresses this scan will contact">
+      <Screen ref={screen} label="Addresses this scan will contact" empty={!ready}>
         {ready ? (
           <ol>
             {targets.map((address, index) => <li key={address} className="flex gap-3"><span aria-hidden="true" className="w-6 shrink-0 text-right text-slate-400">{index + 1}</span><span className="break-all">{address}</span></li>)}

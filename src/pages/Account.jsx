@@ -11,7 +11,7 @@ const MAX_PHOTO = 1024 * 1024;
 
 // The areas printed on the pass, read from the same rules the server enforces.
 const AREAS = [
-  ['dashboard', 'Overview'], ['deviceDiscovery', 'Device discovery'], ['scanConfiguration', 'Vulnerability scans'],
+  ['dashboard', 'Overview'], ['deviceDiscovery', 'Devices'], ['scanConfiguration', 'Vulnerability scans'],
   ['findingsCenter', 'Findings'], ['shiftReports', 'Shift reports'], ['policyManage', 'Change policies'],
   ['userManagement', 'Manage people'], ['toolchain', 'Tools and labs'], ['systemSettings', 'System settings'],
 ];

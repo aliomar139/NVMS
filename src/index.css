@@ -7,28 +7,29 @@
 @tailwind utilities;
 
 :root {
-  --neutral-50: 250 250 251;
-  --neutral-100: 243 243 245;
-  --neutral-200: 228 228 231;
-  --neutral-300: 207 207 212;
-  --neutral-400: 102 102 109;
-  --neutral-500: 88 88 95;
-  --neutral-600: 72 72 79;
-  --neutral-700: 54 54 60;
-  --neutral-800: 38 38 42;
-  --neutral-900: 23 23 25;
-  --neutral-950: 15 15 16;
+  --neutral-50: 248 250 253;
+  --neutral-100: 240 244 250;
+  --neutral-200: 223 230 240;
+  --neutral-300: 199 209 224;
+  --neutral-400: 92 105 128;
+  --neutral-500: 78 92 116;
+  --neutral-600: 61 76 102;
+  --neutral-700: 42 58 86;
+  --neutral-800: 24 42 72;
+  --neutral-900: 14 30 58;
+  --neutral-950: 8 20 42;
   --accent-text: 9 93 184;
   color-scheme: light;
 }
 
 .dark {
-  --neutral-400: 165 165 171;
-  --neutral-500: 145 145 152;
-  --neutral-600: 78 78 85;
-  --neutral-700: 54 54 59;
-  --neutral-800: 35 35 38;
-  --neutral-900: 24 24 26;
+  --neutral-400: 160 174 197;
+  --neutral-500: 140 155 180;
+  --neutral-600: 66 84 114;
+  --neutral-700: 44 60 88;
+  --neutral-800: 28 42 66;
+  --neutral-900: 18 29 49;
+  --neutral-950: 9 17 32;
   --accent-text: 117 180 255;
   color-scheme: dark;
 }
@@ -190,4 +191,21 @@ main .fixed.inset-0 {
 @media (prefers-reduced-motion: reduce) {
   .gauge-sweep { animation: none; }
   .scan-pulse { display: none; }
+}
+
+/* While the overview is drawn into a PDF. The renderer measures text with an
+   inline image, which Tailwind turns into a block and so cuts every line, and
+   it restarts animations, which left the risk gauge almost empty. */
+.exporting img {
+  display: inline-block !important;
+}
+
+.exporting * {
+  animation: none !important;
+  transition: none !important;
+}
+
+.exporting .topology {
+  width: var(--map-width) !important;
+  margin-inline: auto;
 }

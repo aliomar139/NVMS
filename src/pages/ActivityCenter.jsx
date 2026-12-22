@@ -189,7 +189,7 @@ const ActivityCenter = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <PageHeader title="Activity center" description="Which days your network was scanned, and which days it was not." />
+      <PageHeader title="Scan calendar" description="Which days your network was scanned, and which days it was not." />
 
       {state === 'error' ? (
         <div className={SURFACE}><EmptyState icon="sync_problem" title="Activity could not be loaded" description="The server did not answer. Check that the backend is running." secondaryLabel="Try again" onSecondary={load} /></div>

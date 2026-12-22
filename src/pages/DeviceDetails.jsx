@@ -119,7 +119,7 @@ const DeviceDetails = () => {
     return (
       <div className={SURFACE}>
         {state === 'missing'
-          ? <EmptyState icon="device_unknown" title="Device not found" description="It may have been deleted, or it belongs to someone else." secondaryLabel="Back to device discovery" onSecondary={() => navigate('/discovery')} />
+          ? <EmptyState icon="device_unknown" title="Device not found" description="It may have been deleted, or it belongs to someone else." secondaryLabel="Back to devices" onSecondary={() => navigate('/discovery')} />
           : <EmptyState icon="sync_problem" title="The device could not be loaded" description="Check that the backend is running, then try again." secondaryLabel="Try again" onSecondary={() => { setState('loading'); load(); }} />}
       </div>
     );
@@ -134,7 +134,7 @@ const DeviceDetails = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <BackLink fallbackTo="/discovery" fallbackLabel="Device discovery" />
+      <BackLink fallbackTo="/discovery" fallbackLabel="devices" />
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">

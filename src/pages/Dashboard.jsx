@@ -13,8 +13,11 @@ import RecentScans from '../components/dashboard/RecentScans';
 import DeviceTable from '../components/dashboard/DeviceTable';
 import ComplianceWidget from '../components/dashboard/ComplianceWidget';
 import EmptyState from '../components/ui/EmptyState';
+import ViewSwitch, { useView } from '../components/ui/ViewSwitch';
 import { useScan } from '../context/ScanContext';
 const { breaksPolicy, isBlockingPolicy } = require('../shared/policyRules');
+
+const TOPICS = ['fix', 'exposure', 'scans', 'devices'];
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -29,6 +32,7 @@ const Dashboard = () => {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
+  const [topic, setTopic] = useView(TOPICS);
   const [view, setView] = useState(null); // map | list, or null to decide by size
   const { activeScans } = useScan();
   const hasActiveScans = (activeScans || []).length > 0;
@@ -300,7 +304,11 @@ const Dashboard = () => {
   ];
 
   const handleExportPdf = async () => {
-    setIsExporting(true);
+    setIsExporting(true); // shows every topic, so the file holds all of them
+    const root = document.documentElement;
+    root.style.setProperty('--map-width', `${document.querySelector('.topology')?.clientWidth || 0}px`);
+    root.classList.add('exporting');
+    await new Promise((resolve) => setTimeout(resolve, 100));
     
     // Find all ignored elements and forcefully hide them via the DOM
     const elementsToHide = document.querySelectorAll('[data-html2canvas-ignore="true"]');
@@ -317,7 +325,8 @@ const Dashboard = () => {
         filename:     `cyberguard_dashboard_report_${new Date().getTime()}.pdf`,
         image:        { type: 'jpeg', quality: 0.98 },
         html2canvas:  { scale: 2, useCORS: true },
-        jsPDF:        { unit: 'in', format: 'a3', orientation: 'landscape' }
+        jsPDF:        { unit: 'in', format: 'a3', orientation: 'landscape' },
+        pagebreak:    { mode: ['css', 'legacy'], avoid: '#dashboard-content > *' }
       };
 
       const html2pdf = (await import('html2pdf.js')).default;
@@ -329,6 +338,7 @@ const Dashboard = () => {
       elementsToHide.forEach((el, i) => {
         el.style.display = originalDisplays[i];
       });
+      root.classList.remove('exporting');
       setIsExporting(false);
     }
   };
@@ -351,6 +361,7 @@ const Dashboard = () => {
     : devicesAtRisk === 0
       ? `None of your ${devices.length} devices have open findings`
       : `${devicesAtRisk} of ${devices.length} devices have open findings. ${worst.hostname || worst.ip_address} is the worst.`;
+  const only = (id) => (topic === id || isExporting ? '' : 'hidden');
   const secondaryButton = 'inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-60';
 
   return (
@@ -433,20 +444,25 @@ const Dashboard = () => {
         )}
       </section>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+      <div data-html2canvas-ignore="true">
+        <ViewSwitch label="More about your network" value={topic} onChange={setTopic} options={[['fix', 'What to fix'], ['exposure', 'Exposure'], ['scans', 'Scans and tools'], ['devices', 'Devices', noData ? null : devices.length]]} />
+      </div>
+
+      <div className={`grid grid-cols-1 gap-6 xl:grid-cols-3 ${only('fix')}`}>
         <FindingsTimeline className="xl:col-span-2" findings={issues} scans={scans} loading={noData} />
         <FixFirst issues={issues} loading={noData} onFinding={openFinding} onAll={() => open('/findings')} />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-6 md:grid-cols-2 ${only('exposure')}`}>
         <ExposedServices devices={devices} policies={policies} loading={noData} onScan={() => open('/discovery')} />
         <ComplianceWidget refreshKey={refreshKey} />
-        <div className="grid min-w-0 md:col-span-2 xl:col-span-1"><RecentScans scans={scans} loading={noData} onAll={() => open('/scans-history')} onRun={() => navigate('/scans')} /></div>
       </div>
 
-      <div data-html2canvas-ignore="true"><DeviceTable refreshKey={refreshKey} /></div>
+      <div data-html2canvas-ignore="true" className={only('devices')}><DeviceTable refreshKey={refreshKey} /></div>
 
-      <div data-html2canvas-ignore="true">
+      <div className={`grid grid-cols-1 gap-6 lg:grid-cols-2 ${only('scans')}`}>
+        <RecentScans scans={scans} loading={noData} onAll={() => open('/scans-history')} onRun={() => navigate('/scans')} />
+        <div data-html2canvas-ignore="true" className="grid min-w-0">
         <Panel
           title="Tools and practice labs"
           description={hasActiveScans ? 'Checks are paused while a scan runs' : environment ? `${environment.readiness.ready} of ${environment.readiness.total} checks pass` : 'Checking'}
@@ -455,7 +471,7 @@ const Dashboard = () => {
           {environmentError ? (
             <p className="text-sm text-slate-600 dark:text-slate-400">Tool status could not be loaded. Refresh to try again.</p>
           ) : (
-            <ul className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
+            <ul className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
               {labItems.map((item) => (
                 <li key={item.label} className="flex items-start gap-2.5 text-sm">
                   <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${!environment ? 'bg-slate-300 dark:bg-slate-600' : item.ok ? 'bg-emerald-500' : 'bg-amber-500'}`} />
@@ -468,6 +484,7 @@ const Dashboard = () => {
             </ul>
           )}
         </Panel>
+        </div>
       </div>
     </div>
   );

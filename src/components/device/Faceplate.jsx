@@ -45,7 +45,7 @@ const Faceplate = ({ device, jacks, scanned, scanning, progress, selected, onSel
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${jack ? LIGHT[jack.level] : reading ? 'bg-[#75b4ff]' : 'bg-slate-600'}`} />
               </span>
               {/* the jack: a socket with its contacts, and a plug when in use */}
-              <span aria-hidden="true" className={`relative block h-10 w-full overflow-hidden rounded-[4px] border-2 bg-slate-950 ${active ? 'border-white' : jack ? 'border-slate-400' : 'border-slate-600'}`}>
+              <span aria-hidden="true" className={`relative block h-10 w-full overflow-hidden rounded-[4px] border-2 bg-slate-900 dark:bg-slate-950 ${active ? 'border-white' : jack ? 'border-slate-400' : 'border-slate-600'}`}>
                 <span className="absolute inset-x-1.5 top-0 flex justify-between">{[0, 1, 2, 3, 4, 5].map((pin) => <span key={pin} className={`h-1.5 w-px ${jack ? 'bg-slate-300' : 'bg-slate-600'}`} />)}</span>
                 {jack && <span className={`absolute inset-x-[22%] bottom-0 top-3 rounded-t-[3px] ${LIGHT[jack.level]}`}><span className="absolute inset-x-[30%] top-0 h-2 rounded-b-sm bg-slate-950/35" /></span>}
               </span>
@@ -57,7 +57,7 @@ const Faceplate = ({ device, jacks, scanned, scanning, progress, selected, onSel
               {jack ? (
                 <button type="button" aria-pressed={active} onClick={() => onSelect(active ? null : port)} aria-label={`Port ${port}, ${name}, open, ${jack.verdict}`} className="flex w-full flex-col items-center gap-1 rounded-md transition-transform hover:-translate-y-0.5 focus-visible:outline-white">{body}</button>
               ) : (
-                <span className="flex w-full flex-col items-center gap-1 opacity-60" title={scanned ? `Port ${port} was not open` : `Port ${port} has not been checked`}>{body}</span>
+                <span className="flex w-full flex-col items-center gap-1 opacity-90" title={scanned ? `Port ${port} was not open` : `Port ${port} has not been checked`}>{body}</span>
               )}
             </li>
           );

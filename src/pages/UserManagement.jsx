@@ -3,6 +3,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Dialog from '../components/ui/Dialog';
 import EmptyState from '../components/ui/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
+import ViewSwitch, { useView } from '../components/ui/ViewSwitch';
 import { Skeleton } from '../components/ui/Skeleton';
 import { FIELD, ICON_BUTTON, PRIMARY, SECONDARY, SURFACE } from '../components/ui/controls';
 import { useToast } from '../context/ToastContext';
@@ -21,7 +22,7 @@ const ROLES = [
 
 // Labels only. Who may do what is read from src/shared/rbac.js, the same file the server enforces.
 const DOORS = [
-  ['Look', [['dashboard', 'Overview'], ['deviceDetails', 'Devices'], ['scansHistory', 'Scan history'], ['findingsCenter', 'Findings'], ['auditLogs', 'Audit logs'], ['policyView', 'Port policies']]],
+  ['Look', [['dashboard', 'Overview'], ['deviceDetails', 'Devices'], ['scansHistory', 'Scan history'], ['findingsCenter', 'Findings'], ['auditLogs', 'Audit log'], ['policyView', 'Port policies']]],
   ['Work', [['deviceDiscovery', 'Discover devices'], ['scanConfiguration', 'Run vulnerability scans'], ['shiftReports', 'Write shift reports']]],
   ['Control', [['policyManage', 'Change port policies'], ['deviceMutation', 'Delete devices'], ['vulnerabilityDeleteAll', 'Delete all findings'], ['userManagement', 'Manage people'], ['toolchain', 'Start tools and labs'], ['systemSettings', 'Change system settings']]],
 ];
@@ -94,6 +95,7 @@ const UserManagement = () => {
   const [formError, setFormError] = useState('');
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'user' });
   const [open, setOpen] = useState({});
+  const [view, setView] = useView(['people', 'roles']);
   const me = JSON.parse(localStorage.getItem('user') || '{}');
 
   const load = useCallback(() => fetch(API)
@@ -160,15 +162,16 @@ const UserManagement = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <PageHeader title="User management" description="People stand under the role they hold. Read down a column to see which doors it opens.">
+      <PageHeader title="People" description={view === 'people' ? 'Everyone stands under the role they hold.' : 'Read down a column to see what a role can do.'}>
+        <ViewSwitch label="View" value={view} onChange={setView} options={[['people', 'People', state === 'ready' ? users.length : null], ['roles', 'What roles can do']]} />
         <button type="button" className={PRIMARY} onClick={() => { setFormError(''); setShowAdd(true); }}><span className="material-symbols-outlined text-[18px]">person_add</span>Add new user</button>
       </PageHeader>
 
-      {state === 'error' ? (
+      {view === 'people' && state === 'error' ? (
         <div className={SURFACE}><EmptyState icon="sync_problem" title="People could not be loaded" description="The server did not answer. Check that the backend is running." secondaryLabel="Try again" onSecondary={load} /></div>
       ) : (
         <div className={`${SURFACE} overflow-clip`}>
-          <div className={`grid grid-cols-1 ${columns}`}>
+          {view === 'people' && <div className={`grid grid-cols-1 ${columns}`}>
             <div className="flex flex-col gap-3 border-b border-slate-200 dark:border-slate-800 p-4 md:border-r">
               <div>
                 <label htmlFor="people-search" className="mb-1.5 block text-xs text-slate-500 dark:text-slate-400">Find a person</label>
@@ -207,24 +210,24 @@ const UserManagement = () => {
                 </section>
               );
             })}
-          </div>
+          </div>}
 
-          <table className="w-full table-fixed text-left text-sm">
+          {view === 'roles' && <table className="w-full table-fixed text-left text-sm">
             <caption className="sr-only">What each role can do</caption>
-            <colgroup><col className="w-[40%] md:w-52" />{lanes.map((lane) => <col key={lane.id} />)}</colgroup>
+            <colgroup><col className="w-[40%] md:w-52" />{ROLES.map((lane) => <col key={lane.id} />)}</colgroup>
             <thead>
-              <tr className="md:sr-only">
-                <th scope="col" className="px-4 pb-2 pt-5 text-xs font-medium text-slate-500 dark:text-slate-400">Can they</th>
-                {lanes.map((lane) => <th key={lane.id} scope="col" className="px-1 pb-2 pt-5 text-xs font-medium text-slate-500 dark:text-slate-400">{lane.name}</th>)}
+              <tr className="bg-slate-50 dark:bg-slate-800/40">
+                <th scope="col" className="px-4 py-3 text-xs font-medium text-slate-500 dark:text-slate-400">Can they</th>
+                {ROLES.map((lane) => <th key={lane.id} scope="col" className="px-1 py-3 text-sm font-medium text-slate-900 dark:text-white md:px-4">{lane.name}</th>)}
               </tr>
             </thead>
             {DOORS.map(([group, doors]) => (
               <tbody key={group} className="border-b border-slate-200 dark:border-slate-800 last:border-b-0">
-                <tr><th scope="rowgroup" colSpan={lanes.length + 1} className="px-4 pb-1 pt-4 text-xs font-medium text-slate-500 dark:text-slate-400">{group}</th></tr>
+                <tr><th scope="rowgroup" colSpan={ROLES.length + 1} className="px-4 pb-1 pt-4 text-xs font-medium text-slate-500 dark:text-slate-400">{group}</th></tr>
                 {doors.map(([feature, label]) => (
                   <tr key={feature} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <th scope="row" className="px-4 py-2 font-normal text-slate-700 dark:text-slate-200 md:border-r md:border-slate-200 md:dark:border-slate-800">{label}</th>
-                    {lanes.map((lane) => {
+                    {ROLES.map((lane) => {
                       const access = accessFor(feature, lane.id);
                       return (
                         <td key={lane.id} className="px-1 py-2 md:border-r md:border-slate-200 md:px-4 md:last:border-r-0 md:dark:border-slate-800">
@@ -237,10 +240,10 @@ const UserManagement = () => {
                     })}
                   </tr>
                 ))}
-                <tr aria-hidden="true"><td className="h-2 md:border-r md:border-slate-200 md:dark:border-slate-800" />{lanes.map((lane) => <td key={lane.id} className="md:border-r md:border-slate-200 md:last:border-r-0 md:dark:border-slate-800" />)}</tr>
+                <tr aria-hidden="true"><td className="h-2 md:border-r md:border-slate-200 md:dark:border-slate-800" />{ROLES.map((lane) => <td key={lane.id} className="md:border-r md:border-slate-200 md:last:border-r-0 md:dark:border-slate-800" />)}</tr>
               </tbody>
             ))}
-          </table>
+          </table>}
         </div>
       )}
 

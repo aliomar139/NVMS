@@ -1,22 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+import { pagesFor } from '../utils/navigation';
 const { canAccessFeature } = require('../shared/rbac');
-
-const STATIC_ACTIONS = [
-  { type: 'Page', icon: 'dashboard', label: 'Overview', keywords: 'dashboard', detail: 'Network posture and operations overview', path: '/dashboard', feature: 'dashboard' },
-  { type: 'Page', icon: 'wifi_tethering_error', label: 'Device discovery', detail: 'Discover and review network devices', path: '/discovery', feature: 'deviceDiscovery' },
-  { type: 'Action', icon: 'security', label: 'Run vulnerability scan', detail: 'Open scan configuration', path: '/scans', feature: 'scanConfiguration' },
-  { type: 'Page', icon: 'bug_report', label: 'Findings center', detail: 'Triage vulnerabilities and remediation status', path: '/findings', feature: 'findingsCenter' },
-  { type: 'Page', icon: 'history', label: 'Scan history', detail: 'Review completed and running scans', path: '/scans-history', feature: 'scansHistory' },
-  { type: 'Page', icon: 'gpp_maybe', label: 'Policy management', detail: 'View port and protocol rules', path: '/policies', feature: 'policyView' },
-  { type: 'Page', icon: 'content_cut', label: 'Audit logs', detail: 'Review permitted security events', path: '/logs', feature: 'auditLogs' },
-  { type: 'Page', icon: 'description', label: 'Submit report', detail: 'Create a shift or incident report', path: '/reports', feature: 'shiftReports' },
-  { type: 'Page', icon: 'history_edu', label: 'Reports history', detail: 'Review submitted reports', path: '/reports-history', feature: 'shiftReportsHistory' },
-  { type: 'Page', icon: 'construction', label: 'Toolchain & labs', detail: 'Scanner and lab readiness', path: '/toolchain', feature: 'toolchain' },
-  { type: 'Page', icon: 'monitor_heart', label: 'Activity center', detail: 'Operational timeline', path: '/activity', feature: 'activityCenter' },
-  { type: 'Page', icon: 'settings', label: 'Settings', detail: 'System preferences', path: '/settings', feature: 'settingsProfile' }
-];
 
 const CACHE_TTL_MS = 30000;
 let resourceCache = {
@@ -127,7 +113,7 @@ const CommandPalette = ({ open, onClose }) => {
 
   const results = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    const availableActions = STATIC_ACTIONS.filter(item => !item.feature || canAccessFeature(user, item.feature));
+    const availableActions = pagesFor(user).map((page) => ({ ...page, type: 'Page', keywords: page.words }));
     const availableResources = resources.filter(item => !item.feature || canAccessFeature(user, item.feature));
     const allItems = [...availableActions, ...availableResources];
 

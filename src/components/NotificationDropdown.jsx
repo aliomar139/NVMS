@@ -146,7 +146,7 @@ const NotificationDropdown = ({ onClose }) => {
           onClick={() => { navigate('/activity'); onClose(); }}
           className="px-4 py-3 border-t border-slate-100 dark:border-slate-700 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-primary dark:hover:text-primary cursor-pointer transition-colors"
         >
-          View activity center
+          View scan calendar
         </div>
       )}
     </div>

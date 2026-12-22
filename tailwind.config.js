@@ -1,5 +1,6 @@
-// Neutrals and the text accent are CSS variables (see src/index.css) so muted
-// text keeps a 4.5:1 contrast in both themes.
+// Neutrals lean navy, so the darkest step belongs with the blue. They and the
+// text accent are CSS variables (see src/index.css), so muted text keeps a
+// 4.5:1 contrast in both themes.
 const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
 
 const neutral = Object.fromEntries(
@@ -16,8 +17,8 @@ module.exports = {
       colors: {
         slate: neutral,
         primary: '#0b6bd0',
-        'background-light': '#f7f7f8',
-        'background-dark': '#141415',
+        'background-light': '#f5f8fc',
+        'background-dark': '#0c1526',
         // Severity is the only place these hues are used for fills.
         severity: {
           critical: '#d92d32',

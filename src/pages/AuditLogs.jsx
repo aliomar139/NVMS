@@ -7,7 +7,7 @@ import { clock, dayKey, monthShort, shortDate, weekdayName } from '../utils/date
 
 const API = 'http://localhost:5000/api/data';
 const AUDIT_FILTER_STORAGE_KEY = 'audit_logs_filter';
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 15;
 const FILTERS = ['All', 'Info', 'Warning', 'Error', 'Success'];
 
 const MARK = {
@@ -145,7 +145,7 @@ const AuditLogs = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <PageHeader title="Audit logs" description="A ledger of scans, devices, policies and sign-ins. Newest day first." />
+      <PageHeader title="Audit log" description="A ledger of scans, devices, policies and sign-ins. Newest day first." />
 
       <div className={`${SURFACE} overflow-clip`}>
         {state === 'loading' ? (

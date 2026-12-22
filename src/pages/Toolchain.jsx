@@ -156,7 +156,7 @@ const Toolchain = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <PageHeader title="Toolchain and labs" description="CyberGuard drives other security tools. Follow a line to see what each one gives you.">
+      <PageHeader title="Tools and labs" description="CyberGuard drives other security tools. Follow a line to see what each one gives you.">
         <button type="button" onClick={() => fetchStatus()} disabled={loading || !!actionLoading} className={SECONDARY}>
           <span className={`material-symbols-outlined text-[18px] ${loading ? 'animate-spin' : ''}`}>refresh</span>
           Check again
