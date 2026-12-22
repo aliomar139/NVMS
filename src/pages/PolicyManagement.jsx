@@ -1,473 +1,239 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import PolicyForm from '../components/policies/PolicyForm';
+import PortGate from '../components/policies/PortGate';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
-import SectionLabel from '../components/ui/SectionLabel';
+import PageHeader from '../components/ui/PageHeader';
+import { Skeleton } from '../components/ui/Skeleton';
+import { DANGER, FIELD, SURFACE } from '../components/ui/controls';
+import { useToast } from '../context/ToastContext';
+import { shortDate } from '../utils/dates';
 const { canManagePolicies } = require('../shared/rbac');
+const { isBlockingPolicy, policyMatchesPort, breaksPolicy } = require('../shared/policyRules');
 
-const PAGE_SIZE = 10;
+const API = 'http://localhost:5000/api/data';
 const POLICY_SEARCH_STORAGE_KEY = 'policy_management_search';
 
-// Render the audit stamp as "Action · Mon D, YYYY, h:mm AM" (e.g. "Modified · Jul 8, 2026, 2:30 PM").
-// Falls back to any legacy free-text string for records saved before timestamps were tracked.
-const formatLastModified = (policy) => {
-  const action = policy.last_action;
-  const ts = policy.last_modified_at;
-  if (ts) {
-    const date = new Date(ts);
-    if (!isNaN(date.getTime())) {
-      const formatted = new Intl.DateTimeFormat('en-US', {
-        month: 'short', day: 'numeric', year: 'numeric',
-        hour: '2-digit', minute: '2-digit'
-      }).format(date);
-      return `${action || 'Modified'} · ${formatted}`;
-    }
-  }
-  return policy.last_modified || '—';
-};
+const toView = (policy) => ({
+  id: policy._id,
+  policyId: policy.policy_id,
+  port: policy.port,
+  protocol: policy.protocol,
+  status: policy.status,
+  violation_risk_level: policy.violation_risk_level || 'High',
+  // Older records only have a free-text stamp.
+  changed: policy.last_modified_at ? `${policy.last_action || 'Modified'} ${shortDate(policy.last_modified_at)}` : policy.last_modified || '',
+  lastModified: policy.last_modified_at ? `${policy.last_action || 'Modified'} ${new Date(policy.last_modified_at).toLocaleString()}` : policy.last_modified || '',
+});
 
-const buildPageList = (current, total) => {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const pages = [1];
-  const left = Math.max(2, current - 1);
-  const right = Math.min(total - 1, current + 1);
-  if (left > 2) pages.push('…');
-  for (let i = left; i <= right; i++) pages.push(i);
-  if (right < total - 1) pages.push('…');
-  pages.push(total);
-  return pages;
-};
+/** Devices this rule is about: the offenders of a closed port, the users of an open one. */
+const devicesFor = (policy, devices) => (isBlockingPolicy(policy)
+  ? devices.filter((device) => breaksPolicy(device, policy))
+  : devices.filter((device) => (device.open_ports || []).some((port) => policyMatchesPort(policy, port))));
 
 const PolicyManagement = () => {
-  const [policies, setPolicies] = useState([]);
-  const [editingPolicy, setEditingPolicy] = useState(null);
-  const [policyToDelete, setPolicyToDelete] = useState(null);
-  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
-  const [isDeletingAll, setIsDeletingAll] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(localStorage.getItem(POLICY_SEARCH_STORAGE_KEY) || '');
-  const [currentPage, setCurrentPage] = useState(1);
-  const formRef = useRef(null);
+  const { showToast } = useToast();
   const location = useLocation();
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-  const canEditPolicies = canManagePolicies(user);
-
-  const handleEditClick = (policy) => {
-    setEditingPolicy(policy);
-    setTimeout(() => {
-      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 50);
-  };
-
+  const [policies, setPolicies] = useState([]);
+  const [devices, setDevices] = useState([]);
+  const [state, setState] = useState('loading');
+  const [editingPolicy, setEditingPolicy] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [searchQuery, setSearchQuery] = useState(localStorage.getItem(POLICY_SEARCH_STORAGE_KEY) || '');
+  const formRef = useRef(null);
+  const canEdit = canManagePolicies(JSON.parse(localStorage.getItem('user') || '{}'));
 
-  const fetchPolicies = () => {
-    fetch('http://localhost:5000/api/data/policies')
-      .then(res => res.json())
-      .then(data => {
-        setPolicies(data.map(p => ({
-          id: p._id,
-          policyId: p.policy_id,
-          port: p.port,
-          protocol: p.protocol,
-          status: p.status,
-          violation_risk_level: p.violation_risk_level || 'High',
-          lastModified: formatLastModified(p),
-          fromDb: true
-        })));
-      })
-      .catch(console.error);
-  };
+  const fetchPolicies = useCallback(() => fetch(`${API}/policies`)
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Policies failed'))))
+    .then((list) => { setPolicies(list.map(toView)); setState('ready'); })
+    .catch((error) => { console.error(error); setState((now) => (now === 'ready' ? now : 'error')); }), []);
 
   useEffect(() => {
     fetchPolicies();
-  }, []);
+    fetch(`${API}/devices`).then((res) => (res.ok ? res.json() : [])).then((list) => setDevices(Array.isArray(list) ? list : [])).catch(console.error);
+  }, [fetchPolicies]);
+  useEffect(() => { localStorage.setItem(POLICY_SEARCH_STORAGE_KEY, searchQuery); }, [searchQuery]);
 
-  const handleAddPolicy = async (newPolicyData) => {
-    setErrorMessage(null);
-
-    try {
-      // policy_id is assigned by the backend (sequential, collision-free).
-      const res = await fetch('http://localhost:5000/api/data/policies', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          port: newPolicyData.port,
-          protocol: newPolicyData.protocol,
-          status: newPolicyData.status,
-          violation_risk_level: newPolicyData.violation_risk_level || 'High'
-        })
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json();
-        setErrorMessage(errorData.error || 'Failed to add policy');
-        return false;
-      }
-
-      fetchPolicies();
-      return true;
-    } catch (error) {
-      console.error(error);
-      setErrorMessage('Network error');
-      return false;
-    }
-  };
-
-  const handleUpdatePolicy = async (id, updatedData) => {
-    setErrorMessage(null);
-    try {
-      const res = await fetch(`http://localhost:5000/api/data/policies/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          port: updatedData.port,
-          protocol: updatedData.protocol,
-          status: updatedData.status,
-          violation_risk_level: updatedData.violation_risk_level || 'High'
-        })
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json();
-        setErrorMessage(errorData.error || 'Failed to update policy');
-        return false;
-      }
-
-      setEditingPolicy(null);
-      fetchPolicies();
-      return true;
-    } catch (error) {
-      console.error(error);
-      setErrorMessage('Network error');
-      return false;
-    }
-  };
-
-  const confirmDeletePolicy = () => {
-    if(!policyToDelete) return;
-
-    fetch(`http://localhost:5000/api/data/policies/${policyToDelete.id}`, {
-      method: 'DELETE'
-    })
-    .then(res => {
-      if(res.ok) {
-        setPolicyToDelete(null);
-        fetchPolicies();
-      }
-    })
-    .catch(console.error);
-  };
-
-  const handleDeleteAllPolicies = async () => {
-    setIsDeletingAll(true);
-    try {
-      const res = await fetch('http://localhost:5000/api/data/policies', { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete all policies');
-      setPolicies([]);
-      setShowDeleteAllModal(false);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsDeletingAll(false);
-    }
-  };
-
-  // Persist search query
+  // Other pages link to one rule with #policy-<id>.
   useEffect(() => {
-    localStorage.setItem(POLICY_SEARCH_STORAGE_KEY, searchQuery);
-  }, [searchQuery]);
-
-  // Deep-link scroll/highlight to a specific policy row via location hash
-  useEffect(() => {
-    if (location.hash && policies.length > 0) {
-      const targetId = location.hash.replace('#', '');
-      const el = document.getElementById(targetId);
-      if (el) {
-        setTimeout(() => {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          el.classList.add('bg-slate-50', 'dark:bg-slate-900/30', 'transition', 'duration-500');
-          setTimeout(() => {
-            if (el) el.classList.remove('bg-slate-50', 'dark:bg-slate-900/30', 'transition', 'duration-500');
-          }, 3000);
-        }, 100);
-      }
-    }
+    if (!location.hash || !policies.length) return undefined;
+    const row = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (!row) return undefined;
+    const marks = ['bg-primary/10'];
+    const start = setTimeout(() => { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); row.classList.add(...marks); }, 100);
+    const stop = setTimeout(() => row.classList.remove(...marks), 3000);
+    return () => { clearTimeout(start); clearTimeout(stop); row.classList.remove(...marks); };
   }, [location.hash, policies]);
 
-  const getStatusBadge = (status) => {
-    const statusClasses = {
-      'Allowed': 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400',
-      'Closed': 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
-      'Allowed (VPN Only)': 'bg-primary/10 text-primary'
-    };
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium ${statusClasses[status] || statusClasses['Allowed']}`}>
-        {status}
-      </span>
-    );
+  const save = async (url, method, data, fallback) => {
+    setErrorMessage(null);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ port: data.port, protocol: data.protocol, status: data.status, violation_risk_level: data.violation_risk_level || 'High' }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setErrorMessage(body.error || fallback);
+        return false;
+      }
+      setEditingPolicy(null);
+      setDraft(null);
+      await fetchPolicies();
+      showToast({ type: 'success', message: `Port ${data.port} is now ${data.status === 'Closed' ? 'closed' : 'allowed'}.` });
+      return true;
+    } catch (error) {
+      console.error(error);
+      setErrorMessage('The server could not be reached. The policy was not saved.');
+      return false;
+    }
   };
 
-  const getRiskBadge = (risk) => {
-    const classes = {
-      'Critical': 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
-      'High':     'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400',
-      'Medium':   'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-500',
-      'Low':      'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
-    };
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium ${classes[risk] || classes['High']}`}>
-        {risk || 'High'}
-      </span>
-    );
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/policies${deleting === 'all' ? '' : `/${deleting.id}`}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed');
+      if (deleting === 'all' || editingPolicy?.id === deleting.id) setEditingPolicy(null);
+      setDeleting(null);
+      await fetchPolicies();
+    } catch (error) {
+      console.error(error);
+      showToast({ type: 'error', message: 'Nothing was deleted. The server refused or did not answer.' });
+    } finally { setBusy(false); }
   };
 
-  const filteredPolicies = policies.filter(policy =>
-    policy.policyId?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    policy.port?.toString().includes(searchQuery) ||
-    policy.protocol?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const openForm = (setter) => (value) => {
+    setErrorMessage(null);
+    setEditingPolicy(null);
+    setDraft(null);
+    setter(value);
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      formRef.current?.querySelector('input')?.focus({ preventScroll: true });
+    }, 50);
+  };
 
-  const totalPages = Math.max(1, Math.ceil(filteredPolicies.length / PAGE_SIZE));
-  const pageItems = filteredPolicies.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const pageStart = filteredPolicies.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
-  const pageEnd = Math.min(currentPage * PAGE_SIZE, filteredPolicies.length);
+  const gates = useMemo(() => policies
+    .map((policy) => ({ policy, closed: isBlockingPolicy(policy), devices: devicesFor(policy, devices) }))
+    .sort((a, b) => (b.closed && b.devices.length > 0) - (a.closed && a.devices.length > 0) || a.policy.port - b.policy.port), [policies, devices]);
 
-  useEffect(() => { setCurrentPage(1); }, [searchQuery]);
-  useEffect(() => { setCurrentPage((p) => Math.min(p, totalPages)); }, [totalPages]);
+  const text = searchQuery.trim().toLowerCase();
+  const shown = gates.filter(({ policy }) => !text || `${policy.policyId} ${policy.port} ${policy.protocol}`.toLowerCase().includes(text));
+
+  // Ports that are open on the network and that no rule mentions.
+  const unruled = useMemo(() => {
+    const found = new Map();
+    devices.forEach((device) => (device.open_ports || []).forEach((port) => {
+      if (policies.some((policy) => policyMatchesPort(policy, port))) return;
+      const number = parseInt(port.port, 10);
+      if (!found.has(number)) found.set(number, { port: number, service: port.service, protocol: (port.protocol || 'tcp').toUpperCase(), devices: new Set() });
+      found.get(number).devices.add(device._id);
+    }));
+    return [...found.values()].sort((a, b) => b.devices.size - a.devices.size || a.port - b.port);
+  }, [devices, policies]);
+
+  const broken = gates.filter((gate) => gate.closed && gate.devices.length);
+  const offenders = new Set(broken.flatMap((gate) => gate.devices.map((device) => device._id))).size;
 
   return (
-    <div className="space-y-8 animate-fade-in relative pb-10">
-      <div className="flex flex-wrap justify-between items-start gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400 mb-2">
-            <span>Settings</span>
-            <span>/</span>
-            <span className="text-slate-900 dark:text-white font-medium">Policy management</span>
-          </div>
-          <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
-            Policy management
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 text-sm max-w-2xl leading-relaxed mt-2">
-            {canEditPolicies
-              ? 'Set which ports may be open on your network. Scans report anything that breaks these rules.'
-              : 'Review the network access rules and port security protocols that apply to your environment.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {!canEditPolicies && (
-            <span className="inline-flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-              <span className="material-symbols-outlined text-[18px]">visibility</span>
-              Read only
-            </span>
-          )}
-          {canEditPolicies && (
-            <button
-              onClick={() => setShowDeleteAllModal(true)}
-              disabled={policies.length === 0}
-              className="inline-flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
-              Delete all policies
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="space-y-6 animate-fade-in pb-6">
+      <PageHeader
+        title="Policy management"
+        description={canEdit ? 'Each port is a gate in the wall. Allowed ones let traffic through, closed ones stop it.' : 'The port rules that apply to your devices. Only an administrator can change them.'}
+      >
+        {canEdit
+          ? <button type="button" className={DANGER} disabled={!policies.length} onClick={() => setDeleting('all')}>Delete all policies</button>
+          : <span className="inline-flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"><span className="material-symbols-outlined text-[18px]">visibility</span>Read only</span>}
+      </PageHeader>
 
-      {canEditPolicies && (
-        <section className="space-y-4">
-          <SectionLabel>Define policy</SectionLabel>
-          <div ref={formRef}>
-            {errorMessage && (
-              <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-200 dark:border-red-800/50 text-red-600 dark:text-red-400 flex items-center gap-3 animate-fade-in shadow-sm">
-                <span className="material-symbols-outlined shrink-0 text-xl">error</span>
-                <p className="text-sm font-medium">{errorMessage}</p>
-              </div>
-            )}
-            <PolicyForm
-              onAddPolicy={handleAddPolicy}
-              onUpdatePolicy={handleUpdatePolicy}
-              editingPolicy={editingPolicy}
-              onCancelEdit={() => {
-                setEditingPolicy(null);
-                setErrorMessage(null);
-              }}
-            />
-          </div>
+      {canEdit && (
+        <section ref={formRef} className={`${SURFACE} p-5 sm:p-6 ${editingPolicy ? '!border-primary' : ''}`}>
+          <h2 className="mb-4 text-base font-medium text-slate-900 dark:text-white">{editingPolicy ? `Change policy ${editingPolicy.policyId}` : 'Write a rule'}</h2>
+          <PolicyForm
+            onAddPolicy={(data) => save(`${API}/policies`, 'POST', data, 'The policy could not be added.')}
+            onUpdatePolicy={(id, data) => save(`${API}/policies/${id}`, 'PUT', data, 'The policy could not be updated.')}
+            editingPolicy={editingPolicy}
+            draft={draft}
+            onCancelEdit={() => { setEditingPolicy(null); setDraft(null); setErrorMessage(null); }}
+            countAffected={(form) => devicesFor(form, devices).length}
+          />
+          {errorMessage && <p role="alert" className="mt-4 flex items-center gap-2 text-sm text-red-700 dark:text-red-400"><span className="material-symbols-outlined text-[18px]">error</span>{errorMessage}</p>}
         </section>
       )}
 
-      <section className="space-y-4">
-        <SectionLabel>Existing policies</SectionLabel>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
-          <div className="p-6 border-b border-slate-200 dark:border-slate-700/60 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
-            <h2 className="text-slate-900 dark:text-white text-lg font-semibold">Active policies</h2>
-            <div className="relative w-full sm:w-64">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 text-lg pointer-events-none">search</span>
-              <input
-                type="text"
-                placeholder="Search ID, port or protocol"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm h-10 pl-10 pr-3 focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-shadow"
-              />
-            </div>
+      <section className={`${SURFACE} overflow-hidden`}>
+        <header className="flex flex-col gap-4 border-b border-slate-200 dark:border-slate-800 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div>
+            <h2 className="text-base font-medium text-slate-900 dark:text-white">
+              {state !== 'ready' || !policies.length ? 'The wall' : offenders ? `${offenders} ${offenders === 1 ? 'device is' : 'devices are'} pushing against closed ports` : 'Nothing is breaking a rule'}
+            </h2>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Each square is a device with that port open. Based on the latest port scan of each device.</p>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left whitespace-nowrap">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60">
-                <tr>
-                  <th className="px-4 py-3 text-xs font-medium text-slate-400">ID</th>
-                  <th className="px-4 py-3 text-xs font-medium text-slate-400">Port</th>
-                  <th className="px-4 py-3 text-xs font-medium text-slate-400">Protocol</th>
-                  <th className="px-4 py-3 text-xs font-medium text-slate-400">Status</th>
-                  <th className="px-4 py-3 text-xs font-medium text-slate-400">Violation risk</th>
-                  <th className="px-4 py-3 text-xs font-medium text-slate-400">Last modified</th>
-                  {canEditPolicies && <th className="px-4 py-3 text-xs font-medium text-slate-400 text-right">Actions</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                {pageItems.map((policy) => (
-                  <tr id={`policy-${(policy.policyId || '').replace('#', '')}`} key={policy.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className={`px-4 py-3 text-sm font-medium text-slate-400 ${policy.fromDb ? 'underline decoration-primary' : ''}`}>
-                      {policy.policyId}
-                    </td>
-                    <td className={`px-4 py-3 text-sm font-semibold text-slate-900 dark:text-white tabular-nums ${policy.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`}>
-                      {policy.port}
-                    </td>
-                    <td className={`px-4 py-3 text-sm text-slate-600 dark:text-slate-400 ${policy.fromDb ? 'underline decoration-primary' : ''}`}>
-                      {policy.protocol}
-                    </td>
-                    <td className="px-4 py-3">{getStatusBadge(policy.status)}</td>
-                    <td className="px-4 py-3">{getRiskBadge(policy.violation_risk_level)}</td>
-                    <td className="px-4 py-3 text-sm text-slate-500 dark:text-slate-400 tabular-nums">{policy.lastModified}</td>
-                    {canEditPolicies && (
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-2">
-                          <button
-                            onClick={() => handleEditClick(policy)}
-                            className="p-2 text-slate-400 hover:text-amber-500 transition-colors"
-                            aria-label="Edit"
-                          >
-                            <span className="material-symbols-outlined text-lg">edit</span>
-                          </button>
-                          <button
-                            onClick={() => setPolicyToDelete(policy)}
-                            className="p-2 text-slate-400 hover:text-red-500 transition-colors"
-                            aria-label="Delete"
-                          >
-                            <span className="material-symbols-outlined text-lg">delete</span>
-                          </button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-                {filteredPolicies.length === 0 && (
-                  <tr>
-                    <td colSpan={canEditPolicies ? 7 : 6}>
-                      <EmptyState
-                        icon={policies.length === 0 ? 'rule' : 'manage_search'}
-                        title={policies.length === 0 ? 'No active policies yet' : 'No policies match this search'}
-                        description={policies.length === 0 ? (canEditPolicies ? 'Use the policy form above to define the first network access rule.' : 'No policies have been defined yet.') : 'Try searching by policy ID, port, or protocol.'}
-                        secondaryLabel={policies.length > 0 ? 'Clear Search' : undefined}
-                        onSecondary={policies.length > 0 ? () => setSearchQuery('') : undefined}
-                      />
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          {filteredPolicies.length > 0 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Showing <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{filteredPolicies.length}</span> policies
-              </p>
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1} aria-label="Previous page" className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                  <span className="material-symbols-outlined text-[20px]">chevron_left</span>
-                </button>
-                {buildPageList(currentPage, totalPages).map((page, i) => page === '…' ? (
-                  <span key={`gap-${i}`} className="w-9 text-center text-sm text-slate-400 dark:text-slate-500 select-none">…</span>
-                ) : (
-                  <button key={page} type="button" onClick={() => setCurrentPage(page)} aria-current={currentPage === page ? 'page' : undefined} className={`h-9 min-w-9 px-2 rounded-lg text-sm font-medium tabular-nums transition-colors ${currentPage === page ? 'bg-primary text-white shadow-sm ' : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'}`}>{page}</button>
-                ))}
-                <button type="button" onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} aria-label="Next page" className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                  <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-                </button>
-              </div>
+          <input type="search" aria-label="Search policies" placeholder="Search ID, port or protocol" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} className={`${FIELD} sm:w-60`} />
+        </header>
+        {state === 'loading' ? (
+          <div className="space-y-4 p-6">{[1, 2, 3, 4].map((row) => <Skeleton key={row} className="h-14" />)}</div>
+        ) : state === 'error' ? (
+          <EmptyState icon="sync_problem" title="Policies could not be loaded" description="The server did not answer. Check that the backend is running." secondaryLabel="Try again" onSecondary={() => { setState('loading'); fetchPolicies(); }} />
+        ) : !shown.length ? (
+          <EmptyState
+            icon={policies.length ? 'search_off' : 'door_open'}
+            title={policies.length ? 'No policies match this search' : 'There is no wall yet'}
+            description={policies.length ? 'Try another ID, port or protocol.' : canEdit ? 'Every port is open to everyone until you write the first rule above.' : 'No policies have been defined yet.'}
+            secondaryLabel={policies.length ? 'Clear search' : undefined}
+            onSecondary={() => setSearchQuery('')}
+          />
+        ) : (
+          <>
+            <div aria-hidden="true" className="hidden grid-cols-[8.5rem_minmax(0,1fr)_minmax(0,15rem)_auto] gap-x-4 px-6 text-xs text-slate-500 dark:text-slate-400 lg:grid">
+              <span />
+              <span className="relative flex h-9 items-center justify-between"><span>Devices with the port open</span><span className="absolute bottom-0 left-1/2 top-0 w-3 -translate-x-1/2 bg-slate-200 dark:bg-slate-700" /><span>Gets through</span></span>
+              <span /><span className="w-20" />
             </div>
-          )}
-        </div>
+            <ul>{shown.map((gate) => <PortGate key={gate.policy.id} {...gate} canEdit={canEdit} onEdit={openForm(setEditingPolicy)} onDelete={setDeleting} />)}</ul>
+          </>
+        )}
       </section>
 
-      {policyToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-slate-200 dark:border-slate-700">
-            <div className="flex flex-col items-center text-center gap-4">
-              <div className="size-16 rounded-full bg-red-500/10 flex items-center justify-center text-red-500 mb-2">
-                <span className="material-symbols-outlined text-3xl">warning</span>
-              </div>
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Confirm deletion</h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Are you sure you want to permanently delete policy <strong className="text-slate-900 dark:text-white">{policyToDelete.policyId}</strong> (Port {policyToDelete.port})? This action cannot be undone.
-              </p>
-
-              <div className="flex gap-3 w-full mt-4">
-                <button
-                  onClick={() => setPolicyToDelete(null)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={confirmDeletePolicy}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-red-500 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-red-600 transition-colors shadow-sm "
-                >
-                  Yes, Delete
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {state === 'ready' && unruled.length > 0 && (
+        <section className={`${SURFACE} p-5 sm:p-6`}>
+          <h2 className="text-base font-medium text-slate-900 dark:text-white">Open ports with no rule</h2>
+          <p className="mb-4 mt-0.5 text-sm text-slate-500 dark:text-slate-400">These are open somewhere on your network and nothing says whether they should be.</p>
+          <ul className="flex flex-wrap gap-2">
+            {unruled.map((item) => {
+              const body = <><span className="font-mono text-base font-medium text-slate-900 dark:text-white">{item.port}</span><span className="text-xs text-slate-500 dark:text-slate-400">{item.service && item.service !== 'unknown' ? item.service : item.protocol}, {item.devices.size} {item.devices.size === 1 ? 'device' : 'devices'}</span></>;
+              const style = 'flex min-h-11 items-center gap-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 px-3.5';
+              return (
+                <li key={item.port}>
+                  {canEdit
+                    ? <button type="button" onClick={() => openForm(setDraft)({ port: item.port, protocol: item.protocol, status: 'Closed', violation_risk_level: 'High' })} title={`Write a rule for port ${item.port}`} className={`${style} transition-colors hover:border-solid hover:border-primary hover:bg-primary/5`}>{body}</button>
+                    : <span className={style}>{body}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
-      {/* Delete All Policies Modal */}
-      {showDeleteAllModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-slate-200 dark:border-slate-700">
-            <div className="flex flex-col items-center text-center gap-4">
-              <div className="size-16 rounded-full bg-red-500/10 flex items-center justify-center text-red-500 mb-2">
-                <span className="material-symbols-outlined text-3xl">delete_forever</span>
-              </div>
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Delete all policies?</h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                This will permanently remove <strong className="text-slate-900 dark:text-white">all {policies.length} policies</strong> and their associated policy-violation alerts from the database. This action <strong className="text-red-500">cannot be undone</strong>.
-              </p>
-
-              <div className="flex gap-3 w-full mt-4">
-                <button
-                  onClick={() => setShowDeleteAllModal(false)}
-                  disabled={isDeletingAll}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleDeleteAllPolicies}
-                  disabled={isDeletingAll}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-red-500 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-red-600 transition-colors shadow-sm disabled:opacity-50"
-                >
-                  {isDeletingAll ? (
-                    <><span className="material-symbols-outlined text-[16px] animate-spin">autorenew</span> Deleting...</>
-                  ) : (
-                    'Delete all'
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {deleting && (
+        <ConfirmDialog
+          title={deleting === 'all' ? 'Delete all policies?' : `Delete the rule for port ${deleting.port}?`}
+          confirmLabel={deleting === 'all' ? 'Delete all' : 'Delete policy'}
+          busyLabel="Deleting…"
+          busy={busy}
+          onConfirm={remove}
+          onClose={() => setDeleting(null)}
+        >
+          {deleting === 'all'
+            ? `All ${policies.length} policies and the alerts they raised will be removed. This cannot be undone.`
+            : `Policy ${deleting.policyId} will be removed and port ${deleting.port} will no longer be checked. This cannot be undone.`}
+        </ConfirmDialog>
       )}
     </div>
   );

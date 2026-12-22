@@ -1,272 +1,155 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import PageHeader from '../components/ui/PageHeader';
+import { FIELD, PRIMARY, SECONDARY, SURFACE } from '../components/ui/controls';
 import { useToast } from '../context/ToastContext';
-import SectionLabel from '../components/ui/SectionLabel';
+import { shortDate } from '../utils/dates';
+const { canAccessFeature } = require('../shared/rbac');
+
+const ROLE = { admin: 'Administrator', analyst: 'Security analyst', user: 'Standard user' };
+const NO_PASSWORD = { currentPassword: '', newPassword: '', confirmPassword: '' };
+const MAX_PHOTO = 1024 * 1024;
+
+// The areas printed on the pass, read from the same rules the server enforces.
+const AREAS = [
+  ['dashboard', 'Overview'], ['deviceDiscovery', 'Device discovery'], ['scanConfiguration', 'Vulnerability scans'],
+  ['findingsCenter', 'Findings'], ['shiftReports', 'Shift reports'], ['policyManage', 'Change policies'],
+  ['userManagement', 'Manage people'], ['toolchain', 'Tools and labs'], ['systemSettings', 'System settings'],
+];
 
 const Account = () => {
   const { showToast } = useToast();
-  const [user, setUser] = useState({ name: '', email: '', role: '', avatar: '' });
-  const [formData, setFormData] = useState({ name: '' });
-  const [avatarUrl, setAvatarUrl] = useState('');
-  const [isEditing, setIsEditing] = useState(false);
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const [passwordForm, setPasswordForm] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
+  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
+  const [name, setName] = useState(user.name || '');
+  const [photo, setPhoto] = useState(user.avatar || '');
+  const [passwords, setPasswords] = useState(NO_PASSWORD);
+  const [passwordError, setPasswordError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const changed = name.trim() !== (user.name || '') || photo !== (user.avatar || '');
+  const mismatch = passwords.confirmPassword && passwords.newPassword !== passwords.confirmPassword;
+  const id = String(user._id || user.id || '');
 
-  useEffect(() => {
-    const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-    setUser(storedUser);
-    setFormData({ name: storedUser.name || '' });
-    setAvatarUrl(storedUser.avatar || '');
-  }, []);
-
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setAvatarUrl(reader.result);
-      reader.readAsDataURL(file);
-    }
+  const pickPhoto = (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_PHOTO) { showToast({ type: 'error', message: 'Choose a photo smaller than 1 MB.' }); return; }
+    const reader = new FileReader();
+    reader.onloadend = () => setPhoto(reader.result);
+    reader.readAsDataURL(file);
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  const save = (event) => {
+    event.preventDefault();
     try {
-      const updatedUser = { ...user, name: formData.name, avatar: avatarUrl };
-      localStorage.setItem('user', JSON.stringify(updatedUser));
-      setUser(updatedUser);
-      setIsEditing(false);
+      const next = { ...user, name: name.trim(), avatar: photo };
+      localStorage.setItem('user', JSON.stringify(next));
+      setUser(next);
       window.dispatchEvent(new Event('userUpdated'));
-      showToast({ type: 'success', message: 'Account updated successfully.' });
+      showToast({ type: 'success', message: 'Your pass was updated in this browser.' });
     } catch (error) {
-      showToast({ type: 'error', message: 'An error occurred while saving your changes.' });
+      showToast({ type: 'error', message: 'Your changes could not be saved in this browser.' });
     }
   };
 
-  const handleChangePassword = async (e) => {
-    e.preventDefault();
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      showToast({ type: 'error', message: 'New passwords do not match.' });
-      return;
-    }
+  const changePassword = async (event) => {
+    event.preventDefault();
+    if (passwords.newPassword !== passwords.confirmPassword) { setPasswordError('The new passwords do not match.'); return; }
+    setPasswordError('');
+    setSaving(true);
     try {
       const response = await fetch('http://localhost:5000/api/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: user.email,
-          currentPassword: passwordForm.currentPassword,
-          newPassword: passwordForm.newPassword,
-        }),
+        body: JSON.stringify({ email: user.email, currentPassword: passwords.currentPassword, newPassword: passwords.newPassword }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Failed to change password');
-      showToast({ type: 'success', message: 'Password updated successfully.' });
-      setIsChangingPassword(false);
-      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'The password could not be changed.');
+      showToast({ type: 'success', message: 'Password updated.' });
+      setPasswords(NO_PASSWORD);
     } catch (error) {
-      showToast({ type: 'error', message: error.message });
-    }
-  };
-
-  const getRoleBadge = (role) => {
-    switch (role) {
-      case 'admin':
-        return <span className="px-3 py-1 rounded-md bg-primary/10 text-primary text-xs font-medium border border-primary/20">Administrator</span>;
-      case 'analyst':
-        return <span className="px-3 py-1 rounded-md bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 text-xs font-medium border border-amber-200 dark:border-amber-800/50">Security analyst</span>;
-      default:
-        return <span className="px-3 py-1 rounded-md bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-xs font-medium border border-slate-200 dark:border-slate-700">Standard user</span>;
-    }
+      setPasswordError(error.message);
+    } finally { setSaving(false); }
   };
 
   return (
-    <div className="space-y-8 animate-fade-in max-w-4xl mx-auto">
+    <div className="space-y-6 animate-fade-in">
+      <PageHeader title="My account" description="This is your pass to CyberGuard, and the areas it opens." />
 
-      {/* ── Page Header ─────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-          <span>Settings</span>
-          <span>/</span>
-          <span className="text-slate-900 dark:text-white font-medium">Account preferences</span>
-        </div>
-        <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">My account</h1>
-        <p className="text-slate-500 dark:text-slate-400 text-sm">
-          Manage your personal profile and security settings.
-        </p>
-      </div>
-
-      {/* ── Profile Section ─────────────────────────────────────────── */}
-      <section className="space-y-4">
-        <SectionLabel>Profile</SectionLabel>
-
-        <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
-          <div className="p-6 sm:p-8">
-            <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
-              <div className="flex items-center gap-5">
-                <div className="relative group size-16">
-                  <div className="w-full h-full rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-2xl font-medium text-slate-800 dark:text-slate-100 overflow-hidden">
-                    {avatarUrl ? (
-                      <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-                    ) : user.name ? user.name.charAt(0).toUpperCase() : '?'}
-                  </div>
-                  {isEditing && (
-                    <label className="absolute inset-0 flex items-center justify-center bg-black/50 text-white rounded-full opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity">
-                      <span className="material-symbols-outlined text-2xl">photo_camera</span>
-                      <input type="file" className="hidden" accept="image/*" onChange={handleImageUpload} />
-                    </label>
-                  )}
-                </div>
-                <div>
-                  <h2 className="text-2xl font-semibold text-slate-900 dark:text-white capitalize">{user.name}</h2>
-                  <div className="flex items-center gap-3 mt-1">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">{user.email}</span>
-                    {getRoleBadge(user.role)}
-                  </div>
-                </div>
+      <div className="grid items-start gap-8 lg:grid-cols-[21rem_minmax(0,1fr)] xl:gap-12">
+        <article aria-label="Your access pass" className="relative mx-auto w-full max-w-[21rem] pt-10 lg:sticky lg:top-4">
+          {/* strap and clip */}
+          <span aria-hidden="true" className="absolute left-1/2 top-0 h-9 w-8 -translate-x-1/2 bg-primary" />
+          <span aria-hidden="true" className="absolute left-1/2 top-7 z-10 h-9 w-4 -translate-x-1/2 rounded-md border-2 border-slate-400 dark:border-slate-500 bg-slate-200 dark:bg-slate-600" />
+          <div className="overflow-hidden rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg shadow-slate-950/5">
+            <div className="flex justify-center pb-3 pt-4"><span aria-hidden="true" className="h-3.5 w-16 rounded-full border border-slate-300 dark:border-slate-700 bg-background-light dark:bg-background-dark" /></div>
+            <div className="px-6 pb-6">
+              <div className="flex items-center justify-between text-sm"><span className="font-semibold text-slate-900 dark:text-white">CyberGuard</span><span className="font-mono text-xs text-slate-500 dark:text-slate-400" title="Last characters of your account ID">{id.slice(-8)}</span></div>
+              <div className="mt-5 flex aspect-[5/4] items-center justify-center overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
+                {photo ? <img src={photo} alt={`${user.name}`} className="h-full w-full object-cover" /> : <span className="text-8xl font-medium text-slate-400 dark:text-slate-500">{(name || user.email || '?').charAt(0).toUpperCase()}</span>}
               </div>
-              {!isEditing && (
-                <button
-                  onClick={() => setIsEditing(true)}
-                  className="mb-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[18px]">edit</span>
-                  Edit profile
-                </button>
-              )}
+              <p className="mt-5 break-words text-2xl font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">{name || 'No name'}</p>
+              <p className="mt-1 break-all text-sm text-slate-500 dark:text-slate-400">{user.email}</p>
             </div>
+            <p className="bg-primary px-6 py-3 text-base font-medium text-white">{ROLE[user.role] || ROLE.user}</p>
+            <ul className="space-y-1.5 px-6 py-5 text-sm">
+              {AREAS.map(([feature, label]) => {
+                const allowed = canAccessFeature(user, feature);
+                return (
+                  <li key={feature} className={`flex items-center justify-between gap-3 ${allowed ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
+                    {label}
+                    <span className="flex items-center gap-1.5 text-xs">{allowed ? 'Open' : 'Locked'}<span className={`material-symbols-outlined text-[16px] ${allowed ? 'text-primary' : ''}`}>{allowed ? 'lock_open' : 'lock'}</span></span>
+                  </li>
+                );
+              })}
+            </ul>
+            <dl className="grid grid-cols-2 gap-3 border-t border-dashed border-slate-300 dark:border-slate-700 px-6 py-4 text-xs">
+              <div><dt className="text-slate-500 dark:text-slate-400">Last visit</dt><dd className="mt-0.5 text-slate-900 dark:text-white">{user.previous_session_at ? shortDate(user.previous_session_at) : 'First visit'}</dd></div>
+              <div className="min-w-0"><dt className="text-slate-500 dark:text-slate-400">Timezone</dt><dd className="mt-0.5 truncate text-slate-900 dark:text-white">{Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ')}</dd></div>
+            </dl>
+          </div>
+        </article>
 
-            {isEditing ? (
-              <form onSubmit={handleSave} className="space-y-6 animate-fade-in bg-slate-50 dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60">
-                <h3 className="font-semibold text-lg text-slate-900 dark:text-white mb-4">Edit information</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-2">
-                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Full name</label>
-                    <input
-                      type="text"
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm h-10 px-3 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors"
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Email Address (Read-only)</label>
-                    <input
-                      type="email"
-                      value={user.email}
-                      disabled
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-sm h-10 px-3 text-slate-500 dark:text-slate-400 cursor-not-allowed"
-                    />
-                  </div>
-                </div>
-                <div className="flex gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => { setIsEditing(false); setFormData({ name: user.name }); setAvatarUrl(user.avatar || ''); }}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm "
-                  >
-                    <span className="material-symbols-outlined text-[18px]">save</span>
-                    Save changes
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-8">
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="text-xs font-medium text-slate-400 dark:text-slate-500 mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Profile details</h3>
-                    <div className="space-y-4">
-                      <div>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Status</span>
-                        <div className="flex items-center gap-2">
-                          <span className="size-2.5 rounded-full bg-emerald-500 "></span>
-                          <span className="text-sm font-medium text-slate-900 dark:text-slate-100">Active session</span>
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Previous login</span>
-                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                          <span className="material-symbols-outlined text-[16px] text-slate-400">history</span>
-                          {user.previous_session_at ? new Date(user.previous_session_at).toLocaleString() : 'First session'}
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Timezone</span>
-                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                          <span className="material-symbols-outlined text-[16px] text-slate-400">schedule</span>
-                          {Intl.DateTimeFormat().resolvedOptions().timeZone}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="text-xs font-medium text-slate-400 dark:text-slate-500 mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Security</h3>
-                    {isChangingPassword ? (
-                      <form onSubmit={handleChangePassword} className="space-y-4 bg-slate-50 dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 animate-fade-in text-slate-800 dark:text-slate-100">
-                        {[
-                          { label: 'Current password', key: 'currentPassword' },
-                          { label: 'New password', key: 'newPassword' },
-                          { label: 'Confirm new password', key: 'confirmPassword' },
-                        ].map(({ label, key }) => (
-                          <div key={key} className="space-y-2">
-                            <label className="block text-xs font-medium text-slate-400 dark:text-slate-500">{label}</label>
-                            <input
-                              type="password"
-                              value={passwordForm[key]}
-                              onChange={(e) => setPasswordForm({ ...passwordForm, [key]: e.target.value })}
-                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm h-10 px-3 focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors"
-                              required
-                            />
-                          </div>
-                        ))}
-                        <div className="flex gap-2 pt-2">
-                          <button type="submit" className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm ">Update password</button>
-                          <button
-                            type="button"
-                            onClick={() => { setIsChangingPassword(false); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }}
-                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      <button
-                        onClick={() => setIsChangingPassword(true)}
-                        className="w-full flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-primary dark:hover:border-primary bg-slate-50 dark:bg-slate-800/50 hover:bg-primary/5 dark:hover:bg-primary/10 transition group"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
-                            <span className="material-symbols-outlined">password</span>
-                          </div>
-                          <div className="text-left">
-                            <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">Change password</span>
-                            <span className="block text-xs text-slate-500 dark:text-slate-400">Update your security credentials</span>
-                          </div>
-                        </div>
-                        <span className="material-symbols-outlined text-slate-400 group-hover:text-primary transition-transform ">chevron_right</span>
-                      </button>
-                    )}
-                  </div>
+        <div className="space-y-6 lg:pt-10">
+          <section className={`${SURFACE} p-5 sm:p-6`}>
+            <h2 className="text-base font-medium text-slate-900 dark:text-white">What the pass says</h2>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Your pass changes as you type. The name and photo are kept in this browser only.</p>
+            <form onSubmit={save} className="mt-5 max-w-md space-y-4">
+              <div>
+                <label htmlFor="account-name" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">Full name</label>
+                <input id="account-name" required maxLength={60} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" className={FIELD} />
+              </div>
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">Photo</span>
+                <div className="flex flex-wrap gap-2">
+                  <label className={`${SECONDARY} cursor-pointer focus-within:ring-2 focus-within:ring-primary`}>{photo ? 'Change photo' : 'Choose photo'}<input type="file" accept="image/*" className="sr-only" onChange={pickPhoto} /></label>
+                  {photo && <button type="button" className={SECONDARY} onClick={() => setPhoto('')}>Remove photo</button>}
                 </div>
               </div>
-            )}
-          </div>
-        </div>
-      </section>
+              <div className="flex gap-2 pt-1">
+                <button type="submit" disabled={!changed || !name.trim()} className={PRIMARY}>Save changes</button>
+                {changed && <button type="button" className={SECONDARY} onClick={() => { setName(user.name || ''); setPhoto(user.avatar || ''); }}>Undo</button>}
+              </div>
+            </form>
+          </section>
 
+          <section className={`${SURFACE} p-5 sm:p-6`}>
+            <h2 className="text-base font-medium text-slate-900 dark:text-white">Change password</h2>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">You stay signed in here after changing it.</p>
+            <form onSubmit={changePassword} className="mt-5 max-w-md space-y-4">
+              {[['currentPassword', 'Current password', 'current-password'], ['newPassword', 'New password', 'new-password'], ['confirmPassword', 'Repeat new password', 'new-password']].map(([key, label, complete]) => (
+                <div key={key}>
+                  <label htmlFor={key} className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">{label}</label>
+                  <input id={key} type="password" required minLength={key === 'currentPassword' ? undefined : 8} autoComplete={complete} aria-invalid={key === 'confirmPassword' && !!mismatch} value={passwords[key]} onChange={(event) => { setPasswordError(''); setPasswords({ ...passwords, [key]: event.target.value }); }} className={FIELD} />
+                  {key === 'newPassword' && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">At least 8 characters.</p>}
+                  {key === 'confirmPassword' && mismatch && <p className="mt-1 text-xs text-red-700 dark:text-red-400">Does not match the new password yet.</p>}
+                </div>
+              ))}
+              {passwordError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{passwordError}</p>}
+              <button type="submit" disabled={saving} className={PRIMARY}>{saving ? 'Updating…' : 'Update password'}</button>
+            </form>
+          </section>
+        </div>
+      </div>
     </div>
   );
 };

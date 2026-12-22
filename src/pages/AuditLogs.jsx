@@ -1,271 +1,219 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import EmptyState from '../components/ui/EmptyState';
-import SectionLabel from '../components/ui/SectionLabel';
+import PageHeader from '../components/ui/PageHeader';
+import { Skeleton } from '../components/ui/Skeleton';
+import { FIELD, SECONDARY, SURFACE } from '../components/ui/controls';
+import { clock, dayKey, monthShort, shortDate, weekdayName } from '../utils/dates';
 
+const API = 'http://localhost:5000/api/data';
 const AUDIT_FILTER_STORAGE_KEY = 'audit_logs_filter';
-const PAGE_SIZE = 15;
+const PAGE_SIZE = 40;
+const FILTERS = ['All', 'Info', 'Warning', 'Error', 'Success'];
 
-const buildPageList = (current, total) => {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const pages = [1];
-  const left = Math.max(2, current - 1);
-  const right = Math.min(total - 1, current + 1);
-  if (left > 2) pages.push('…');
-  for (let i = left; i <= right; i++) pages.push(i);
-  if (right < total - 1) pages.push('…');
-  pages.push(total);
-  return pages;
+const MARK = {
+  info: 'bg-slate-400 dark:bg-slate-500',
+  success: 'bg-emerald-600 dark:bg-emerald-500',
+  warning: 'bg-amber-500',
+  error: 'bg-red-600 dark:bg-red-500',
+};
+const MARK_LABEL = { info: 'Info', success: 'Success', warning: 'Warning', error: 'Error' };
+
+// Every line reads as a sentence: who, did what, to what.
+const buildEntries = ({ scans, devices, policies, users }) => {
+  const entries = [];
+  const add = (id, when, user, action, target, type, device = false) => {
+    const timestamp = new Date(when || NaN);
+    if (!Number.isNaN(timestamp.getTime())) entries.push({ id, timestamp, user, action, target: target || 'unknown', type, device });
+  };
+  scans.forEach((scan) => {
+    const kind = scan.scan_type || 'scan';
+    add(`scan-${scan._id}-start`, scan.started_at, scan.triggered_by?.name || 'Scheduler', `started ${kind} on`, scan.target, 'info');
+    const failed = /failed/i.test(scan.status || '');
+    const cancelled = /cancel/i.test(scan.status || '');
+    add(`scan-${scan._id}-end`, scan.ended_at, 'Scan engine', `${failed ? 'could not finish' : cancelled ? 'stopped' : 'finished'} ${kind} on`, scan.target, failed ? 'error' : cancelled ? 'warning' : 'success');
+  });
+  devices.forEach((device) => add(`dev-${device._id}`, device.created_at, 'Discovery', 'found a new device at', device.ip_address || device.mac_address, 'warning', true));
+  policies.forEach((policy) => {
+    const allowed = /allow|open/i.test(policy.status || '');
+    const verb = policy.last_action === 'Modified' ? 'changed a policy, now' : 'added a policy,';
+    add(`pol-${policy._id}`, policy.last_modified_at || policy.created_at, 'Administrator', `${verb} ${allowed ? 'allowing' : 'closing'}`, `${policy.protocol} port ${policy.port}`, 'info');
+  });
+  users.forEach((user) => {
+    add(`user-${user._id}`, user.created_at, user.name || user.email || 'Unknown user', `was given ${user.role === 'admin' || user.role === 'analyst' ? 'an' : 'a'} ${user.role || 'user'} account as`, user.email, 'info');
+    add(`login-${user._id}`, user.last_session_at, user.name || user.email || 'Unknown user', 'signed in as', user.email, 'info');
+  });
+  entries.sort((a, b) => b.timestamp - a.timestamp);
+  // A discovery run finds many devices at once; write that as one line.
+  return entries.reduce((lines, entry) => {
+    const last = lines[lines.length - 1];
+    if (last?.device && entry.device && last.timestamp - entry.timestamp < 60000) last.targets.push(entry.target);
+    else lines.push({ ...entry, device: entry.device, targets: [entry.target] });
+    return lines;
+  }, []).map((line) => (line.targets.length > 1 ? { ...line, action: `found ${line.targets.length} new devices at`, target: line.targets.join(', ') } : line));
+};
+
+const HourStrip = ({ entries, hour, onPick }) => {
+  const counts = useMemo(() => {
+    const list = Array(24).fill(0);
+    entries.forEach((entry) => { list[entry.timestamp.getHours()] += 1; });
+    return list;
+  }, [entries]);
+  const peak = Math.max(...counts, 1);
+  return (
+    <div className="px-5 pb-4 pt-5 sm:px-6">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-medium text-slate-900 dark:text-white">When things happen</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {hour === null ? 'Pick an hour to read only those lines' : `Showing ${String(hour).padStart(2, '0')}:00 to ${String(hour).padStart(2, '0')}:59 on any day`}
+        </p>
+      </div>
+      <div className="grid grid-cols-12 gap-x-[3px] gap-y-3 sm:grid-cols-24" role="group" aria-label="Filter by hour of the day">
+        {counts.map((count, index) => {
+          const on = hour === index;
+          return (
+            <button
+              key={index}
+              type="button"
+              disabled={!count && !on}
+              aria-pressed={on}
+              aria-label={`${String(index).padStart(2, '0')}:00, ${count} ${count === 1 ? 'entry' : 'entries'}`}
+              onClick={() => onPick(on ? null : index)}
+              className="group flex min-w-0 flex-col items-stretch gap-1.5 rounded-md disabled:cursor-default"
+            >
+              <span className="flex h-12 items-end rounded-sm bg-slate-50 dark:bg-slate-800/40">
+                <span
+                  className={`w-full rounded-sm transition-colors ${on ? 'bg-primary' : hour === null ? 'bg-slate-400 dark:bg-slate-500 group-enabled:group-hover:bg-primary' : 'bg-slate-300 dark:bg-slate-600'}`}
+                  style={{ height: count ? `${Math.max((count / peak) * 100, 6)}%` : 0 }}
+                />
+              </span>
+              <span className={`text-center font-mono text-[11px] ${on ? 'font-medium text-primary' : 'text-slate-500 dark:text-slate-400'}`}>{String(index).padStart(2, '0')}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 };
 
 const AuditLogs = () => {
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState(localStorage.getItem(AUDIT_FILTER_STORAGE_KEY) || 'All');
-  const [currentPage, setCurrentPage] = useState(1);
+  const [entries, setEntries] = useState([]);
+  const [state, setState] = useState('loading');
+  const [missing, setMissing] = useState([]);
+  const [filter, setFilter] = useState(() => {
+    const saved = localStorage.getItem(AUDIT_FILTER_STORAGE_KEY);
+    return FILTERS.includes(saved) ? saved : 'All';
+  });
+  const [query, setQuery] = useState('');
+  const [hour, setHour] = useState(null);
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
-  useEffect(() => {
-    // Build a unified activity timeline purely from real persisted records.
-    const token = localStorage.getItem('token');
-    const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
-    const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
-    const isAdmin = currentUser.role === 'admin';
-    Promise.all([
-      fetch('http://localhost:5000/api/data/scans').then(r => r.json()).catch(() => []),
-      fetch('http://localhost:5000/api/data/devices').then(r => r.json()).catch(() => []),
-      isAdmin ? fetch('http://localhost:5000/api/data/policies').then(r => r.json()).catch(() => []) : Promise.resolve([]),
-      isAdmin ? fetch('http://localhost:5000/api/data/users', { headers: authHeaders }).then(r => r.json()).catch(() => []) : Promise.resolve([])
-    ]).then(([scans, devices, policies, users]) => {
-      const unified = [];
-
-      // Scan Events
-      (scans || []).forEach(s => {
-        if (s.started_at) {
-          unified.push({
-            id: `scan-${s._id}-start`,
-            timestamp: new Date(s.started_at),
-            user: s.triggered_by?.name || 'Automated Scheduler',
-            action: 'Network Scan Initiated',
-            target: s.target,
-            type: 'info',
-            icon: 'radar'
-          });
-        }
-        if (s.ended_at) {
-          unified.push({
-            id: `scan-${s._id}-end`,
-            timestamp: new Date(s.ended_at),
-            user: 'Scan Engine',
-            action: `Scan Completed (${s.status})`,
-            target: s.target,
-            type: s.status === 'Failed' ? 'error' : 'success',
-            icon: 'task_alt'
-          });
-        }
-      });
-
-      // Device Discovery Events
-      (devices || []).forEach(d => {
-        if (d.created_at) {
-          unified.push({
-            id: `dev-${d._id}`,
-            timestamp: new Date(d.created_at),
-            user: 'Discovery Engine',
-            action: 'New Device Fingerprinted on Network',
-            target: d.ip_address || d.mac_address,
-            type: 'warning',
-            icon: 'wifi_tethering'
-          });
-        }
-      });
-
-      // Policy Rules Events — use the real modification/creation time recorded on the policy.
-      (policies || []).forEach(p => {
-        const when = p.last_modified_at || p.created_at;
-        if (!when) return;
-        unified.push({
-          id: `pol-${p._id}`,
-          timestamp: new Date(when),
-          user: 'System Administrator',
-          action: p.last_action === 'Added'
-            ? 'Security Policy Created'
-            : (p.status === 'Allowed' ? 'Security Policy Allowed' : 'Security Policy Blocked'),
-          target: `${p.protocol} Port ${p.port}`,
-          type: p.status === 'Allowed' ? 'success' : 'error',
-          icon: 'policy'
-        });
-      });
-
-      // User account + authentication events — from real records in the users collection.
-      (Array.isArray(users) ? users : []).forEach(u => {
-        if (u.created_at) {
-          unified.push({
-            id: `user-${u._id}`,
-            timestamp: new Date(u.created_at),
-            user: u.name || u.email || 'Unknown user',
-            action: `Account Provisioned (${u.role || 'User'})`,
-            target: u.email || u.name || '—',
-            type: 'info',
-            icon: 'person_add'
-          });
-        }
-        if (u.last_session_at) {
-          unified.push({
-            id: `login-${u._id}`,
-            timestamp: new Date(u.last_session_at),
-            user: u.name || u.email || 'Unknown user',
-            action: 'User Session Authenticated',
-            target: u.email || 'System Console',
-            type: 'info',
-            icon: 'login'
-          });
-        }
-      });
-
-      unified.sort((a, b) => b.timestamp - a.timestamp);
-      setLogs(unified);
-      setLoading(false);
+  const load = useCallback(() => {
+    setState('loading');
+    const isAdmin = JSON.parse(localStorage.getItem('user') || '{}').role === 'admin';
+    const failed = [];
+    const get = (name, allowed = true) => (allowed
+      ? fetch(`${API}/${name}`).then((res) => (res.ok ? res.json() : Promise.reject(new Error(name)))).then((list) => (Array.isArray(list) ? list : [])).catch(() => { failed.push(name); return []; })
+      : Promise.resolve([]));
+    Promise.all([get('scans'), get('devices'), get('policies', isAdmin), get('users', isAdmin)]).then(([scans, devices, policies, users]) => {
+      setEntries(buildEntries({ scans, devices, policies, users }));
+      setMissing(failed);
+      setState(failed.length === (isAdmin ? 4 : 2) ? 'error' : 'ready');
     });
   }, []);
+  useEffect(load, [load]);
+  useEffect(() => { localStorage.setItem(AUDIT_FILTER_STORAGE_KEY, filter); }, [filter]);
+  useEffect(() => { setLimit(PAGE_SIZE); }, [filter, query, hour]);
 
-  useEffect(() => {
-    localStorage.setItem(AUDIT_FILTER_STORAGE_KEY, filter);
-  }, [filter]);
+  const beforeHour = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return entries.filter((entry) => (filter === 'All' || entry.type === filter.toLowerCase())
+      && (!text || `${entry.user} ${entry.action} ${entry.target}`.toLowerCase().includes(text)));
+  }, [entries, filter, query]);
+  const shown = hour === null ? beforeHour : beforeHour.filter((entry) => entry.timestamp.getHours() === hour);
 
-  const getTypeStyle = (type) => {
-    switch(type) {
-      case 'info': return 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900/50';
-      case 'success': return 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/50';
-      case 'warning': return 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-500 border-amber-200 dark:border-amber-900/50';
-      case 'error': return 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/50';
-      default: return 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700';
-    }
-  };
+  const days = useMemo(() => {
+    const groups = [];
+    shown.slice(0, limit).forEach((entry) => {
+      const key = dayKey(entry.timestamp);
+      if (groups[groups.length - 1]?.key !== key) groups.push({ key, date: entry.timestamp, entries: [] });
+      groups[groups.length - 1].entries.push(entry);
+    });
+    return groups;
+  }, [shown, limit]);
 
-  const filteredLogs = logs.filter(log => filter === 'All' || log.type === filter.toLowerCase());
-
-  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
-  const pageItems = filteredLogs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const pageStart = filteredLogs.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
-  const pageEnd = Math.min(currentPage * PAGE_SIZE, filteredLogs.length);
-  useEffect(() => { setCurrentPage(1); }, [filter]);
-  useEffect(() => { setCurrentPage((p) => Math.min(p, totalPages)); }, [totalPages]);
+  const clear = () => { setFilter('All'); setQuery(''); setHour(null); };
 
   return (
-    <div className="space-y-8 animate-fade-in">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white flex items-center gap-3 mb-1">
-            <span className="material-symbols-outlined text-3xl text-primary">receipt_long</span>
-            Unified audit logs
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">
-            Chronological record of events, scans, and device activity in your permitted scope.
-          </p>
-        </div>
+    <div className="space-y-6 animate-fade-in">
+      <PageHeader title="Audit logs" description="A ledger of scans, devices, policies and sign-ins. Newest day first." />
 
-        {/* Filter Badges */}
-        <div className="flex flex-wrap gap-2.5">
-          {['All', 'Info', 'Warning', 'Error', 'Success'].map(f => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors ${
-                filter === f
-                  ? 'bg-primary text-white shadow-sm '
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <section className="space-y-4">
-        <SectionLabel>Activity timeline</SectionLabel>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
-          {loading ? (
-            <div className="flex justify-center items-center py-20 text-primary animate-spin">
-              <span className="material-symbols-outlined text-4xl">sync</span>
-            </div>
-          ) : filteredLogs.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                icon={logs.length === 0 ? 'receipt_long' : 'filter_alt_off'}
-                title={logs.length === 0 ? 'No system events recorded' : `No ${filter.toLowerCase()} events found`}
-                description={logs.length === 0 ? 'Activity will appear here after scans, device changes, and policy updates.' : 'Try another event type or clear the current filter.'}
-                secondaryLabel={logs.length > 0 ? 'Show All Events' : undefined}
-                onSecondary={logs.length > 0 ? () => setFilter('All') : undefined}
-              />
-            </div>
-          ) : (
-            <>
-              <div className="relative pl-6 py-4 sm:px-6">
-                {/* Timeline Vertical Track */}
-                <div className="absolute left-[38px] top-4 bottom-4 w-0.5 bg-slate-200 dark:bg-slate-700/50"></div>
-
-                <div className="flex flex-col gap-8">
-                  {pageItems.map((log, idx) => (
-                    <div key={log.id} className={`flex gap-6 relative group animate-in slide-in-from-bottom-5 duration-500`} style={{ animationDelay: `${Math.min(idx * 50, 500)}ms` }}>
-                      {/* Timeline Node */}
-                      <div className="relative mt-1">
-                        <div className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center border-2 z-10 relative bg-white dark:bg-slate-900 transition-transform duration-300 ${getTypeStyle(log.type)}`}>
-                          <span className="material-symbols-outlined text-[18px]">{log.icon}</span>
-                        </div>
-                      </div>
-
-                      {/* Log Card */}
-                      <div className="flex-1 min-w-0 bg-slate-50/50 dark:bg-slate-800/30 hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-xl p-4 sm:p-5 transition-colors group-hover:shadow-md">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 mb-2">
-                           <h3 className="text-sm font-medium text-slate-900 dark:text-white tracking-tight">
-                             {log.action}
-                           </h3>
-                           <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-800 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 whitespace-nowrap tabular-nums">
-                             <span className="material-symbols-outlined text-[14px]">schedule</span>
-                             {log.timestamp.toLocaleString()}
-                           </div>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5 mt-3 text-sm">
-                          <div className="flex items-start gap-2">
-                            <span className="text-slate-400 dark:text-slate-500 w-16 shrink-0 font-medium">User:</span>
-                            <span className="text-slate-700 dark:text-slate-300 font-medium">{log.user}</span>
-                          </div>
-                          <div className="flex items-start gap-2 text-sm">
-                            <span className="text-slate-400 dark:text-slate-500 w-16 shrink-0 font-medium">Target:</span>
-                            <span className="font-mono text-primary bg-primary/10 px-2 py-0.5 rounded text-xs font-semibold">{log.target}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+      <div className={`${SURFACE} overflow-clip`}>
+        {state === 'loading' ? (
+          <div className="space-y-4 p-6"><Skeleton className="h-16" />{[1, 2, 3, 4, 5].map((row) => <Skeleton key={row} className="h-8" />)}</div>
+        ) : state === 'error' ? (
+          <EmptyState icon="sync_problem" title="The ledger could not be loaded" description="The server did not answer. Check that the backend is running." secondaryLabel="Try again" onSecondary={load} />
+        ) : entries.length === 0 ? (
+          <EmptyState icon="menu_book" title="Nothing recorded yet" description="Lines appear here after scans, new devices, policy changes and sign-ins." />
+        ) : (
+          <>
+            <HourStrip entries={beforeHour} hour={hour} onPick={setHour} />
+            <div className="flex flex-col gap-3 border-y border-slate-200 dark:border-slate-800 px-5 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Filter by type">
+                {FILTERS.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={filter === name}
+                    onClick={() => setFilter(name)}
+                    className={`inline-flex min-h-10 items-center gap-2 border-b-2 text-sm transition-colors ${filter === name ? 'border-primary font-medium text-slate-900 dark:text-white' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
+                  >
+                    {name !== 'All' && <span className={`h-3 w-1 rounded-sm ${MARK[name.toLowerCase()]}`} />}
+                    {name}
+                  </button>
+                ))}
               </div>
+              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search the ledger" placeholder="Person, action or address" className={`${FIELD} lg:w-64`} />
+            </div>
 
-              {filteredLogs.length > 0 && (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Showing <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{filteredLogs.length}</span> logs
-                  </p>
-                  <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1} aria-label="Previous page" className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                      <span className="material-symbols-outlined text-[20px]">chevron_left</span>
-                    </button>
-                    {buildPageList(currentPage, totalPages).map((page, i) => page === '…' ? (
-                      <span key={`gap-${i}`} className="w-9 text-center text-sm text-slate-400 dark:text-slate-500 select-none">…</span>
-                    ) : (
-                      <button key={page} type="button" onClick={() => setCurrentPage(page)} aria-current={currentPage === page ? 'page' : undefined} className={`h-9 min-w-9 px-2 rounded-lg text-sm font-medium tabular-nums transition-colors ${currentPage === page ? 'bg-primary text-white shadow-sm ' : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'}`}>{page}</button>
-                    ))}
-                    <button type="button" onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} aria-label="Next page" className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                      <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </section>
+            {missing.length > 0 && <p className="border-b border-slate-200 dark:border-slate-800 bg-amber-50 dark:bg-amber-500/10 px-5 py-3 text-sm text-amber-800 dark:text-amber-300 sm:px-6">Some lines are missing: {missing.join(' and ')} could not be loaded.</p>}
+
+            {shown.length === 0 ? (
+              <EmptyState icon="filter_alt_off" title="No lines match" description="Try another type, hour or search." secondaryLabel="Show all events" onSecondary={clear} />
+            ) : (
+              <div>
+                {days.map((day) => (
+                  <section key={day.key} className="grid border-b-4 border-double border-slate-200 dark:border-slate-700 last:border-b-0 md:grid-cols-[9.5rem_minmax(0,1fr)]">
+                    <header className="border-slate-200 dark:border-slate-800 px-5 pb-1 pt-4 sm:px-6 md:border-r md:py-5">
+                      <h2 className="flex items-baseline gap-2 md:sticky md:top-4 md:block">
+                        <span className="text-3xl font-medium leading-none tracking-tight text-slate-900 dark:text-white tabular-nums">{day.date.getDate()}</span>
+                        <span className="text-sm text-slate-500 dark:text-slate-400 md:mt-1.5 md:block">
+                          {monthShort(day.date)} {day.date.getFullYear()}
+                          <span className="ml-2 md:ml-0 md:block">{weekdayName(day.date)}</span>
+                        </span>
+                      </h2>
+                    </header>
+                    <ol>
+                      {day.entries.map((entry) => (
+                        <li key={entry.id} className="grid grid-cols-[3rem_4px_minmax(0,1fr)] items-start gap-x-3 border-b border-slate-100 dark:border-slate-800 px-5 py-2.5 last:border-b-0 hover:bg-slate-50 dark:hover:bg-slate-800/40 sm:px-6">
+                          <time dateTime={entry.timestamp.toISOString()} title={`${shortDate(entry.timestamp)}, ${clock(entry.timestamp)}`} className="pt-px font-mono text-[13px] leading-6 text-slate-600 dark:text-slate-300">{clock(entry.timestamp)}</time>
+                          <span title={MARK_LABEL[entry.type]} className={`mt-1.5 h-3.5 w-1 rounded-sm ${MARK[entry.type]}`}><span className="sr-only">{MARK_LABEL[entry.type]}</span></span>
+                          <p className="min-w-0 break-words text-sm leading-6 text-slate-600 dark:text-slate-300">
+                            <span className="font-medium text-slate-900 dark:text-white">{entry.user}</span> {entry.action} <span className="font-mono text-[13px] text-slate-900 dark:text-white">{entry.target}</span>
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                ))}
+                <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800 px-5 py-4 text-sm text-slate-500 dark:text-slate-400 sm:px-6">
+                  <span className="tabular-nums">{Math.min(limit, shown.length)} of {shown.length} lines</span>
+                  {limit < shown.length && <button type="button" className={SECONDARY} onClick={() => setLimit(limit + PAGE_SIZE)}>Read earlier lines</button>}
+                </footer>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 };

@@ -39,6 +39,9 @@ module.exports = {
         xl: '0.75rem',
         full: '9999px',
       },
+      gridTemplateColumns: {
+        24: 'repeat(24, minmax(0, 1fr))',
+      },
       transitionTimingFunction: {
         DEFAULT: 'cubic-bezier(0.22, 1, 0.36, 1)',
       },

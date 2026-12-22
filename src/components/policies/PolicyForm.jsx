@@ -1,218 +1,82 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import SeverityMark from '../ui/SeverityMark';
+import { PRIMARY, SECONDARY } from '../ui/controls';
 
-const PolicyForm = ({ onAddPolicy, onUpdatePolicy, editingPolicy, onCancelEdit }) => {
-  const [formData, setFormData] = useState({
-    port: '',
-    protocol: 'TCP',
-    status: 'Allowed',
-    violation_risk_level: 'High',
-    enabled: true
-  });
+const BLANK = { port: '', protocol: 'TCP', status: 'Allowed', violation_risk_level: 'High' };
+const PROTOCOLS = [
+  ['Transport protocols', ['TCP', 'UDP', 'ICMP', 'SCTP']],
+  ['Web & app services', ['HTTP', 'HTTPS', 'HTTPS / TLS', 'WebSocket']],
+  ['Remote management', ['SSH', 'RDP', 'Telnet', 'VNC', 'WinRM']],
+  ['File transfer', ['FTP', 'FTPS', 'SFTP', 'TFTP', 'SMB', 'NFS', 'AFP']],
+  ['Email services', ['SMTP', 'SMTPS', 'IMAP', 'IMAPS', 'POP3', 'POP3S']],
+  ['Databases', ['MySQL', 'PostgreSQL', 'MongoDB', 'Redis', 'Oracle DB', 'MS SQL', 'Elasticsearch']],
+  ['Infrastructure services', ['DNS', 'DHCP', 'LDAP', 'LDAPS', 'NTP', 'SNMP', 'BGP', 'Kerberos']],
+  ['Other / specialized', ['MQTT', 'AMQP', 'SIP', 'Docker', 'Kubernetes API', 'Other']],
+];
+const KNOWN = PROTOCOLS.flatMap(([, list]) => list);
+const INLINE = 'h-10 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-base font-medium text-slate-900 dark:text-white focus:border-primary focus:ring-2 focus:ring-primary/30';
+
+// The form is one sentence, so the rule reads back exactly as it will work.
+const PolicyForm = ({ onAddPolicy, onUpdatePolicy, editingPolicy, draft, onCancelEdit, countAffected }) => {
+  const [form, setForm] = useState(BLANK);
+  const [saving, setSaving] = useState(false);
+  const source = editingPolicy || draft;
 
   useEffect(() => {
-    if (editingPolicy) {
-      setFormData({
-        port: editingPolicy.port || '',
-        protocol: editingPolicy.protocol || 'TCP',
-        status: editingPolicy.status || 'Allowed',
-        violation_risk_level: editingPolicy.violation_risk_level || 'High',
-        enabled: true
-      });
-    } else {
-      setFormData({ port: '', protocol: 'TCP', status: 'Allowed', violation_risk_level: 'High', enabled: true });
-    }
-  }, [editingPolicy]);
+    setForm(source
+      ? { port: source.port ?? '', protocol: source.protocol || 'TCP', status: source.status || 'Allowed', violation_risk_level: source.violation_risk_level || 'High' }
+      : BLANK);
+  }, [source]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const policyPayload = {
-      port: formData.port,
-      protocol: formData.protocol,
-      status: formData.status,
-      violation_risk_level: formData.violation_risk_level
-    };
-    
-    let success = false;
-    if (editingPolicy) {
-      success = await onUpdatePolicy(editingPolicy.id, policyPayload);
-    } else {
-      success = await onAddPolicy(policyPayload);
-    }
-    
-    if (success) {
-      setFormData({ port: '', protocol: 'TCP', status: 'Allowed', enabled: true });
-    }
+  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  const closing = form.status === 'Closed';
+  const affected = form.port ? countAffected(form) : null;
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    const saved = editingPolicy ? await onUpdatePolicy(editingPolicy.id, form) : await onAddPolicy(form);
+    setSaving(false);
+    if (saved) setForm(BLANK);
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden transition shadow-sm">
-      <div className={`p-6 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center ${editingPolicy ? 'bg-amber-50/50 dark:bg-amber-900/10' : 'bg-slate-50/50 dark:bg-slate-800/50'}`}>
-        <h2 className="text-slate-900 dark:text-white text-lg font-semibold flex items-center gap-2">
-          <span className={`material-symbols-outlined ${editingPolicy ? 'text-amber-500' : 'text-primary'}`}>
-            {editingPolicy ? 'edit_note' : 'add_moderator'}
-          </span>
-          {editingPolicy ? `Edit policy ${editingPolicy.policyId}` : 'Add a policy'}
-        </h2>
-        {editingPolicy && (
-          <button onClick={onCancelEdit} className="text-sm font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
-            Cancel
-          </button>
-        )}
+    <form onSubmit={submit}>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-3 text-base text-slate-600 dark:text-slate-300">
+        <span>Port</span>
+        <input type="number" min="1" max="65535" required aria-label="Port number" placeholder="443" value={form.port} onChange={set('port')} className={`${INLINE} w-24 px-3 font-mono`} />
+        <span>for</span>
+        <select aria-label="Service or protocol" value={form.protocol} onChange={set('protocol')} className={`${INLINE} max-w-[11rem] pl-3 pr-9`}>
+          {!KNOWN.includes(form.protocol) && <option>{form.protocol}</option>}
+          {PROTOCOLS.map(([group, list]) => <optgroup key={group} label={group}>{list.map((name) => <option key={name}>{name}</option>)}</optgroup>)}
+        </select>
+        <span>is</span>
+        <select aria-label="Port status" value={form.status} onChange={set('status')} className={`${INLINE} pl-3 pr-9`}>
+          <option value="Allowed">allowed</option>
+          <option value="Closed">closed</option>
+          {!['Allowed', 'Closed'].includes(form.status) && <option value={form.status}>{form.status.toLowerCase()}</option>}
+        </select>
+        <span className="flex items-center gap-2.5">
+          {closing ? 'and an open one counts as' : 'and its risk level is'}
+          <SeverityMark severity={form.violation_risk_level} />
+        </span>
+        <select aria-label="Violation risk level" value={form.violation_risk_level} onChange={set('violation_risk_level')} className={`${INLINE} pl-3 pr-9`}>
+          {['Critical', 'High', 'Medium', 'Low'].map((level) => <option key={level} value={level}>{level.toLowerCase()}</option>)}
+        </select>
       </div>
-      <div className="p-6">
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-end">
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Port number</label>
-            <input
-              type="number"
-              value={formData.port}
-              onChange={(e) => setFormData({ ...formData, port: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-primary focus:ring-2 focus:ring-primary h-11 px-4 transition"
-              placeholder="e.g. 443"
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Service/Protocol</label>
-            <select
-              value={formData.protocol}
-              onChange={(e) => setFormData({ ...formData, protocol: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-primary focus:ring-2 focus:ring-primary h-11 px-4 transition"
-            >
-              <optgroup label="Transport protocols">
-                <option>TCP</option>
-                <option>UDP</option>
-                <option>ICMP</option>
-                <option>SCTP</option>
-              </optgroup>
-              <optgroup label="Web & app services">
-                <option>HTTP</option>
-                <option>HTTPS</option>
-                <option>HTTPS / TLS</option>
-                <option>WebSocket</option>
-              </optgroup>
-              <optgroup label="Remote management">
-                <option>SSH</option>
-                <option>RDP</option>
-                <option>Telnet</option>
-                <option>VNC</option>
-                <option>WinRM</option>
-              </optgroup>
-              <optgroup label="File transfer">
-                <option>FTP</option>
-                <option>FTPS</option>
-                <option>SFTP</option>
-                <option>TFTP</option>
-                <option>SMB</option>
-                <option>NFS</option>
-                <option>AFP</option>
-              </optgroup>
-              <optgroup label="Email services">
-                <option>SMTP</option>
-                <option>SMTPS</option>
-                <option>IMAP</option>
-                <option>IMAPS</option>
-                <option>POP3</option>
-                <option>POP3S</option>
-              </optgroup>
-              <optgroup label="Databases">
-                <option>MySQL</option>
-                <option>PostgreSQL</option>
-                <option>MongoDB</option>
-                <option>Redis</option>
-                <option>Oracle DB</option>
-                <option>MS SQL</option>
-                <option>Elasticsearch</option>
-              </optgroup>
-              <optgroup label="Infrastructure services">
-                <option>DNS</option>
-                <option>DHCP</option>
-                <option>LDAP</option>
-                <option>LDAPS</option>
-                <option>NTP</option>
-                <option>SNMP</option>
-                <option>BGP</option>
-                <option>Kerberos</option>
-              </optgroup>
-              <optgroup label="Other / specialized">
-                <option>MQTT</option>
-                <option>AMQP</option>
-                <option>SIP</option>
-                <option>Docker</option>
-                <option>Kubernetes API</option>
-                <option>Other</option>
-              </optgroup>
-            </select>
-          </div>
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Port status</label>
-            <div className="flex gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg h-11">
-              <button
-                type="button"
-                onClick={() => setFormData({ ...formData, status: 'Allowed' })}
-                className={`flex-1 rounded-md text-sm font-semibold transition ${
-                  formData.status === 'Allowed'
-                    ? 'bg-white dark:bg-slate-700 shadow-sm text-emerald-700 dark:text-emerald-400'
-                    : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-                }`}
-              >
-                Allowed
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormData({ ...formData, status: 'Closed' })}
-                className={`flex-1 rounded-md text-sm font-semibold transition ${
-                  formData.status === 'Closed'
-                    ? 'bg-white dark:bg-slate-700 shadow-sm text-red-600 dark:text-red-400'
-                    : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-                }`}
-              >
-                Closed
-              </button>
-            </div>
-          </div>
-          <div className="space-y-2 md:col-span-2 lg:col-span-1">
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Violation risk level</label>
-            <div className="flex gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg h-11">
-              {[
-                { level: 'Critical', active: 'text-red-600 dark:text-red-400 bg-white dark:bg-slate-700 shadow-sm' },
-                { level: 'High',     active: 'text-orange-700 dark:text-orange-400 bg-white dark:bg-slate-700 shadow-sm' },
-                { level: 'Medium',   active: 'text-amber-600 dark:text-amber-400 bg-white dark:bg-slate-700 shadow-sm' },
-                { level: 'Low',      active: 'text-blue-600 dark:text-blue-400 bg-white dark:bg-slate-700 shadow-sm' },
-              ].map(({ level, active }) => (
-                <button
-                  key={level}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, violation_risk_level: level })}
-                  className={`flex-1 rounded-md text-xs font-semibold transition ${
-                    formData.violation_risk_level === level
-                      ? active
-                      : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
-                  }`}
-                >
-                  {level}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex items-end h-11">
-            <button
-              type="submit"
-              className={`font-semibold px-6 rounded-lg transition shadow-md w-full h-full flex items-center justify-center gap-2 whitespace-nowrap ${
-                editingPolicy 
-                  ? 'bg-amber-500 hover:bg-amber-600 text-white ' 
-                  : 'bg-primary hover:bg-primary/90 text-white '
-              }`}
-            >
-              <span className="material-symbols-outlined text-sm">
-                {editingPolicy ? 'save' : 'add_circle'}
-              </span>
-              {editingPolicy ? 'Save changes' : 'Add policy'}
-            </button>
-          </div>
-        </form>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-slate-500 dark:text-slate-400" aria-live="polite">
+          {affected === null ? 'Enter a port to see which devices it touches.'
+            : affected === 0 ? `No known device has port ${form.port} open for ${form.protocol}.`
+              : closing ? `${affected} ${affected === 1 ? 'device' : 'devices'} would break this rule right now.`
+                : `${affected} ${affected === 1 ? 'device uses' : 'devices use'} this port right now.`}
+        </p>
+        <div className="flex gap-2">
+          {source && <button type="button" className={SECONDARY} onClick={onCancelEdit}>Cancel</button>}
+          <button type="submit" disabled={saving} className={PRIMARY}>{saving ? 'Saving…' : editingPolicy ? 'Save changes' : 'Add policy'}</button>
+        </div>
       </div>
-    </div>
+    </form>
   );
 };
 

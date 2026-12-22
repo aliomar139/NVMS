@@ -1,16 +1,29 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
 import { useToast } from '../context/ToastContext';
-import { PageSkeleton } from '../components/ui/Skeleton';
-import SectionLabel from '../components/ui/SectionLabel';
+import EmptyState from '../components/ui/EmptyState';
+import PageHeader from '../components/ui/PageHeader';
+import { Skeleton } from '../components/ui/Skeleton';
+import { PRIMARY, SECONDARY, SURFACE } from '../components/ui/controls';
+import PatchBay, { readyCapabilities } from '../components/toolchain/PatchBay';
 const { canAccessFeature } = require('../shared/rbac');
 
 const API_BASE = 'http://localhost:5000/api/data';
 
-const statusTone = (ok) => ok
-  ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20'
-  : 'bg-red-100 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20';
+// A machine you can switch on: name, address, and one switch.
+const Machine = ({ name, meta, on, state, link, children }) => (
+  <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
+    <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${on ? 'bg-emerald-600 dark:bg-emerald-500' : 'border-2 border-slate-400 dark:border-slate-500'}`} />
+    <div className="min-w-0 flex-1">
+      <p className="text-sm font-medium text-slate-900 dark:text-white">{name}</p>
+      <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={meta}>{meta}</p>
+    </div>
+    <span className="text-sm text-slate-600 dark:text-slate-300">{state}</span>
+    {on && link && <a href={link} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center text-sm font-medium text-primary hover:underline">Open</a>}
+    {children}
+  </li>
+);
 
 const Toolchain = () => {
   const [data, setData] = useState(null);
@@ -78,11 +91,6 @@ const Toolchain = () => {
     return () => timers.forEach(clearTimeout);
   }, [fetchStatus]);
 
-  const readinessPercent = useMemo(() => {
-    if (!data?.readiness?.total) return 0;
-    return Math.round((data.readiness.ready / data.readiness.total) * 100);
-  }, [data]);
-
   const labsRunning = data?.containers?.length > 0 && data.containers.every(container => container.running);
   const demoReady = data?.health?.length > 0 && data.health.every(item => item.ok);
 
@@ -103,10 +111,13 @@ const Toolchain = () => {
     }
   };
 
-  const copyCommands = async () => {
-    const commands = (data?.installCommands || []).map(item => item.command).join('\n');
-    await navigator.clipboard.writeText(commands);
-    showToast({ type: 'success', message: 'Install commands copied to clipboard.' });
+  const copy = async (text, message) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({ type: 'success', message });
+    } catch {
+      showToast({ type: 'error', message: 'The browser blocked copying. Select the command and copy it by hand.' });
+    }
   };
 
   const finishSetup = async ({ skip = false } = {}) => {
@@ -136,259 +147,93 @@ const Toolchain = () => {
     }
   };
 
-  return (
-    <div className="space-y-8 animate-fade-in">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
-            Toolchain & lab environment
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-            Verify scanner dependencies, lab containers, and demo readiness from one place.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            onClick={fetchStatus}
-            disabled={loading || actionLoading}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
-          >
-            <span className={`material-symbols-outlined text-[18px] ${loading ? 'animate-spin' : ''}`}>refresh</span>
-            Refresh
-          </button>
-          {canManageToolchain && (
-            <button
-              onClick={() => runAction('demo', '/toolchain/demo/start')}
-              disabled={!!actionLoading || demoReady}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50"
-              title={demoReady ? 'Demo environment is already running' : 'Start labs and ZAP if needed'}
-            >
-              <span className={`material-symbols-outlined text-[18px] ${actionLoading === 'demo' ? 'animate-spin' : ''}`}>play_circle</span>
-              {demoReady ? 'Demo environment running' : 'Run demo environment'}
-            </button>
-          )}
-        </div>
-      </div>
+  const tools = data?.tools || [];
+  const missing = tools.filter((tool) => !tool.installed);
+  const [ready, total] = readyCapabilities(tools);
+  const needsSetup = user.environment_setup_required === true && user.environment_setup_completed !== true;
+  // Tools and labs have their own places below; what is left is the ground everything stands on.
+  const base = (data?.health || []).filter((item) => ['backend', 'mongodb', 'wordlist'].includes(item.key));
 
-      {user.environment_setup_required === true && user.environment_setup_completed !== true && (
-        <div className="p-5 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/20 dark:text-amber-300 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="material-symbols-outlined mt-0.5">construction</span>
-            <div>
-              <p className="font-semibold">Set up your scanning tools</p>
-              <p className="text-sm opacity-80">You can skip this for now. Scans that need a missing tool will not run until it is installed.</p>
-            </div>
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <PageHeader title="Toolchain and labs" description="CyberGuard drives other security tools. Follow a line to see what each one gives you.">
+        <button type="button" onClick={() => fetchStatus()} disabled={loading || !!actionLoading} className={SECONDARY}>
+          <span className={`material-symbols-outlined text-[18px] ${loading ? 'animate-spin' : ''}`}>refresh</span>
+          Check again
+        </button>
+      </PageHeader>
+
+      {needsSetup && (
+        <section className="flex flex-col gap-4 rounded-xl border border-primary/40 bg-primary/5 dark:bg-primary/10 p-5 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 className="text-base font-medium text-slate-900 dark:text-white">Set up your scanning tools</h2>
+            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">You can skip this for now. Scans that need a missing tool will not run until it is installed.</p>
           </div>
-          <div className="flex flex-wrap gap-2.5 shrink-0">
-          <button
-            onClick={() => finishSetup({ skip: true })}
-            disabled={!!actionLoading}
-            className="inline-flex items-center justify-center rounded-lg border border-amber-300 dark:border-amber-500/40 px-4 py-2 text-sm font-medium hover:bg-amber-100 dark:hover:bg-amber-500/10 transition-colors disabled:opacity-50"
-          >
-            {actionLoading === 'skip' ? 'Skipping…' : 'Skip for now'}
-          </button>
-          <button
-            onClick={() => finishSetup()}
-            disabled={!!actionLoading || !data || data.readiness.ready !== data.readiness.total}
-            className="inline-flex items-center gap-2 justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <span className={`material-symbols-outlined text-[18px] ${actionLoading === 'complete' ? 'animate-spin' : ''}`}>verified</span>
-            Complete setup
-          </button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button type="button" onClick={() => finishSetup({ skip: true })} disabled={!!actionLoading} className={SECONDARY}>{actionLoading === 'skip' ? 'Skipping…' : 'Skip for now'}</button>
+            <button type="button" onClick={() => finishSetup()} disabled={!!actionLoading || !data || data.readiness.ready !== data.readiness.total} title={data && data.readiness.ready !== data.readiness.total ? 'Available once every tool and lab is ready' : undefined} className={PRIMARY}>{actionLoading === 'complete' ? 'Saving…' : 'Complete setup'}</button>
           </div>
-        </div>
+        </section>
       )}
 
-      {loading && !data ? (
-        <PageSkeleton rows={4} />
-      ) : data && (
+      {!data && !loading ? (
+        <div className={SURFACE}><EmptyState icon="sync_problem" title="Tools could not be checked" description="The server did not answer. Check that the backend is running." secondaryLabel="Try again" onSecondary={() => fetchStatus()} /></div>
+      ) : !data ? (
+        <div className={`${SURFACE} grid gap-3 p-6 md:grid-cols-2 md:gap-x-[20%]`} aria-label="Checking tools">{Array.from({ length: 12 }, (_, index) => <Skeleton key={index} className="h-14" />)}</div>
+      ) : (
         <>
-          <section className="space-y-4">
-            <SectionLabel>Overview</SectionLabel>
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-1 rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 p-6 shadow-sm">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <p className="text-xs font-medium text-slate-400 dark:text-slate-500">Readiness</p>
-                    <h2 className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">{readinessPercent}%</h2>
-                  </div>
-                  <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                    <span className="material-symbols-outlined text-[22px]">fact_check</span>
-                  </div>
-                </div>
-                <div className="h-2 bg-slate-100 dark:bg-slate-900 rounded-full overflow-hidden">
-                  <div className="h-full bg-primary transition-[width]" style={{ width: `${readinessPercent}%` }} />
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
-                  {data.readiness.ready} of {data.readiness.total} checks are ready.
-                </p>
+          <section className={`${SURFACE} p-5 sm:p-7`}>
+            <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-medium text-slate-900 dark:text-white">{ready === total ? 'Everything is connected' : `${ready} of ${total} abilities are connected`}</h2>
+                <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{missing.length ? `Missing: ${missing.map((tool) => tool.name).join(', ')}. Open a tool for its install command.` : 'All tools were found on this computer.'}</p>
               </div>
-
-              <div className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 p-6 shadow-sm">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="font-semibold text-slate-900 dark:text-white">Health checks</h2>
-                  <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Live status</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {data.health.map(item => (
-                    <div key={item.key} className="flex items-center gap-3 p-3 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800">
-                      <span className={`material-symbols-outlined text-[20px] ${item.ok ? 'text-emerald-500' : 'text-red-500'}`}>
-                        {item.ok ? 'check_circle' : 'error'}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{item.label}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={item.detail}>{item.detail}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {missing.length > 0 && <button type="button" className={SECONDARY} onClick={() => copy(missing.map((tool) => tool.installCommand).join('\n'), 'Install commands for the missing tools copied.')}><span className="material-symbols-outlined text-[18px]">content_copy</span>Copy missing installs</button>}
             </div>
+            <PatchBay tools={tools} onCopy={copy} />
           </section>
 
-          <section className="space-y-4">
-            <SectionLabel>Scanner tools</SectionLabel>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700/60 flex items-center justify-between">
-                <h2 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <span className="material-symbols-outlined text-primary">construction</span>
-                  Installed tools
-                </h2>
-                <button onClick={copyCommands} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
-                  Copy install commands
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60">
-                    <tr>
-                      <th className="px-4 py-3 text-xs font-medium text-slate-400">Tool</th>
-                      <th className="px-4 py-3 text-xs font-medium text-slate-400">Status</th>
-                      <th className="px-4 py-3 text-xs font-medium text-slate-400">Version</th>
-                      <th className="px-4 py-3 text-xs font-medium text-slate-400">Purpose</th>
-                      <th className="px-4 py-3 text-xs font-medium text-slate-400 text-right">Download</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                    {data.tools.map(tool => (
-                      <tr key={tool.key} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-4 py-4 font-medium text-slate-900 dark:text-slate-100">{tool.name}</td>
-                        <td className="px-4 py-4">
-                          <span className={`px-2 py-1 rounded-md border text-xs font-semibold  ${statusTone(tool.installed)}`}>
-                            {tool.installed ? 'Installed' : 'Missing'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-4 text-xs font-mono text-slate-500 dark:text-slate-400 max-w-xs truncate tabular-nums" title={tool.version || tool.error || ''}>
-                          {tool.version || 'Not detected'}
-                        </td>
-                        <td className="px-4 py-4 text-sm text-slate-500 dark:text-slate-400">{tool.purpose}</td>
-                        <td className="px-4 py-4 text-right">
-                          <a href={tool.downloadUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary font-medium text-sm hover:underline">
-                            Link
-                            <span className="material-symbols-outlined text-[16px]">open_in_new</span>
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </section>
-
-          <section className="space-y-4">
-            <SectionLabel>Lab readiness</SectionLabel>
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 p-6 shadow-sm">
-                <div className="flex items-center justify-between gap-4 mb-5">
-                  <h2 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span className="material-symbols-outlined text-primary">deployed_code</span>
-                    Lab containers
-                  </h2>
-                  {canManageToolchain && (
-                    <button
-                      onClick={() => runAction('labs', '/toolchain/labs/start')}
-                      disabled={!!actionLoading || labsRunning}
-                      className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50"
-                      title={labsRunning ? 'Lab containers are already running' : 'Start lab containers'}
-                    >
-                      <span className={`material-symbols-outlined text-[16px] ${actionLoading === 'labs' ? 'animate-spin' : ''}`}>play_arrow</span>
-                      {labsRunning ? 'Labs Running' : 'Start Labs'}
-                    </button>
-                  )}
+          <section className={`${SURFACE} grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]`}>
+            <div className="p-5 sm:p-6">
+              <div className="mb-1 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-medium text-slate-900 dark:text-white">Switch on</h2>
+                  <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Services that only run when you need them.</p>
                 </div>
-                <div className="space-y-3">
-                  {data.containers.map(container => (
-                    <div key={container.key} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-medium text-slate-900 dark:text-slate-100">{container.name}</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">{container.image}</p>
-                        </div>
-                        <span className={`px-2 py-1 rounded-md border text-xs font-semibold  ${statusTone(container.running)}`}>
-                          {container.running ? 'Running' : 'Stopped'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between mt-3 gap-3">
-                        <span className="text-xs text-slate-500 dark:text-slate-400 truncate">{container.status}</span>
-                        <a href={container.url} target="_blank" rel="noreferrer" className="text-xs font-medium text-primary hover:underline">Open</a>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 p-6 shadow-sm">
-                <div className="flex items-center justify-between gap-4 mb-5">
-                  <h2 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span className="material-symbols-outlined text-primary">policy</span>
-                    Scanner services
-                  </h2>
-                  {canManageToolchain && (
-                  <button
-                    onClick={() => zapOnline
-                      ? runAction('zap-stop', '/toolchain/zap/stop')
-                      : runAction('zap', '/toolchain/zap/start')}
-                    disabled={!!actionLoading || (zapStarting && !zapOnline)}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium text-white transition-colors shadow-sm disabled:opacity-50 ${zapOnline ? 'bg-red-500 hover:bg-red-600 ' : 'bg-primary hover:bg-primary/90 '}`}
-                    title={zapOnline ? 'Stop the ZAP scanner engine' : zapStarting ? 'ZAP is starting — usually online within 10-20 seconds' : 'Start the ZAP scanner engine (headless daemon)'}
-                  >
-                    <span className={`material-symbols-outlined text-[16px] ${(actionLoading === 'zap' || actionLoading === 'zap-stop' || (zapStarting && !zapOnline)) ? 'animate-spin' : ''}`}>
-                      {actionLoading === 'zap-stop' ? 'progress_activity' : zapOnline ? 'stop' : zapStarting ? 'progress_activity' : 'play_arrow'}
-                    </span>
-                    {actionLoading === 'zap-stop' ? 'Stopping…' : zapOnline ? 'Stop ZAP' : zapStarting ? 'Starting…' : 'Start ZAP'}
+                {canManageToolchain && (
+                  <button type="button" onClick={() => runAction('demo', '/toolchain/demo/start')} disabled={!!actionLoading || demoReady} className={PRIMARY}>
+                    {actionLoading === 'demo' ? 'Starting…' : demoReady ? 'Everything is running' : 'Start everything'}
                   </button>
+                )}
+              </div>
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                <Machine name="OWASP ZAP" meta={`${data.zap.host}:${data.zap.port}${data.zap.version ? `, version ${data.zap.version}` : ''}, API key ${data.zap.apiKeyConfigured ? 'set' : 'not set'}`} on={zapOnline} state={actionLoading === 'zap-stop' ? 'Stopping…' : zapOnline ? 'Online' : zapStarting ? 'Starting, up to two minutes' : 'Offline'}>
+                  {canManageToolchain && (
+                    <button type="button" className={SECONDARY} disabled={!!actionLoading || (zapStarting && !zapOnline)} onClick={() => (zapOnline ? runAction('zap-stop', '/toolchain/zap/stop') : runAction('zap', '/toolchain/zap/start'))}>{zapOnline ? 'Stop ZAP' : 'Start ZAP'}</button>
                   )}
-                </div>
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-medium text-slate-900 dark:text-slate-100">OWASP ZAP API</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{data.zap.host}:{data.zap.port}</p>
-                    </div>
-                    <span className={`px-2 py-1 rounded-md border text-xs font-semibold  ${statusTone(data.zap.online)}`}>
-                      {data.zap.online ? 'Online' : 'Offline'}
-                    </span>
+                </Machine>
+                {data.containers.map((container) => <Machine key={container.key} name={`${container.name} lab`} meta={container.image} on={container.running} state={container.running ? 'Running' : container.status} link={container.url} />)}
+              </ul>
+              {canManageToolchain && (
+                <button type="button" style={{ marginTop: 8 }} onClick={() => runAction('labs', '/toolchain/labs/start')} disabled={!!actionLoading || labsRunning} className={SECONDARY}>{actionLoading === 'labs' ? 'Starting labs…' : labsRunning ? 'Labs are running' : 'Start both labs'}</button>
+              )}
+            </div>
+            <div className="border-t border-slate-200 dark:border-slate-800 p-5 sm:p-6 lg:border-l lg:border-t-0">
+              <h2 className="text-base font-medium text-slate-900 dark:text-white">Underneath</h2>
+              <dl className="mt-3 space-y-3">
+                {base.map((item) => (
+                  <div key={item.key} className="flex items-start gap-3">
+                    <span className={`material-symbols-outlined text-[20px] ${item.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>{item.ok ? 'check' : 'close'}</span>
+                    <div className="min-w-0"><dt className="text-sm text-slate-900 dark:text-white">{item.label}</dt><dd className="break-all text-xs text-slate-500 dark:text-slate-400">{item.detail}</dd></div>
                   </div>
-                  <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-lg bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
-                      <p className="font-medium text-slate-400 dark:text-slate-500">Version</p>
-                      <p className="font-mono text-slate-700 dark:text-slate-200 mt-1">{data.zap.version || 'Not detected'}</p>
-                    </div>
-                    <div className="p-3 rounded-lg bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
-                      <p className="font-medium text-slate-400 dark:text-slate-500">API key</p>
-                      <p className="font-mono text-slate-700 dark:text-slate-200 mt-1">{data.zap.apiKeyConfigured ? 'Configured' : 'Not set'}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-5">
-                  <h3 className="text-xs font-medium text-slate-400 dark:text-slate-500 mb-3">Manual fallback</h3>
-                  <pre className="p-4 rounded-xl bg-slate-950 text-slate-200 text-xs overflow-x-auto">{`docker start dvwa
+                ))}
+              </dl>
+              <details className="group mt-6 border-t border-slate-200 dark:border-slate-800 pt-4">
+                <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between text-sm font-medium text-slate-900 dark:text-white">Start them by hand<span className="material-symbols-outlined text-[18px] text-slate-500 transition-transform group-open:rotate-180">expand_more</span></summary>
+                <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-100 dark:bg-slate-800 p-4 font-mono text-xs leading-relaxed text-slate-900 dark:text-slate-100">{`docker start dvwa
 docker start juice-shop
 "C:\\Tools\\ZAP\\Zed Attack Proxy\\ZAP.exe"`}</pre>
-                </div>
-              </div>
+              </details>
             </div>
           </section>
         </>
