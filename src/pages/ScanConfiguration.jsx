@@ -3,6 +3,7 @@ import ScanTypeSelector from '../components/scans/ScanTypeSelector';
 import TargetSelection from '../components/scans/TargetSelection';
 import ScanSummary from '../components/scans/ScanSummary';
 import OngoingActivity from '../components/scans/OngoingActivity';
+import MissingToolsNotice from '../components/scans/MissingToolsNotice';
 
 const normalizeId = (value) => {
   if (!value) return null;
@@ -151,6 +152,8 @@ const ScanConfiguration = () => {
           </p>
         </div>
       </div>
+
+      <MissingToolsNotice requires={engine === 'web' ? ['zap-online', 'ffuf'] : ['nuclei']} />
 
       {/* ── engine selector ── */}
       <section className="space-y-3">

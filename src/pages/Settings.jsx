@@ -378,8 +378,8 @@ const Settings = () => {
                   </div>
                   <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
                     <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Environment</p>
-                    <p className={`text-sm font-bold mt-1 ${user.environment_setup_completed || user.environment_setup_required !== true ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                      {user.environment_setup_completed || user.environment_setup_required !== true ? 'Ready' : 'Setup required'}
+                    <p className={`text-sm font-bold mt-1 ${user.environment_setup_completed ? 'text-emerald-600 dark:text-emerald-400' : user.environment_setup_required ? 'text-amber-600 dark:text-amber-400' : 'text-slate-800 dark:text-slate-100'}`}>
+                      {user.environment_setup_completed ? 'Ready' : user.environment_setup_required ? 'Setup required' : 'Setup not completed'}
                     </p>
                   </div>
                 </div>

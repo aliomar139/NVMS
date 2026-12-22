@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
 import { useToast } from '../context/ToastContext';
 import { PageSkeleton } from '../components/ui/Skeleton';
@@ -18,6 +19,7 @@ const Toolchain = () => {
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
   const { activeScans } = useScan();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const actionLoadingRef = useRef(null);
   const scanRunningRef = useRef(false);
   const canManageToolchain = canAccessFeature(user, 'toolchain');
@@ -106,16 +108,16 @@ const Toolchain = () => {
     showToast({ type: 'success', message: 'Install commands copied to clipboard.' });
   };
 
-  const completeSetup = async () => {
-    setActionLoading('complete');
+  const finishSetup = async ({ skip = false } = {}) => {
+    setActionLoading(skip ? 'skip' : 'complete');
     try {
-      const res = await fetch(`${API_BASE}/toolchain/setup-complete`, {
+      const res = await fetch(`${API_BASE}/toolchain/${skip ? 'setup-skip' : 'setup-complete'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user.id || user._id })
       });
       const payload = await res.json();
-      if (!res.ok) throw new Error(payload.error || 'Could not complete setup');
+      if (!res.ok) throw new Error(payload.error || (skip ? 'Could not skip setup' : 'Could not complete setup'));
       const updatedUser = {
         ...user,
         ...payload.user,
@@ -124,7 +126,8 @@ const Toolchain = () => {
       localStorage.setItem('user', JSON.stringify(updatedUser));
       setUser(updatedUser);
       window.dispatchEvent(new Event('userUpdated'));
-      showToast({ type: 'success', message: 'Environment setup completed. Features are now unlocked.' });
+      showToast({ type: 'success', message: skip ? 'Setup skipped. Some scans need tools that are not installed yet.' : 'Environment setup completed.' });
+      if (skip) navigate('/dashboard');
     } catch (error) {
       showToast({ type: 'error', message: error.message });
     } finally {
@@ -169,20 +172,29 @@ const Toolchain = () => {
       {user.environment_setup_required === true && user.environment_setup_completed !== true && (
         <div className="p-5 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/20 dark:text-amber-300 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <span className="material-symbols-outlined mt-0.5">lock</span>
+            <span className="material-symbols-outlined mt-0.5">construction</span>
             <div>
-              <p className="font-bold">First-use setup is required</p>
-              <p className="text-sm opacity-80">All other features are locked until the local lab and scanner environment is ready.</p>
+              <p className="font-bold">Set up your scanning tools</p>
+              <p className="text-sm opacity-80">You can skip this for now. Scans that need a missing tool will not run until it is installed.</p>
             </div>
           </div>
+          <div className="flex flex-wrap gap-2.5 shrink-0">
           <button
-            onClick={completeSetup}
+            onClick={() => finishSetup({ skip: true })}
+            disabled={!!actionLoading}
+            className="inline-flex items-center justify-center rounded-lg border border-amber-300 dark:border-amber-500/40 px-4 py-2 text-sm font-semibold hover:bg-amber-100 dark:hover:bg-amber-500/10 transition-colors disabled:opacity-50"
+          >
+            {actionLoading === 'skip' ? 'Skipping…' : 'Skip for now'}
+          </button>
+          <button
+            onClick={() => finishSetup()}
             disabled={!!actionLoading || !data || data.readiness.ready !== data.readiness.total}
             className="inline-flex items-center gap-2 justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <span className={`material-symbols-outlined text-[18px] ${actionLoading === 'complete' ? 'animate-spin' : ''}`}>verified</span>
             Complete Setup
           </button>
+          </div>
         </div>
       )}
 

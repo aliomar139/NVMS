@@ -1015,6 +1015,23 @@ router.post('/toolchain/setup-complete', async (req, res) => {
   }
 });
 
+// Lets a user leave first-use setup without every tool installed. It always
+// applies to the caller's own account and does not mark setup as completed.
+router.post('/toolchain/setup-skip', async (req, res) => {
+  try {
+    const updated = await User.findByIdAndUpdate(
+      req.user.id,
+      { environment_setup_required: false },
+      { new: true }
+    ).select('-password_hash');
+    if (!updated) return res.status(404).json({ error: 'User not found.' });
+    res.json({ message: 'Setup skipped.', user: updated });
+  } catch (error) {
+    console.error('[api] Unexpected error:', error);
+    res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
+  }
+});
+
 router.post('/toolchain/labs/start', requireFeature('toolchain'), async (req, res) => {
   try {
     const docker = await ensureDockerDesktopReady();

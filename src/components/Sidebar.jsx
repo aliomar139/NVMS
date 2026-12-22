@@ -162,8 +162,8 @@ const Sidebar = ({ isOpen }) => {
       {setupRequired && isOpen && (
         <div className="mx-3 mb-4 rounded-lg border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-3 py-2.5">
           <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-[16px]">lock</span>
-            First-use setup required
+            <span className="material-symbols-outlined text-[16px]">construction</span>
+            Finish or skip setup
           </p>
         </div>
       )}

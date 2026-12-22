@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
 import EmptyState from '../components/ui/EmptyState';
 import BackLink from '../components/ui/BackLink';
+import MissingToolsNotice from '../components/scans/MissingToolsNotice';
 const { canAccessFeature } = require('../shared/rbac');
 
 const DISCOVERY_FILTER_STORAGE_KEY = 'device_discovery_filters';
@@ -644,6 +645,8 @@ const DeviceDiscovery = () => {
           </p>
         </div>
       </div>
+
+      <MissingToolsNotice requires={['nmap']} />
 
       {/* ── scan control panel ── */}
       <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 p-6 flex flex-col md:flex-row gap-4 items-end justify-between shadow-sm">
