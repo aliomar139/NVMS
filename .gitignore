@@ -5,3 +5,8 @@ data/
 _trash/
 *.log
 docs/
+
+# Local secrets: never commit these
+.env
+.env.*
+!.env.example
