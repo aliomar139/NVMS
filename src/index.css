@@ -209,3 +209,14 @@ main .fixed.inset-0 {
   width: var(--map-width) !important;
   margin-inline: auto;
 }
+
+/* Sign in picture: rings spread from the scanner once, devices appear as they
+   are reached. */
+@keyframes scene-ring { from { opacity: 0; transform: scale(0.6); } }
+@keyframes scene-node { from { opacity: 0; } }
+.scene-ring { animation: scene-ring 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.scene-node { animation: scene-node 500ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-ring, .scene-node { animation: none; }
+}

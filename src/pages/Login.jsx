@@ -1,18 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
-import NetworkMap from '../components/dashboard/NetworkMap';
-import { groupBySubnet } from '../components/dashboard/networkModel';
-
-// Sample network for the picture beside the form. Not real devices.
-const SAMPLE = [
-  ['10.0.4', [[12, 'none'], [18, 'none'], [22, 'low'], [31, 'none'], [55, 'high'], [101, 'none'], [102, 'none', true]]],
-  ['10.0.8', [[4, 'none'], [9, 'medium'], [10, 'none'], [27, 'none'], [40, 'none']]],
-  ['172.16.0', [[1, 'critical'], [2, 'none'], [14, 'none', true]]],
-  ['192.168.1', [[20, 'none'], [21, 'none'], [64, 'medium'], [105, 'none'], [118, 'none', true], [200, 'low']]]
-].flatMap(([net, hosts]) => hosts.map(([host, severity, offline]) => ({ _id: `${net}.${host}`, ip_address: `${net}.${host}`, status: offline ? 'Offline' : 'Online', severity })));
-const SAMPLE_RISK = Object.fromEntries(SAMPLE.filter((d) => d.severity !== 'none').map((d) => [d._id, { severity: d.severity, count: 1 }]));
-const SAMPLE_SUBNETS = groupBySubnet(SAMPLE, SAMPLE_RISK);
+import NetworkScene from '../components/auth/NetworkScene';
 
 /* ── tiny helper ──────────────────────────────────────────────────────────── */
 const API = 'http://localhost:5000/api/auth';
@@ -562,13 +551,8 @@ const Login = () => {
           </div>
           </div>
 
-          <aside aria-hidden="true" className="hidden lg:flex flex-col justify-center gap-8 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-10 xl:px-16">
-            <p className="max-w-md text-3xl font-medium leading-tight text-slate-900 dark:text-white text-balance">
-              See every device on your network and which ones need fixing
-            </p>
-            <div ref={(node) => node && node.setAttribute('inert', '')} className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-              <NetworkMap subnets={SAMPLE_SUBNETS} onSelect={() => {}} />
-            </div>
+          <aside aria-hidden="true" className="hidden p-4 lg:block">
+            <NetworkScene mode={tab} />
           </aside>
         </div>
       </main>
