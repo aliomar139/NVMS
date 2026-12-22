@@ -6,7 +6,7 @@ const deviceSchema = new mongoose.Schema({
   hostname:     { type: String },
   operating_system: { type: String },
   status:       { type: String, required: true },
-  device_type:  { type: String, default: 'Phone' },
+  device_type:  { type: String, default: 'Unknown' },
   open_ports:   { type: Array, default: [] }, // Populated by port scan: [{ port, protocol, service, state }]
   owner:        { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   last_seen:    { type: Date },

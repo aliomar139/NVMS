@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import EmptyState from '../ui/EmptyState';
+import Panel from '../ui/Panel';
+import SeverityMark from '../ui/SeverityMark';
 
-// Severity rows, strongest first, with the colours used for the count in each cell.
+// Severity rows, strongest first. rgb tints the day cells by count.
 const ROWS = [
-  { key: 'critical', label: 'Critical', dot: 'bg-red-500', text: 'text-red-600 dark:text-red-400', cell: 'bg-red-500' },
-  { key: 'high', label: 'High', dot: 'bg-orange-500', text: 'text-orange-600 dark:text-orange-400', cell: 'bg-orange-500' },
-  { key: 'medium', label: 'Medium', dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-500', cell: 'bg-amber-500' },
-  { key: 'low', label: 'Low / Info', dot: 'bg-primary', text: 'text-primary', cell: 'bg-primary' },
+  { key: 'critical', label: 'Critical', rgb: '217 45 50' },
+  { key: 'high', label: 'High', rgb: '236 122 28' },
+  { key: 'medium', label: 'Medium', rgb: '229 179 42' },
+  { key: 'low', label: 'Low and info', rgb: '111 159 216' },
 ];
 
 const emptyMatrix = () => ({ critical: [0,0,0,0,0,0,0], high: [0,0,0,0,0,0,0], medium: [0,0,0,0,0,0,0], low: [0,0,0,0,0,0,0] });
@@ -91,95 +93,48 @@ const ThreatHeatmap = ({ refreshKey = 0 }) => {
     return d.getTime() === t.getTime();
   };
 
+  const columns = 'grid grid-cols-[minmax(96px,1.4fr)_repeat(7,minmax(28px,1fr))] sm:grid-cols-[152px_repeat(7,1fr)] gap-1 items-center';
+
   return (
-    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm">
-      <div className="flex justify-between items-center mb-6">
-        <div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Open Findings by Severity</h3>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">Detections this week (Sun–Sat, resets weekly)</p>
-        </div>
-        <span className="text-[10px] bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-2 py-1 rounded-full font-bold uppercase tracking-wider">
-          Live
-        </span>
-      </div>
-
+    <Panel className="h-full" title="Open findings this week" description={!loading && !error && hasFindings && olderCount > 0 ? `${olderCount} more found before this week` : 'By severity and day found'}>
       {loading ? (
-        <div className="h-48 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center justify-center">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-400">
-            <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
-            Loading findings
-          </div>
-        </div>
+        <div className="h-52 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
       ) : error ? (
-        <EmptyState
-          icon="sync_problem"
-          title="Findings unavailable"
-          description="Findings could not be loaded. Refresh telemetry or check the API connection."
-        />
+        <EmptyState icon="sync_problem" title="Findings could not be loaded" description="Check the API connection, then refresh." />
       ) : !hasFindings ? (
-        <EmptyState
-          icon="verified_user"
-          title="No open findings"
-          description="This chart fills in once scans report vulnerabilities or policy violations."
-          actionLabel="Run Scan"
-          onAction={() => navigate('/scans')}
-        />
+        <EmptyState icon="verified_user" title="No open findings" description="Vulnerabilities and policy violations from your scans will appear here." actionLabel="Run scan" onAction={() => navigate('/scans')} />
       ) : (
-      <>
-      {/* Column header: day-of-week + date, today highlighted */}
-      <div className="grid grid-cols-[120px_repeat(7,1fr)] gap-2 mb-2">
-        <span />
-        {days.map((d, i) => (
-          <div key={i} className="flex flex-col items-center">
-            <span className={`text-[10px] font-bold uppercase ${isToday(d) ? 'text-primary' : 'text-slate-400 dark:text-slate-500'}`}>
-              {d.toLocaleDateString(undefined, { weekday: 'short' })}
-            </span>
-            <span className={`text-[10px] font-semibold ${isToday(d) ? 'text-primary' : 'text-slate-400 dark:text-slate-500'}`}>
-              {d.getDate()}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <div className="space-y-2">
-        {ROWS.map((row) => (
-          <div key={row.key} className="grid grid-cols-[120px_repeat(7,1fr)] gap-2 items-center">
-            {/* Row label with the true total open count for that severity */}
-            <div className="flex items-center gap-2 min-w-0">
-              <span className={`size-2.5 rounded-full shrink-0 ${row.dot}`} />
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 truncate">{row.label}</span>
-              <span className={`ml-auto text-xs font-black tabular-nums ${totals[row.key] > 0 ? row.text : 'text-slate-300 dark:text-slate-600'}`}>
-                {totals[row.key]}
+        <div className="space-y-1">
+          <div className={columns}>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Total open</span>
+            {days.map((d, i) => (
+              <span key={i} className={`pb-1 text-center text-xs ${isToday(d) ? 'font-medium text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
+                {isToday(d) ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' })}
               </span>
-            </div>
-            {matrix[row.key].map((value, index) => {
-              const opacity = value === 0 ? 0 : 0.3 + (value / maxCell) * 0.7;
-              return (
-                <div
-                  key={`${row.key}-${index}`}
-                  title={`${row.label} — ${days[index]?.toLocaleDateString()}: ${value} finding${value === 1 ? '' : 's'}`}
-                  className={`h-9 rounded flex items-center justify-center text-xs font-black tabular-nums transition-all duration-500 ${
-                    value ? `${row.cell} text-white` : 'bg-slate-100 dark:bg-slate-800/60 text-slate-300 dark:text-slate-600'
-                  }`}
-                  style={value ? { opacity } : undefined}
-                >
-                  {value || '·'}
-                </div>
-              );
-            })}
+            ))}
           </div>
-        ))}
-      </div>
-
-      <div className="flex items-center justify-between mt-4 text-[11px] text-slate-400 dark:text-slate-500">
-        <span>Numbers on the left are total open findings; cells show detections per day this week.</span>
-        {olderCount > 0 && (
-          <span className="font-semibold">{olderCount} outside this week</span>
-        )}
-      </div>
-      </>
+          {ROWS.map((row) => (
+            <div key={row.key} className={columns}>
+              <div className="flex min-w-0 items-center gap-2.5 pr-3 text-sm text-slate-700 dark:text-slate-300">
+                <SeverityMark severity={row.key} />
+                <span className="truncate">{row.label}</span>
+                <span className="ml-auto font-mono">{totals[row.key]}</span>
+              </div>
+              {matrix[row.key].map((value, index) => (
+                <div
+                  key={index}
+                  title={`${row.label}, ${days[index]?.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: ${value} ${value === 1 ? 'finding' : 'findings'}`}
+                  className={`flex h-10 items-center justify-center rounded font-mono text-sm ${value ? 'text-slate-900 dark:text-white' : 'bg-slate-100/80 dark:bg-slate-800/60'}`}
+                  style={value ? { backgroundColor: `rgb(${row.rgb} / ${(0.2 + (value / maxCell) * 0.25).toFixed(2)})` } : undefined}
+                >
+                  {value || <span className="sr-only">0</span>}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
       )}
-    </div>
+    </Panel>
   );
 };
 

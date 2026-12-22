@@ -31,7 +31,7 @@ const MissingToolsNotice = ({ requires }) => {
     <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 dark:border-amber-500/20 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
       <p>{missing.join(', ')}. Scans that need it will fail.</p>
       {canAccessFeature(user, 'toolchain')
-        ? <Link to="/toolchain" className="font-semibold underline underline-offset-2">Open toolchain</Link>
+        ? <Link to="/toolchain" className="font-medium underline underline-offset-2">Open toolchain</Link>
         : <span>Ask an administrator to set it up.</span>}
     </div>
   );

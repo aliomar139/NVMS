@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useScan } from '../context/ScanContext';
+import SystemStatus from './SystemStatus';
 const { canAccessFeature } = require('../shared/rbac');
 
 const SIDEBAR_GROUP_STORAGE_KEY = 'sidebar_open_groups_v3';
@@ -11,47 +12,48 @@ const MENU_GROUPS = [
     label: 'Monitoring',
     items: [
       { path: '/dashboard', icon: 'dashboard', label: 'Overview', feature: 'dashboard' },
-      { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device Discovery', feature: 'deviceDiscovery' },
-      { path: '/activity', icon: 'monitor_heart', label: 'Activity Center', feature: 'activityCenter' }
+      { path: '/discovery', icon: 'wifi_tethering_error', label: 'Device discovery', feature: 'deviceDiscovery' },
+      { path: '/activity', icon: 'monitor_heart', label: 'Activity center', feature: 'activityCenter' }
     ]
   },
   {
     id: 'assessment',
     label: 'Assessment',
     items: [
-      { path: '/scans', icon: 'security', label: 'Vulnerability Scans', feature: 'scanConfiguration' },
-      { path: '/findings', icon: 'bug_report', label: 'Findings Center', feature: 'findingsCenter' },
-      { path: '/scans-history', icon: 'history', label: 'Scans History', feature: 'scansHistory' }
+      { path: '/scans', icon: 'security', label: 'Vulnerability scans', feature: 'scanConfiguration' },
+      { path: '/findings', icon: 'bug_report', label: 'Findings center', feature: 'findingsCenter' },
+      { path: '/scans-history', icon: 'history', label: 'Scans history', feature: 'scansHistory' }
     ]
   },
   {
     id: 'governance',
     label: 'Governance',
     items: [
-      { path: '/policies', icon: 'gpp_maybe', label: 'Policy Management', feature: 'policyView' },
-      { path: '/logs', icon: 'content_cut', label: 'Audit Logs', feature: 'auditLogs' }
+      { path: '/policies', icon: 'gpp_maybe', label: 'Policy management', feature: 'policyView' },
+      { path: '/logs', icon: 'receipt_long', label: 'Audit logs', feature: 'auditLogs' }
     ]
   },
   {
     id: 'reports',
     label: 'Reports',
     items: [
-      { path: '/reports', icon: 'description', label: 'Submit Report', feature: 'shiftReports' },
-      { path: '/reports-history', icon: 'history_edu', label: 'Reports History', feature: 'shiftReportsHistory' }
+      { path: '/reports', icon: 'description', label: 'Submit report', feature: 'shiftReports' },
+      { path: '/reports-history', icon: 'history_edu', label: 'Reports history', feature: 'shiftReportsHistory' }
     ]
   },
   {
     id: 'administration',
     label: 'Administration',
     items: [
-      { path: '/users', icon: 'group', label: 'User Management', feature: 'userManagement' },
-      { path: '/toolchain', icon: 'construction', label: 'Toolchain & Labs', feature: 'toolchain' },
+      { path: '/users', icon: 'group', label: 'User management', feature: 'userManagement' },
+      { path: '/toolchain', icon: 'construction', label: 'Toolchain & labs', feature: 'toolchain' },
       { path: '/settings', icon: 'settings', label: 'Settings', feature: 'settingsProfile' }
     ]
   }
 ];
 
-const Sidebar = ({ isOpen }) => {
+const Sidebar = ({ isOpen: isExpanded, isMenuOpen, onCloseMenu }) => {
+  const isOpen = isExpanded || isMenuOpen; // the small-screen drawer always shows labels
   useLocation(); // re-render on route change so the active state stays in sync
   const { activeAssessmentScans, activeDiscoveryScans, activePortScans } = useScan();
 
@@ -119,8 +121,8 @@ const Sidebar = ({ isOpen }) => {
     return (
       <span
         className={`${compact
-          ? 'absolute right-1.5 top-1.5 min-w-4 h-4 text-[10px]'
-          : 'ml-auto min-w-5 h-5 text-[11px]'} ${tone} inline-flex items-center justify-center rounded-full font-bold px-1 shrink-0`}
+          ? 'absolute right-1.5 top-1.5 min-w-4 h-4 text-xs'
+          : 'ml-auto min-w-5 h-5 text-xs'} ${tone} inline-flex items-center justify-center rounded-full font-bold px-1 shrink-0`}
       >
         {badge.value > 9 ? '9+' : badge.value}
       </span>
@@ -131,87 +133,72 @@ const Sidebar = ({ isOpen }) => {
     <NavLink
       key={item.path}
       to={item.path}
+      onClick={onCloseMenu}
       title={!isOpen ? item.label : undefined}
+      aria-label={!isOpen ? item.label : undefined}
       className={({ isActive }) =>
-        `relative flex items-center ${isOpen ? 'gap-3 px-3' : 'justify-center'} h-10 rounded-lg transition-colors duration-150 ${
+        `relative flex items-center ${isOpen ? 'gap-2.5 px-2.5' : 'justify-center'} h-11 lg:h-9 rounded-lg text-sm transition-colors duration-150 ${
           isActive
-            ? 'bg-primary/10 text-primary font-semibold'
-            : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-800 dark:hover:text-slate-100'
+            ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-900 dark:text-white font-medium'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
         }`
       }
     >
       {({ isActive }) => (
         <>
-          {isActive && isOpen && (
-            <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-primary" />
-          )}
-          <span className="material-symbols-outlined text-xl min-w-[24px] text-center">{item.icon}</span>
-          {isOpen && <span className="text-sm whitespace-nowrap">{item.label}</span>}
-          {isOpen && renderBadge(itemBadges[item.path])}
-          {!isOpen && renderBadge(itemBadges[item.path], true)}
+          <span className={`material-symbols-outlined text-[18px] w-5 text-center ${isActive ? 'text-primary' : ''}`}>{item.icon}</span>
+          {isOpen && <span className="whitespace-nowrap">{item.label}</span>}
+          {renderBadge(itemBadges[item.path], !isOpen)}
         </>
       )}
     </NavLink>
   );
 
   return (
-    <aside
-      className={`${isOpen ? 'w-64' : 'w-20'} h-full overflow-y-auto overscroll-contain border-r border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/30 py-5 hidden lg:flex flex-col transition-[width] duration-200 ease-out relative z-30`}
-    >
-      {/* setup-mode hint */}
-      {setupRequired && isOpen && (
-        <div className="mx-3 mb-4 rounded-lg border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-3 py-2.5">
-          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-[16px]">construction</span>
+    <>
+      {isMenuOpen && (
+        <div className="fixed inset-0 top-14 z-30 bg-slate-950/50 lg:hidden" onClick={onCloseMenu} aria-hidden="true" />
+      )}
+      <aside
+        id="main-navigation"
+        className={`${isMenuOpen ? 'fixed bottom-0 left-0 top-14 z-40 flex w-72 animate-fade-in' : 'hidden'} lg:static lg:z-30 lg:flex lg:h-full lg:animate-none ${isExpanded ? 'lg:w-60' : 'lg:w-16'} flex-col overflow-y-auto overscroll-contain border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 py-4`}
+      >
+        {setupRequired && isOpen && (
+          <p className="mx-3 mb-4 rounded-lg border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300">
             Finish or skip setup
           </p>
-        </div>
-      )}
+        )}
 
-      <nav className="flex flex-col gap-5 px-3">
-        {filteredMenuGroups.map((group, groupIndex) => {
-          const groupOpen = openGroups[group.id] ?? true;
+        <nav aria-label="Main" className="flex flex-1 flex-col gap-4 px-3">
+          {filteredMenuGroups.map((group, groupIndex) => {
+            const groupOpen = openGroups[group.id] ?? true;
 
-          return (
-            <div key={group.id} className="flex flex-col gap-1">
-              {/* section header: collapsible label when expanded, hairline divider when collapsed */}
-              {isOpen ? (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.id)}
-                  aria-expanded={groupOpen}
-                  className="flex items-center gap-1 px-2 mb-1 w-full text-[11px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
-                >
-                  <span>{group.label}</span>
-                  <span
-                    className={`material-symbols-outlined text-[16px] ml-auto transition-transform duration-200 ${groupOpen ? '' : '-rotate-90'}`}
+            return (
+              <div key={group.id}>
+                {isOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.id)}
+                    aria-expanded={groupOpen}
+                    className="mb-1 flex h-6 w-full items-center rounded px-2.5 text-xs text-slate-500 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
                   >
-                    expand_more
-                  </span>
-                </button>
-              ) : (
-                groupIndex > 0 && <div className="mx-auto mb-1 h-px w-8 bg-slate-200 dark:bg-slate-800" />
-              )}
+                    {group.label}
+                    <span className={`material-symbols-outlined ml-auto text-[16px] transition-transform duration-150 ${groupOpen ? '' : '-rotate-90'}`}>
+                      expand_more
+                    </span>
+                  </button>
+                ) : (
+                  groupIndex > 0 && <div className="mx-auto mb-3 h-px w-6 bg-slate-200 dark:bg-slate-800" />
+                )}
+                {(groupOpen || !isOpen) && <div className="flex flex-col gap-0.5">{group.items.map(renderItem)}</div>}
+              </div>
+            );
+          })}
+        </nav>
 
-              {/* items — collapse only applies to the expanded sidebar; the icon rail always shows them */}
-              {isOpen ? (
-                <div
-                  className={`grid transition-[grid-template-rows] duration-200 ease-out ${groupOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
-                >
-                  <div className="overflow-hidden">
-                    <div className="flex flex-col gap-1">
-                      {group.items.map(renderItem)}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1">{group.items.map(renderItem)}</div>
-              )}
-            </div>
-          );
-        })}
-      </nav>
-    </aside>
+        {isOpen && <SystemStatus />}
+      </aside>
+    </>
   );
 };
 

@@ -10,18 +10,18 @@ const { canAccessFeature } = require('../shared/rbac');
 // Lightweight page suggestions for the inline header search. Deep search across
 // devices / findings / scans lives in the full command palette (Ctrl+K).
 const QUICK_LINKS = [
-  { icon: 'dashboard', label: 'Dashboard', path: '/dashboard', feature: 'dashboard' },
-  { icon: 'wifi_tethering_error', label: 'Device Discovery', path: '/discovery', feature: 'deviceDiscovery' },
-  { icon: 'security', label: 'Vulnerability Scans', path: '/scans', feature: 'scanConfiguration' },
-  { icon: 'bug_report', label: 'Findings Center', path: '/findings', feature: 'findingsCenter' },
-  { icon: 'history', label: 'Scans History', path: '/scans-history', feature: 'scansHistory' },
-  { icon: 'gpp_maybe', label: 'Policy Management', path: '/policies', feature: 'policyView' },
-  { icon: 'content_cut', label: 'Audit Logs', path: '/logs', feature: 'auditLogs' },
-  { icon: 'description', label: 'Submit Report', path: '/reports', feature: 'shiftReports' },
-  { icon: 'history_edu', label: 'Reports History', path: '/reports-history', feature: 'shiftReportsHistory' },
-  { icon: 'group', label: 'User Management', path: '/users', feature: 'userManagement' },
-  { icon: 'construction', label: 'Toolchain & Labs', path: '/toolchain', feature: 'toolchain' },
-  { icon: 'monitor_heart', label: 'Activity Center', path: '/activity', feature: 'activityCenter' },
+  { icon: 'dashboard', label: 'Overview', path: '/dashboard', feature: 'dashboard' },
+  { icon: 'wifi_tethering_error', label: 'Device discovery', path: '/discovery', feature: 'deviceDiscovery' },
+  { icon: 'security', label: 'Vulnerability scans', path: '/scans', feature: 'scanConfiguration' },
+  { icon: 'bug_report', label: 'Findings center', path: '/findings', feature: 'findingsCenter' },
+  { icon: 'history', label: 'Scans history', path: '/scans-history', feature: 'scansHistory' },
+  { icon: 'gpp_maybe', label: 'Policy management', path: '/policies', feature: 'policyView' },
+  { icon: 'receipt_long', label: 'Audit logs', path: '/logs', feature: 'auditLogs' },
+  { icon: 'description', label: 'Submit report', path: '/reports', feature: 'shiftReports' },
+  { icon: 'history_edu', label: 'Reports history', path: '/reports-history', feature: 'shiftReportsHistory' },
+  { icon: 'group', label: 'User management', path: '/users', feature: 'userManagement' },
+  { icon: 'construction', label: 'Toolchain & labs', path: '/toolchain', feature: 'toolchain' },
+  { icon: 'monitor_heart', label: 'Activity center', path: '/activity', feature: 'activityCenter' },
   { icon: 'settings', label: 'Settings', path: '/settings', feature: 'settingsProfile' }
 ];
 
@@ -98,22 +98,23 @@ const Header = ({ toggleSidebar }) => {
   };
 
   return (
-    <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-slate-200/70 dark:border-slate-800/70 px-4 sm:px-6 lg:px-8 py-3 bg-white/70 dark:bg-background-dark/70 backdrop-blur-md sticky top-0 z-50">
+    <header className="grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-slate-200 dark:border-slate-800 h-14 px-4 bg-white dark:bg-slate-950 sticky top-0 z-50">
       <div className="flex items-center gap-2 sm:gap-4 shrink-0 justify-self-start">
         <button
           onClick={toggleSidebar}
           className="flex items-center justify-center h-10 w-10 -ml-1 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
-          aria-label="Toggle sidebar"
+          aria-label="Toggle navigation"
+          aria-controls="main-navigation"
         >
           <span className="material-symbols-outlined text-xl">menu</span>
         </button>
         <NavLink to="/dashboard" className="flex items-center gap-2.5 hover:opacity-90 transition-opacity duration-150">
-          <div className="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-sm shadow-primary/30 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-sm shrink-0">
             <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 48 48" aria-hidden="true">
               <path d="M36.7273 44C33.9891 44 31.6043 39.8386 30.3636 33.69C29.123 39.8386 26.7382 44 24 44C21.2618 44 18.877 39.8386 17.6364 33.69C16.3957 39.8386 14.0109 44 11.2727 44C7.25611 44 4 35.0457 4 24C4 12.9543 7.25611 4 11.2727 4C14.0109 4 16.3957 8.16144 17.6364 14.31C18.877 8.16144 21.2618 4 24 4C26.7382 4 29.123 8.16144 30.3636 14.31C31.6043 8.16144 33.9891 4 36.7273 4C40.7439 4 44 12.9543 44 24C44 35.0457 40.7439 44 36.7273 44Z" />
             </svg>
           </div>
-          <span className="text-slate-900 dark:text-white text-base font-bold leading-none tracking-tight hidden sm:block">
+          <span className="text-slate-900 dark:text-white text-base font-semibold leading-none tracking-tight hidden sm:block">
             CyberGuard
           </span>
         </NavLink>
@@ -121,11 +122,12 @@ const Header = ({ toggleSidebar }) => {
 
       {/* search — centered combobox with inline page suggestions */}
       <div ref={searchRef} className="relative hidden md:block w-64 lg:w-80 justify-self-center">
-        <label className="flex items-center h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 focus-within:ring-2 focus-within:ring-primary/25 focus-within:border-primary transition-all pl-3 pr-2 cursor-text">
+        <label className="flex items-center h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 focus-within:ring-2 focus-within:ring-primary/25 focus-within:border-primary transition pl-3 pr-2 cursor-text">
           <span className="material-symbols-outlined text-[20px] text-slate-400 dark:text-slate-500">search</span>
           <input
             className="flex-1 min-w-0 border-none bg-transparent outline-none focus:ring-0 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2"
-            placeholder="Search…"
+            placeholder="Search"
+            aria-label="Search pages"
             value={searchQuery}
             onFocus={() => setShowSearchMenu(true)}
             onChange={(e) => { setSearchQuery(e.target.value); setShowSearchMenu(true); }}
@@ -134,14 +136,14 @@ const Header = ({ toggleSidebar }) => {
               else if (e.key === 'Escape') { setShowSearchMenu(false); e.currentTarget.blur(); }
             }}
           />
-          <kbd className="hidden lg:inline-flex items-center rounded border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[10px] font-mono font-medium text-slate-400 dark:text-slate-500">
+          <kbd className="hidden lg:inline-flex items-center rounded border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-xs font-mono font-medium text-slate-400 dark:text-slate-500">
             Ctrl K
           </kbd>
         </label>
 
         {showSearchMenu && (
           <div className="absolute left-0 right-0 top-full mt-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/10 overflow-hidden z-50">
-            <p className="px-3 pt-3 pb-1.5 text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
+            <p className="px-3 pt-3 pb-1.5 text-xs font-mono font-medium text-slate-400 dark:text-slate-500">
               {searchQuery.trim() ? 'Pages' : 'Quick navigation'}
             </p>
             <div className="max-h-80 overflow-y-auto p-1.5 pt-0">
@@ -168,7 +170,7 @@ const Header = ({ toggleSidebar }) => {
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => { setShowSearchMenu(false); setShowCommandPalette(true); }}
-              className="w-full flex items-center gap-2 border-t border-slate-100 dark:border-slate-800 px-3 py-2.5 text-xs font-semibold text-primary hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+              className="w-full flex items-center gap-2 border-t border-slate-100 dark:border-slate-800 px-3 py-2.5 text-xs font-medium text-primary hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
             >
               <span className="material-symbols-outlined text-[18px]">manage_search</span>
               Search everything (devices, findings, scans)…
@@ -218,7 +220,6 @@ const Header = ({ toggleSidebar }) => {
               <span className="material-symbols-outlined">notifications</span>
               {unreadCount > 0 && (
                 <span className="absolute top-2 right-2.5 flex h-2.5 w-2.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 border-2 border-white dark:border-background-dark"></span>
                 </span>
               )}
@@ -236,19 +237,19 @@ const Header = ({ toggleSidebar }) => {
             onClick={() => setShowProfileMenu((open) => !open)}
             aria-expanded={showProfileMenu}
             aria-label="Profile menu"
-            className={`bg-primary/20 rounded-full size-10 border-2 border-primary flex items-center justify-center text-primary font-bold overflow-hidden cursor-pointer transition-colors duration-100 ${showProfileMenu ? 'ring-4 ring-primary/10' : ''}`}
+            className={`size-9 rounded-full flex items-center justify-center overflow-hidden text-sm font-medium bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors ${showProfileMenu ? 'ring-2 ring-slate-300 dark:ring-slate-600' : ''}`}
           >
             {user.avatar ? (
               <img src={user.avatar} alt="Profile" className="w-full h-full object-cover" />
             ) : (
-              <span className="material-symbols-outlined">account_circle</span>
+              (user.name || '?').trim().charAt(0).toUpperCase()
             )}
           </button>
           
           {showProfileMenu && (
           <div className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/10 z-50 top-full overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{user.name || 'Signed in'}</p>
+              <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{user.name || 'Signed in'}</p>
               {user.email && <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{user.email}</p>}
             </div>
             <div className="p-1.5 flex flex-col">

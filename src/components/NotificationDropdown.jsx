@@ -60,19 +60,19 @@ const NotificationDropdown = ({ onClose }) => {
     <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 z-50 overflow-hidden flex flex-col max-h-[500px] animate-fade-in origin-top-right">
       {/* Header */}
       <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/50">
-        <h3 className="font-bold text-slate-900 dark:text-white">Notifications</h3>
+        <h3 className="font-semibold text-slate-900 dark:text-white">Notifications</h3>
         <div className="flex gap-3">
           {notifications.length > 0 && (
             <button
               onClick={markAllAsRead}
-              className="text-xs font-semibold text-primary hover:underline"
+              className="text-xs font-medium text-primary hover:underline"
             >
               Mark all read
             </button>
           )}
           <button
             onClick={clearAll}
-            className="text-xs font-semibold text-red-500 hover:underline"
+            className="text-xs font-medium text-red-500 hover:underline"
           >
             Clear
           </button>
@@ -90,7 +90,7 @@ const NotificationDropdown = ({ onClose }) => {
           <div className="flex flex-col">
             {['Today', 'Yesterday', 'Earlier'].map(group => groupedNotifications[group]?.length ? (
               <div key={group}>
-                <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-800/95 backdrop-blur px-4 py-2 text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100 dark:border-slate-700/50">
+                <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-800/95 px-4 py-2 text-xs font-semibold text-slate-400 border-b border-slate-100 dark:border-slate-700/50">
                   {group}
                 </div>
             {groupedNotifications[group].map((n) => (
@@ -112,13 +112,13 @@ const NotificationDropdown = ({ onClose }) => {
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <p className={`text-sm font-bold truncate ${n.read ? 'text-slate-600 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
+                    <p className={`text-sm font-semibold truncate ${n.read ? 'text-slate-600 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>
                       {n.title}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
                       {n.message}
                     </p>
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 font-medium italic">
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 font-medium italic">
                       {formatTimestamp(n.timestamp)}
                     </p>
                   </div>
@@ -128,7 +128,7 @@ const NotificationDropdown = ({ onClose }) => {
                       e.stopPropagation();
                       deleteNotification(n.id);
                     }}
-                    className="opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-200 dark:hover:bg-slate-600 rounded transition-all"
+                    className="opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-200 dark:hover:bg-slate-600 rounded transition"
                   >
                     <span className="material-symbols-outlined text-[16px] text-slate-400">close</span>
                   </button>
@@ -144,7 +144,7 @@ const NotificationDropdown = ({ onClose }) => {
       {notifications.length > 0 && (
         <div
           onClick={() => { navigate('/activity'); onClose(); }}
-          className="px-4 py-3 border-t border-slate-100 dark:border-slate-700 text-center text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-primary dark:hover:text-primary cursor-pointer transition-colors"
+          className="px-4 py-3 border-t border-slate-100 dark:border-slate-700 text-center text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-primary dark:hover:text-primary cursor-pointer transition-colors"
         >
           View activity center
         </div>

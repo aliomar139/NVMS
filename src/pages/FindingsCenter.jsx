@@ -3,6 +3,9 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import EmptyState from '../components/ui/EmptyState';
 import { PageSkeleton } from '../components/ui/Skeleton';
 import BackLink from '../components/ui/BackLink';
+import SectionLabel from '../components/ui/SectionLabel';
+import StatRow from '../components/ui/StatRow';
+import SeverityMark from '../components/ui/SeverityMark';
 
 const severityOrder = { Critical: 5, High: 4, Medium: 3, Low: 2, Info: 1, Informational: 1 };
 const FINDINGS_PAGE_SIZE = 15;
@@ -16,10 +19,10 @@ const normalizeStatus = (status) => status || 'Open';
 
 const severityBadge = (severity) => {
   const sev = (severity || 'Info').toLowerCase();
-  if (sev === 'critical') return 'bg-red-500 text-white';
-  if (sev === 'high') return 'bg-orange-500 text-white';
-  if (sev === 'medium') return 'bg-amber-500 text-white';
-  if (sev === 'low') return 'bg-blue-500 text-white';
+  if (sev === 'critical') return 'bg-severity-critical text-white';
+  if (sev === 'high') return 'bg-severity-high text-slate-950';
+  if (sev === 'medium') return 'bg-severity-medium text-slate-950';
+  if (sev === 'low') return 'bg-severity-low text-slate-950';
   return 'bg-slate-400 text-white';
 };
 
@@ -86,16 +89,6 @@ const buildPageList = (current, total) => {
   return pages;
 };
 
-// Lightweight section divider, matching the dashboard scannable-zone pattern.
-const SectionLabel = ({ children }) => (
-  <div className="flex items-center gap-3">
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
-      {children}
-    </h2>
-    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-  </div>
-);
-
 const selectClass = 'rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 h-10 px-3 focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none cursor-pointer';
 
 const FindingDetailPanel = ({ finding, onClose, onStatusChange }) => {
@@ -112,20 +105,20 @@ const FindingDetailPanel = ({ finding, onClose, onStatusChange }) => {
       <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase ${severityBadge(finding.severity_level)}`}>
+            <span className={`px-2.5 py-1 rounded-md text-xs font-semibold  ${severityBadge(finding.severity_level)}`}>
               {finding.severity_level || 'Info'}
             </span>
-            <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase border ${statusBadge(status)}`}>
+            <span className={`px-2.5 py-1 rounded-md text-xs font-semibold border ${statusBadge(status)}`}>
               {status}
             </span>
-            <span className="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase bg-primary/10 text-primary">
+            <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-primary/10 text-primary">
               {getEngine(finding)}
             </span>
-            <span className="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-500">
+            <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500">
               {getCategory(finding)}
             </span>
           </div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white leading-tight">
+          <h2 className="text-xl font-semibold text-slate-900 dark:text-white leading-tight">
             {finding.title || finding.cve_id || 'Untitled finding'}
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
@@ -146,39 +139,39 @@ const FindingDetailPanel = ({ finding, onClose, onStatusChange }) => {
           {[
             { label: 'CVSS', value: finding.cvss_score ?? 'N/A' },
             { label: 'CVE', value: finding.cve_id || 'Internal' },
-            { label: 'First Seen', value: formatDate(finding.detected_at) },
-            { label: 'Last Seen', value: formatDate(finding.last_seen) }
+            { label: 'First seen', value: formatDate(finding.detected_at) },
+            { label: 'Last seen', value: formatDate(finding.last_seen) }
           ].map(item => (
             <div key={item.label} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{item.label}</p>
-              <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 break-words">{item.value}</p>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.label}</p>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white mt-1 break-words">{item.value}</p>
             </div>
           ))}
         </section>
 
         <section>
-          <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2">Description</h3>
+          <h3 className="text-xs font-medium text-slate-400 mb-2">Description</h3>
           <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-4">
             {finding.description || 'No description was captured for this finding.'}
           </p>
         </section>
 
         <section>
-          <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2">Evidence</h3>
+          <h3 className="text-xs font-medium text-slate-400 mb-2">Evidence</h3>
           <pre className="whitespace-pre-wrap text-xs leading-relaxed text-slate-600 dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-4 max-h-48 overflow-auto">
             {finding.evidence || 'No evidence payload was recorded.'}
           </pre>
         </section>
 
         <section>
-          <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2">Remediation</h3>
+          <h3 className="text-xs font-medium text-slate-400 mb-2">Remediation</h3>
           <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-4">
             {finding.remediation || 'No remediation guidance was recorded. Review the affected service and validate the scanner evidence.'}
           </p>
         </section>
 
         <section>
-          <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2">Linked Context</h3>
+          <h3 className="text-xs font-medium text-slate-400 mb-2">Linked context</h3>
           <div className="space-y-2">
             <button
               type="button"
@@ -186,16 +179,16 @@ const FindingDetailPanel = ({ finding, onClose, onStatusChange }) => {
               onClick={() => device._id && navigate(`/discovery/${device._id}`)}
               className="w-full rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Affected Asset</p>
-              <p className="font-bold text-sm text-slate-900 dark:text-white">{device.hostname || device.ip_address || 'No linked asset'}</p>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Affected asset</p>
+              <p className="font-semibold text-sm text-slate-900 dark:text-white">{device.hostname || device.ip_address || 'No linked asset'}</p>
             </button>
             <button
               type="button"
               onClick={() => navigate('/scans-history')}
               className="w-full rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Source Scan</p>
-              <p className="font-bold text-sm text-slate-900 dark:text-white">{scan.scan_type || 'Open scan history'}</p>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Source scan</p>
+              <p className="font-semibold text-sm text-slate-900 dark:text-white">{scan.scan_type || 'Open scan history'}</p>
             </button>
           </div>
         </section>
@@ -205,16 +198,16 @@ const FindingDetailPanel = ({ finding, onClose, onStatusChange }) => {
         <button
           type="button"
           onClick={() => onStatusChange(finding._id, nextStatus)}
-          className={`flex-1 rounded-lg px-4 py-3 text-sm font-bold text-white transition-colors ${nextStatus === 'Solved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'}`}
+          className={`flex-1 rounded-lg px-4 py-3 text-sm font-semibold text-white transition-colors ${nextStatus === 'Solved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'}`}
         >
           Mark {nextStatus}
         </button>
         <button
           type="button"
           onClick={() => navigate('/reports')}
-          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
         >
-          Create Report
+          Create report
         </button>
       </div>
     </aside>
@@ -434,8 +427,8 @@ const FindingsCenter = () => {
       {/* ── page header ── */}
       <div className="flex flex-wrap justify-between items-start gap-4">
         <div className="flex flex-col gap-1.5">
-          <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white">
-            Findings Center
+          <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
+            Findings center
           </h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-2xl">
             Triage vulnerabilities, policy violations, affected assets, evidence, and remediation status from one place.
@@ -446,15 +439,15 @@ const FindingsCenter = () => {
             type="button"
             onClick={() => setShowDeleteAllModal(true)}
             disabled={findings.length === 0}
-            className="inline-flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
-            <span className="hidden sm:inline">Delete All</span>
+            <span className="hidden sm:inline">Delete all</span>
           </button>
           <button
             type="button"
             onClick={fetchFindings}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]">refresh</span>
             <span className="hidden sm:inline">Refresh</span>
@@ -462,10 +455,10 @@ const FindingsCenter = () => {
           <button
             type="button"
             onClick={() => navigate('/scans')}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm "
           >
             <span className="material-symbols-outlined text-[18px]">security</span>
-            Run Scan
+            Run scan
           </button>
         </div>
       </div>
@@ -473,24 +466,12 @@ const FindingsCenter = () => {
       {/* ── overview KPIs ── */}
       <section className="space-y-4">
         <SectionLabel>Overview</SectionLabel>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-          {[
-            { label: 'Open Findings', value: summary.open, icon: 'bug_report', color: 'text-red-500', bg: 'bg-red-500/10' },
-            { label: 'Critical Open', value: summary.critical, icon: 'priority_high', color: 'text-red-600', bg: 'bg-red-500/10' },
-            { label: 'Solved', value: summary.solved, icon: 'task_alt', color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
-            { label: 'Total Recorded', value: summary.total, icon: 'inventory_2', color: 'text-primary', bg: 'bg-primary/10' }
-          ].map(item => (
-            <div key={item.label} className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 p-5 flex items-center gap-4 shadow-sm hover:border-slate-300 dark:hover:border-slate-600 transition-colors">
-              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${item.bg} ${item.color}`}>
-                <span className="material-symbols-outlined text-[22px]">{item.icon}</span>
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">{item.label}</p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">{item.value}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+        <StatRow items={[
+          { label: 'Open findings', value: summary.open },
+          { label: 'Critical open', value: summary.critical, severity: summary.critical > 0 ? 'critical' : undefined },
+          { label: 'Solved', value: summary.solved },
+          { label: 'Total recorded', value: summary.total }
+        ]} />
       </section>
 
       {/* ── findings table ── */}
@@ -515,7 +496,7 @@ const FindingsCenter = () => {
                   <input
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="Search CVE, title, asset, evidence, service..."
+                    placeholder="Search CVE, title, asset or service"
                     className="w-full pl-10 pr-4 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
                   />
                 </div>
@@ -544,23 +525,23 @@ const FindingsCenter = () => {
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{firstFindingIndex}-{lastFindingIndex}</span> of{' '}
-                  <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{filteredFindings.length}</span> findings
+                  Showing <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{firstFindingIndex}-{lastFindingIndex}</span> of{' '}
+                  <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{filteredFindings.length}</span> findings
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {selectedIds.length > 0 && (
                     <>
-                      <span className="text-xs font-semibold text-slate-500">{selectedIds.length} selected</span>
-                      <button disabled={updating} onClick={() => bulkUpdateStatus('Solved')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors">
-                        Mark Solved
+                      <span className="text-xs font-medium text-slate-500">{selectedIds.length} selected</span>
+                      <button disabled={updating} onClick={() => bulkUpdateStatus('Solved')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-60 transition-colors">
+                        Mark solved
                       </button>
-                      <button disabled={updating} onClick={() => bulkUpdateStatus('Open')} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 transition-colors">
+                      <button disabled={updating} onClick={() => bulkUpdateStatus('Open')} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60 transition-colors">
                         Reopen
                       </button>
                     </>
                   )}
-                  <button type="button" onClick={clearFilters} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
-                    Clear Filters
+                  <button type="button" onClick={clearFilters} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+                    Clear filters
                   </button>
                 </div>
               </div>
@@ -571,7 +552,7 @@ const FindingsCenter = () => {
                 icon="verified_user"
                 title="No findings recorded yet"
                 description="Run a vulnerability scan or policy validation to populate the Findings Center."
-                actionLabel="Run Scan"
+                actionLabel="Run scan"
                 onAction={() => navigate('/scans')}
               />
             ) : filteredFindings.length === 0 ? (
@@ -579,7 +560,7 @@ const FindingsCenter = () => {
                 icon="filter_alt_off"
                 title="No findings match these filters"
                 description="Clear filters or try a broader search term."
-                secondaryLabel="Clear Filters"
+                secondaryLabel="Clear filters"
                 onSecondary={clearFilters}
               />
             ) : (
@@ -602,11 +583,11 @@ const FindingsCenter = () => {
                             className="rounded border-slate-300 text-primary focus:ring-primary"
                           />
                         </th>
-                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-semibold uppercase tracking-wider text-slate-400">Finding</th>
-                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-semibold uppercase tracking-wider text-slate-400">Asset</th>
-                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-semibold uppercase tracking-wider text-slate-400">Service</th>
-                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-semibold uppercase tracking-wider text-slate-400">Status</th>
-                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-semibold uppercase tracking-wider text-slate-400 text-right">Last Seen</th>
+                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-medium text-slate-500 dark:text-slate-400">Finding</th>
+                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-medium text-slate-500 dark:text-slate-400">Asset</th>
+                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-medium text-slate-500 dark:text-slate-400">Service</th>
+                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-medium text-slate-500 dark:text-slate-400">Status</th>
+                        <th className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700/60 text-xs font-medium text-slate-400 text-right">Last seen</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -625,13 +606,16 @@ const FindingsCenter = () => {
                             <td className="px-4 py-4 align-top">
                               <button type="button" onClick={() => setSelectedFinding(finding)} className="text-left group cursor-pointer">
                                 <div className="flex flex-wrap items-center gap-2 mb-1">
-                                  <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase ${severityBadge(finding.severity_level)}`}>
-                                    {finding.severity_level || 'Info'}
+                                  <span className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                                    <SeverityMark severity={finding.severity_level || 'info'} />
+                                    {normalizeSeverity(finding.severity_level)}
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-primary/10 text-primary">{getEngine(finding)}</span>
-                                  <span className="text-[10px] font-semibold text-slate-400 uppercase">{getCategory(finding)}</span>
+                                  <span className="text-xs text-slate-500 dark:text-slate-400">{getCategory(finding)}</span>
+                                  {getEngine(finding) !== 'Other' && (
+                                    <span className="text-xs text-slate-500 dark:text-slate-400">{getEngine(finding)}</span>
+                                  )}
                                 </div>
-                                <p className="font-semibold text-sm text-slate-900 dark:text-white group-hover:text-primary transition-colors">
+                                <p className="font-medium text-sm text-slate-900 dark:text-white group-hover:text-primary transition-colors">
                                   {finding.title || finding.cve_id || 'Untitled finding'}
                                 </p>
                                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-1 max-w-xl">
@@ -641,7 +625,7 @@ const FindingsCenter = () => {
                             </td>
                             <td className="px-4 py-4 align-top">
                               <button type="button" disabled={!device._id} onClick={() => device._id && navigate(`/discovery/${device._id}`)} className="text-left disabled:cursor-default">
-                                <p className="font-mono text-sm font-semibold text-slate-700 dark:text-slate-300">{device.ip_address || 'Unassigned'}</p>
+                                <p className="font-mono text-sm font-medium text-slate-700 dark:text-slate-300">{device.ip_address || 'Unassigned'}</p>
                                 <p className="text-xs text-slate-500 dark:text-slate-400">{device.hostname || device.operating_system || 'No asset metadata'}</p>
                               </button>
                             </td>
@@ -654,7 +638,7 @@ const FindingsCenter = () => {
                                 type="button"
                                 disabled={updating}
                                 onClick={() => updateFindingStatus(finding._id, normalizeStatus(finding.status) === 'Solved' ? 'Open' : 'Solved')}
-                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${statusBadge(finding.status)} disabled:opacity-60 transition-opacity`}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${statusBadge(finding.status)} disabled:opacity-60 transition-opacity`}
                               >
                                 <span className="material-symbols-outlined text-[14px]">{normalizeStatus(finding.status) === 'Solved' ? 'task_alt' : 'radio_button_unchecked'}</span>
                                 {normalizeStatus(finding.status)}
@@ -673,8 +657,8 @@ const FindingsCenter = () => {
                 {/* Pagination footer */}
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Page <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{activePage}</span> of{' '}
-                    <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{pageCount}</span>
+                    Page <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{activePage}</span> of{' '}
+                    <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{pageCount}</span>
                   </p>
                   <div className="flex items-center gap-1">
                     <button
@@ -695,9 +679,9 @@ const FindingsCenter = () => {
                           type="button"
                           onClick={() => setCurrentPage(page)}
                           aria-current={page === activePage ? 'page' : undefined}
-                          className={`h-9 min-w-9 px-2 rounded-lg text-sm font-semibold tabular-nums transition-colors ${
+                          className={`h-9 min-w-9 px-2 rounded-lg text-sm font-medium tabular-nums transition-colors ${
                             page === activePage
-                              ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                              ? 'bg-primary text-white shadow-sm '
                               : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
                           }`}
                         >
@@ -731,7 +715,7 @@ const FindingsCenter = () => {
       )}
 
       {showDeleteAllModal && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-fade-in">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 p-4 animate-fade-in">
           <div
             role="dialog"
             aria-modal="true"
@@ -742,8 +726,8 @@ const FindingsCenter = () => {
               <div className="size-16 rounded-full bg-red-500/10 flex items-center justify-center text-red-500 mb-2">
                 <span className="material-symbols-outlined text-3xl">delete_forever</span>
               </div>
-              <h2 id="delete-all-findings-title" className="text-xl font-bold text-slate-900 dark:text-white">
-                Delete All Findings?
+              <h2 id="delete-all-findings-title" className="text-xl font-semibold text-slate-900 dark:text-white">
+                Delete all findings?
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 This will permanently remove <strong className="text-slate-900 dark:text-white">all {findings.length} findings</strong> from the database. Existing scans and devices will remain. This action <strong className="text-red-500">cannot be undone</strong>.
@@ -753,7 +737,7 @@ const FindingsCenter = () => {
                   type="button"
                   onClick={() => setShowDeleteAllModal(false)}
                   disabled={isDeletingAll}
-                  className="flex-1 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
+                  className="flex-1 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
                 >
                   Cancel
                 </button>
@@ -761,10 +745,10 @@ const FindingsCenter = () => {
                   type="button"
                   onClick={deleteAllFindings}
                   disabled={isDeletingAll}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-red-500 px-3.5 py-2.5 text-sm font-semibold text-white hover:bg-red-600 shadow-sm shadow-red-500/25 disabled:opacity-50 transition-colors"
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-red-500 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-red-600 shadow-sm disabled:opacity-50 transition-colors"
                 >
                   {isDeletingAll && <span className="material-symbols-outlined text-[16px] animate-spin">progress_activity</span>}
-                  {isDeletingAll ? 'Deleting...' : 'Delete All'}
+                  {isDeletingAll ? 'Deleting...' : 'Delete all'}
                 </button>
               </div>
             </div>

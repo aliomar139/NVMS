@@ -1,6 +1,8 @@
 import React, { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import KPICard from '../components/dashboard/KPICard';
+import NetworkMap from '../components/dashboard/NetworkMap';
+import Panel from '../components/ui/Panel';
+import SeverityMark from '../components/ui/SeverityMark';
 import ActivityChart from '../components/dashboard/ActivityChart';
 import ThreatHeatmap from '../components/dashboard/ThreatHeatmap';
 import DeviceTable from '../components/dashboard/DeviceTable';
@@ -189,11 +191,10 @@ const Dashboard = () => {
   };
 
   const formatLastUpdated = (date) => {
-    if (!date) return 'Not synced yet';
+    if (!date) return '';
     return new Intl.DateTimeFormat('en-US', {
       hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
+      minute: '2-digit'
     }).format(date);
   };
 
@@ -221,9 +222,17 @@ const Dashboard = () => {
   // Compute real-time policy violations + per-device compliance in one pass.
   let policyViolationCounts = { critical: 0, high: 0, medium: 0, low: 0 };
   let totalPolicyViolations = 0;
-  let compliantDevices = 0;
-  let nonCompliantDevices = 0;
   const atRiskDeviceIds = new Set(); // devices with any open finding (vuln or policy)
+  const deviceRisk = {}; // device id -> worst open severity and number of findings
+  const noteRisk = (id, severity) => {
+    const rank = ['low', 'medium', 'high', 'critical'];
+    const level = rank.includes(severity) ? severity : 'low';
+    const current = deviceRisk[id] || { severity: level, count: 0 };
+    deviceRisk[id] = {
+      severity: rank.indexOf(level) > rank.indexOf(current.severity) ? level : current.severity,
+      count: current.count + 1
+    };
+  };
 
   devices.forEach(device => {
     const openPorts = device.open_ports || [];
@@ -249,6 +258,7 @@ const Dashboard = () => {
         totalPolicyViolations++;
         deviceViolated = true;
         const risk = (policy.violation_risk_level || 'High').toLowerCase();
+        noteRisk(String(device._id), risk);
         if (risk === 'critical') policyViolationCounts.critical++;
         else if (risk === 'high') policyViolationCounts.high++;
         else if (risk === 'medium') policyViolationCounts.medium++;
@@ -256,24 +266,18 @@ const Dashboard = () => {
       }
     });
 
-    if (policies.length > 0) {
-      if (deviceViolated) nonCompliantDevices++;
-      else compliantDevices++;
-    }
     if (deviceViolated) atRiskDeviceIds.add(String(device._id));
   });
 
   // A device is also "at risk" if it carries any open vulnerability.
   openVulns.forEach(v => {
     const id = v.device_id && (v.device_id._id || v.device_id);
-    if (id) atRiskDeviceIds.add(String(id));
+    if (id) {
+      atRiskDeviceIds.add(String(id));
+      noteRisk(String(id), (v.severity_level || 'low').toLowerCase());
+    }
   });
   const devicesAtRisk = atRiskDeviceIds.size;
-
-  // Policy compliance across the fleet (null when there are no policies to check).
-  const complianceScore = (policies.length > 0 && devices.length > 0)
-    ? Math.round((compliantDevices / devices.length) * 100)
-    : null;
 
   // Combine vulnerabilities and policy violations for final counts
   const severityCounts = {
@@ -284,16 +288,6 @@ const Dashboard = () => {
   };
 
   const highRiskCount = (severityCounts.critical || 0) + (severityCounts.high || 0);
-
-  // Real derived gauges (no arbitrary constants):
-  //  - scanCompletionRate: share of recorded scans that finished successfully.
-  //  - riskPosture: share of open findings that are NOT high/critical (100 = all clear).
-  const scanCompletionRate = scans.length
-    ? Math.round((scans.filter(s => s.status === 'Completed').length / scans.length) * 100)
-    : 0;
-  const riskPosture = (stats.activeVulns || 0) === 0
-    ? 100
-    : Math.round(((stats.activeVulns - highRiskCount) / stats.activeVulns) * 100);
 
   const hasCritical = severityCounts.critical > 0;
   const hasHigh = severityCounts.high > 0;
@@ -332,43 +326,6 @@ const Dashboard = () => {
 
   const postureLevel = dashboardLoading ? 'Loading' : dashboardError ? 'Unavailable' : calculatedPostureLevel;
   const riskScore = dashboardLoading || dashboardError ? null : calculatedRiskScore;
-  const postureConfig = {
-    Loading: {
-      icon: 'pending',
-      bar: 'bg-slate-300 dark:bg-slate-600',
-      text: 'text-slate-500 dark:text-slate-400',
-      bg: 'bg-slate-50 dark:bg-slate-800/40',
-      border: 'border-slate-200 dark:border-slate-700'
-    },
-    Unavailable: {
-      icon: 'sync_problem',
-      bar: 'bg-slate-400 dark:bg-slate-600',
-      text: 'text-slate-500 dark:text-slate-400',
-      bg: 'bg-slate-50 dark:bg-slate-800/40',
-      border: 'border-slate-200 dark:border-slate-700'
-    },
-    Stable: {
-      icon: 'verified_user',
-      bar: 'bg-emerald-500',
-      text: 'text-emerald-600 dark:text-emerald-400',
-      bg: 'bg-emerald-50 dark:bg-emerald-900/10',
-      border: 'border-emerald-200 dark:border-emerald-800/60'
-    },
-    Elevated: {
-      icon: 'shield_lock',
-      bar: 'bg-amber-500',
-      text: 'text-amber-600 dark:text-amber-400',
-      bg: 'bg-amber-50 dark:bg-amber-900/10',
-      border: 'border-amber-200 dark:border-amber-800/60'
-    },
-    Critical: {
-      icon: 'emergency_home',
-      bar: 'bg-red-500',
-      text: 'text-red-600 dark:text-red-400',
-      bg: 'bg-red-50 dark:bg-red-900/10',
-      border: 'border-red-200 dark:border-red-800/60'
-    }
-  }[postureLevel];
   const latestScan = [...scans]
     .filter(scan => scan.started_at || scan.ended_at || scan.scheduled_at)
     .sort((a, b) => new Date(b.started_at || b.ended_at || b.scheduled_at) - new Date(a.started_at || a.ended_at || a.scheduled_at))[0];
@@ -376,29 +333,29 @@ const Dashboard = () => {
     ? [
         {
           icon: dashboardError ? 'sync_problem' : 'pending',
-          label: dashboardError ? 'Priority data unavailable' : 'Loading priority signals',
-          detail: dashboardError ? 'Unable to reach dashboard telemetry.' : 'Waiting for findings, scans, and asset status.',
+          label: dashboardError ? 'Data unavailable' : 'Loading',
+          detail: dashboardError ? 'Unable to reach the API. Check that the server is running.' : 'Waiting for findings, scans, and asset status.',
           color: 'text-slate-400 dark:text-slate-500'
         }
       ]
     : [
         {
           icon: 'priority_high',
-          label: `${severityCounts.critical || 0} critical risks open`,
-          detail: highRiskCount ? `${highRiskCount} high-priority findings need triage` : 'No high-priority findings detected',
+          label: `${severityCounts.critical || 0} critical ${severityCounts.critical === 1 ? 'finding' : 'findings'} open`,
+          detail: highRiskCount ? `${highRiskCount} critical or high ${highRiskCount === 1 ? 'finding needs' : 'findings need'} triage` : 'No high-priority findings detected',
           color: (severityCounts.critical || 0) > 0 ? 'text-red-500' : 'text-emerald-500',
           path: '/findings'
         },
         {
           icon: 'lan',
-          label: `${offlineNodes} protected nodes offline`,
-          detail: devices.length ? `${onlineRate}% of known assets are currently online` : 'No assets registered yet',
+          label: `${offlineNodes} ${offlineNodes === 1 ? 'device' : 'devices'} offline`,
+          detail: devices.length ? `${onlineRate}% of known devices are online` : 'No devices discovered yet',
           color: offlineNodes > 0 ? 'text-amber-500' : 'text-emerald-500',
           path: '/discovery'
         },
         {
           icon: hasActiveScans ? 'radar' : 'history',
-          label: hasActiveScans ? `${activeScans.length} scan in progress` : `${scans.length} scans recorded`,
+          label: hasActiveScans ? `${activeScans.length} ${activeScans.length === 1 ? 'scan' : 'scans'} in progress` : `${scans.length} ${scans.length === 1 ? 'scan' : 'scans'} recorded`,
           detail: latestScan ? `Latest ${latestScan.scan_type || 'scan'}: ${latestScan.status}` : 'Run a scan to establish coverage',
           color: hasActiveScans ? 'text-primary' : 'text-slate-500 dark:text-slate-400',
           path: scans.length || hasActiveScans ? '/scans-history' : '/scans'
@@ -418,77 +375,12 @@ const Dashboard = () => {
     {
       label: 'ZAP API',
       ok: environment?.zap?.online,
-      detail: environment?.zap?.online ? `${environment.zap.host}:${environment.zap.port}` : 'Checking...'
+      detail: environment?.zap?.online ? `${environment.zap.host}:${environment.zap.port}` : environment ? 'Offline' : 'Checking...'
     },
     {
-      label: 'Scanner Tools',
+      label: 'Scanner tools',
       ok: environment?.tools?.filter(t => ['ffuf', 'nuclei', 'nmap'].includes(t.key)).every(t => t.installed),
       detail: environment ? 'ffuf, nuclei, nmap' : 'Checking...'
-    }
-  ];
-
-  const kpiData = [
-    {
-      title: 'Policy Compliance',
-      value: dashboardLoading ? '--' : (complianceScore === null ? 'N/A' : `${complianceScore}%`),
-      icon: 'verified_user',
-      iconColor: complianceScore === null ? 'text-slate-500' : complianceScore >= 90 ? 'text-emerald-500' : complianceScore >= 70 ? 'text-amber-500' : 'text-red-500',
-      state: dashboardLoading ? 'Loading' : (policies.length ? `${nonCompliantDevices} non-compliant` : 'No policies'),
-      progress: complianceScore === null ? 0 : complianceScore,
-      accent: 'border-l-emerald-500',
-      loading: dashboardLoading,
-      link: '/policies',
-      linkLabel: 'View policies',
-      trend: dashboardLoading
-        ? { value: 'Syncing telemetry', icon: 'sync', color: 'text-slate-500 dark:text-slate-400' }
-        : policies.length
-          ? { value: `${compliantDevices}/${devices.length} devices comply`, icon: 'policy', color: 'text-primary' }
-          : { value: 'Define policies to measure', icon: 'add_circle', color: 'text-slate-600 dark:text-slate-400' }
-    },
-    {
-      title: 'Open Risks',
-      value: dashboardLoading ? '--' : `${stats.activeVulns} Issues`,
-      icon: 'warning',
-      iconColor: 'text-amber-500',
-      state: dashboardLoading ? 'Loading' : `${highRiskCount} high priority`,
-      progress: riskPosture,
-      accent: highRiskCount > 0 ? 'border-l-amber-500' : 'border-l-emerald-500',
-      loading: dashboardLoading,
-      link: '/findings',
-      linkLabel: 'View all findings',
-      trend: dashboardLoading
-        ? { value: 'Waiting for findings', icon: 'pending', color: 'text-slate-500 dark:text-slate-400' }
-        : { value: `${stats.criticalVulns} Critical Risks`, icon: 'priority_high', color: 'text-amber-600 dark:text-amber-400' }
-    },
-    {
-      title: 'Scan Coverage',
-      value: dashboardLoading ? '--' : `${stats.recentAlerts} Scans`,
-      icon: 'policy',
-      iconColor: 'text-primary',
-      state: dashboardLoading ? 'Loading' : hasActiveScans ? 'Running now' : 'Recorded',
-      progress: scanCompletionRate,
-      accent: hasActiveScans ? 'border-l-primary' : 'border-l-slate-300',
-      loading: dashboardLoading,
-      link: '/scans-history',
-      linkLabel: 'View scan history',
-      trend: dashboardLoading
-        ? { value: 'Loading scan history', icon: 'pending', color: 'text-slate-500 dark:text-slate-400' }
-        : { value: hasActiveScans ? `${activeScans.length} active scan` : 'Recorded in system', icon: hasActiveScans ? 'radar' : 'history', color: hasActiveScans ? 'text-primary' : 'text-slate-600 dark:text-slate-400' }
-    },
-    {
-      title: 'Protected Assets',
-      value: dashboardLoading ? '--' : `${stats.protectedNodes} Units`,
-      icon: 'lan',
-      iconColor: 'text-primary',
-      state: dashboardLoading ? 'Loading' : `${stats.onlineNodes} reachable`,
-      progress: onlineRate,
-      accent: offlineNodes > 0 ? 'border-l-amber-500' : 'border-l-primary',
-      loading: dashboardLoading,
-      link: '/discovery',
-      linkLabel: 'View protected assets',
-      trend: dashboardLoading
-        ? { value: 'Discovering assets', icon: 'pending', color: 'text-slate-500 dark:text-slate-400' }
-        : { value: `${stats.onlineNodes} agents active`, icon: 'check_circle', color: 'text-primary' }
     }
   ];
 
@@ -526,256 +418,151 @@ const Dashboard = () => {
     }
   };
 
+  const noData = dashboardLoading || dashboardError;
+  const open = (path, focus) => navigate(path, { state: { from: '/dashboard', fromLabel: 'Overview', ...focus } });
+  const postureTone = {
+    Critical: 'text-red-600 dark:text-red-400',
+    Elevated: 'text-amber-700 dark:text-amber-400',
+    Stable: 'text-emerald-700 dark:text-emerald-400'
+  }[postureLevel] || 'text-slate-500 dark:text-slate-400';
+  const postureRows = [
+    { label: 'Critical findings', severity: 'critical', value: severityCounts.critical, go: () => open('/findings', { focusSeverity: 'Critical' }) },
+    { label: 'High findings', severity: 'high', value: severityCounts.high, go: () => open('/findings', { focusSeverity: 'High' }) },
+    { label: 'Medium findings', severity: 'medium', value: severityCounts.medium, go: () => open('/findings', { focusSeverity: 'Medium' }) },
+    { label: 'Policy violations', value: totalPolicyViolations, go: () => open('/findings', { focusCategory: 'Policy Violation' }) },
+    { label: 'Devices at risk', value: devicesAtRisk, go: () => open('/discovery', { focusAtRisk: true }) }
+  ];
+  const secondaryButton = 'inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-60';
+
   return (
-    <div id="dashboard-content" className="-mx-8 -my-6 px-8 py-8 bg-background-light dark:bg-background-dark min-h-full space-y-10">
-      {/* ── page header ── */}
-      <div className="flex flex-wrap justify-between items-start gap-4">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-slate-900 dark:text-white text-2xl sm:text-[28px] font-bold leading-tight tracking-tight">
-              Security Dashboard
-            </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
-              </span>
-              Live
-            </span>
-          </div>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">
-            Real-time monitoring and vulnerability oversight for Enterprise-A
-            <span className="text-slate-400 dark:text-slate-500"> · Synced {formatLastUpdated(lastUpdated)}</span>
+    <div id="dashboard-content" className="bg-background-light dark:bg-background-dark min-h-full space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">Network overview</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400" aria-live="polite">
+            {dashboardLoading ? 'Loading' : dashboardError ? 'Could not reach the API' : `Updated ${formatLastUpdated(lastUpdated)}`}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2.5" data-html2canvas-ignore="true">
-          <button
-            type="button"
-            onClick={handleRefreshTelemetry}
-            disabled={isRefreshing || dashboardLoading}
-            title="Refresh telemetry"
-            className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-sm transition-colors border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60 disabled:cursor-wait"
-          >
-            <span className={`material-symbols-outlined text-[20px] ${isRefreshing ? 'animate-spin' : ''}`}>
-              {isRefreshing ? 'autorenew' : 'refresh'}
-            </span>
+        <div className="flex flex-wrap gap-2" data-html2canvas-ignore="true">
+          <button type="button" onClick={handleRefreshTelemetry} disabled={isRefreshing || dashboardLoading} aria-label="Refresh" className={secondaryButton}>
+            <span className={`material-symbols-outlined text-[18px] ${isRefreshing ? 'animate-spin' : ''}`}>refresh</span>
             <span className="hidden sm:inline">Refresh</span>
           </button>
-          <button
-            onClick={handleExportPdf}
-            disabled={isExporting}
-            className={`flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-lg font-semibold text-sm transition-colors border border-slate-200 dark:border-slate-700 ${isExporting ? 'opacity-70 cursor-wait' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
-          >
-            <span className={`material-symbols-outlined text-[20px] ${isExporting ? 'animate-spin' : ''}`}>
-              {isExporting ? 'autorenew' : 'download'}
-            </span>
-            <span className="hidden sm:inline">{isExporting ? 'Exporting…' : 'Export PDF'}</span>
+          <button type="button" onClick={handleExportPdf} disabled={isExporting} aria-label="Export PDF" className={secondaryButton}>
+            <span className="material-symbols-outlined text-[18px]">download</span>
+            <span className="hidden sm:inline">{isExporting ? 'Exporting' : 'Export PDF'}</span>
           </button>
-          <button
-            onClick={() => navigate('/scans')}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg font-semibold text-sm hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25"
-          >
-            <span className="material-symbols-outlined text-[20px]">bolt</span>
-            Quick Scan
+          <button type="button" onClick={() => navigate('/scans')} className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-sm font-medium text-white hover:bg-primary/90 transition-colors">
+            Run scan
           </button>
         </div>
       </div>
 
-      {/* ── posture hero ── */}
-      <section className={`${postureConfig.border} rounded-lg border bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden`}>
-        <div className={`h-1 ${postureConfig.bar}`} />
-        <div className="p-5 lg:p-6 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(440px,0.9fr)] gap-5 xl:gap-7 xl:items-center">
-          <div className="flex items-center gap-4 min-w-0">
-            <span className={`shrink-0 w-11 h-11 rounded-lg flex items-center justify-center bg-slate-100 dark:bg-slate-900/60 ring-1 ring-slate-200/70 dark:ring-slate-700/70 ${postureConfig.text}`}>
-              <span className="material-symbols-outlined text-[26px]">{postureConfig.icon}</span>
+      {/* The map leads: every device, coloured by its worst open finding. */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <Panel
+          className="xl:col-span-2"
+          bodyClassName=""
+          title="Devices by subnet"
+          description={noData ? 'Waiting for device data' : `${stats.onlineNodes} of ${devices.length} online`}
+          action={<button type="button" onClick={() => open('/discovery')} className="text-sm font-medium text-primary hover:underline underline-offset-4" data-html2canvas-ignore="true">All devices</button>}
+        >
+          {dashboardLoading ? (
+            <div className="px-6 pb-6"><div className="h-64 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" /></div>
+          ) : dashboardError ? (
+            <EmptyState icon="sync_problem" title="Devices could not be loaded" description="Check that the server and MongoDB are running, then try again." actionLabel="Try again" onAction={() => fetchDashboardTelemetry()} />
+          ) : devices.length === 0 ? (
+            <EmptyState icon="lan" title="No devices yet" description="Run a discovery scan to find what is on your network." actionLabel="Discover devices" onAction={() => navigate('/discovery')} />
+          ) : (
+            <NetworkMap devices={devices} risk={deviceRisk} onSelect={(device) => open(`/discovery/${device._id}`)} />
+          )}
+        </Panel>
+
+        <Panel
+          title="Current risk"
+          bodyClassName="px-3 pb-3"
+          action={riskScore !== null && (
+            <span
+              className="cursor-help text-sm text-slate-500 dark:text-slate-400"
+              title={'Score from 0 to 100, higher is riskier. Critical findings count most, then high, medium and low. Each policy violation adds to it.'}
+            >
+              Score <span className="font-mono text-slate-900 dark:text-white">{riskScore}</span> of 100
             </span>
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                Current Posture
-                <span
-                  className="material-symbols-outlined text-[15px] text-slate-400 cursor-help"
-                  title={'Risk score (0–100, higher is riskier) is driven by the figures on the right:\n• Open findings — critical count most, then high, then medium/low\n• Policy violations — each open breach raises the score\nPosture level: Critical if any critical finding · Elevated if high/medium findings · Stable otherwise.'}
-                >
-                  info
-                </span>
-              </p>
-              <div className="flex flex-wrap items-center gap-3 mt-2">
-                <h2 className={`text-3xl font-bold leading-none ${postureConfig.text}`}>
-                  {postureLevel}
-                </h2>
-                <span className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  {riskScore === null ? 'Risk score pending' : `Risk score ${riskScore}/100 · higher is riskier`}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {[
-              { label: 'Critical', value: dashboardLoading || dashboardError ? '--' : severityCounts.critical || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-red-500', hint: 'Open critical findings', link: '/findings', focus: { focusSeverity: 'Critical' } },
-              { label: 'High', value: dashboardLoading || dashboardError ? '--' : severityCounts.high || 0, tone: dashboardLoading || dashboardError ? 'text-slate-400' : 'text-orange-500', hint: 'Open high findings', link: '/findings', focus: { focusSeverity: 'High' } },
-              { label: 'Policy Violations', value: dashboardLoading || dashboardError ? '--' : totalPolicyViolations, tone: dashboardLoading || dashboardError ? 'text-slate-400' : (totalPolicyViolations > 0 ? 'text-amber-500' : 'text-emerald-500'), hint: 'Ports breaching policy', link: '/findings', focus: { focusCategory: 'Policy Violation' } },
-              { label: 'Devices at Risk', value: dashboardLoading || dashboardError ? '--' : devicesAtRisk, tone: dashboardLoading || dashboardError ? 'text-slate-400' : (devicesAtRisk > 0 ? 'text-rose-500' : 'text-emerald-500'), hint: 'Assets with open issues', link: '/discovery', focus: { focusAtRisk: true } }
-            ].map(item => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => navigate(item.link, { state: { from: '/dashboard', fromLabel: 'Dashboard', ...item.focus } })}
-                title={`${item.hint} — click to view`}
-                className="group flex min-h-[106px] flex-col justify-between text-left rounded-lg bg-slate-50/80 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-700/60 px-3.5 py-3 hover:border-primary/50 hover:bg-white dark:hover:bg-slate-900/70 focus:outline-none focus:ring-2 focus:ring-primary/30 transition-colors"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider leading-tight text-slate-500 dark:text-slate-400">{item.label}</p>
-                  <span className="material-symbols-outlined shrink-0 text-[15px] text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-opacity">arrow_forward</span>
-                </div>
-                <div>
-                  <p className={`text-2xl font-bold leading-none ${item.tone}`}>{item.value}</p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1.5 leading-tight">{item.hint}</p>
-                </div>
-              </button>
+          )}
+        >
+          <p className={`px-3 pb-4 text-3xl font-semibold ${postureTone}`}>{postureLevel}</p>
+          <ul>
+            {postureRows.map((row) => (
+              <li key={row.label}>
+                <button type="button" onClick={row.go} className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                  <span className="flex w-2.5 shrink-0">{row.severity && <SeverityMark severity={row.severity} />}</span>
+                  {row.label}
+                  <span className={`ml-auto font-mono text-base ${!noData && row.value > 0 ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500'}`}>
+                    {noData ? '–' : row.value}
+                  </span>
+                </button>
+              </li>
             ))}
-          </div>
-        </div>
-      </section>
+          </ul>
+        </Panel>
+      </div>
 
-      {/* ── overview KPIs ── */}
-      <section className="space-y-4">
-        <SectionLabel>Overview</SectionLabel>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {kpiData.map((kpi, index) => (
-            <KPICard key={index} {...kpi} linkState={{ from: '/dashboard', fromLabel: 'Dashboard' }} />
-          ))}
-        </div>
-      </section>
-
-      {/* ── analytics ── */}
-      <section className="space-y-4">
-        <SectionLabel>Analytics &amp; Insights</SectionLabel>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm p-6">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Priority Attention</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Next checks to review</p>
-              </div>
-              <span className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <span className="material-symbols-outlined text-primary text-[20px]">rule_settings</span>
-              </span>
-            </div>
-            <div className="flex flex-col gap-2">
-              {priorityItems.map((item) => (
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <div className="min-w-0 xl:col-span-2"><ThreatHeatmap refreshKey={refreshKey} /></div>
+        <Panel title="Needs attention" bodyClassName="px-3 pb-3">
+          <ul>
+            {priorityItems.map((item) => (
+              <li key={item.label}>
                 <button
-                  key={item.label}
                   type="button"
                   onClick={() => item.path && navigate(item.path)}
                   disabled={!item.path}
-                  className={`group flex items-start gap-3 text-left rounded-lg transition-colors ${item.path ? 'hover:bg-slate-50 dark:hover:bg-slate-800/60 -mx-2 px-2 py-2.5 cursor-pointer' : 'cursor-default py-2'}`}
+                  className="flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left enabled:hover:bg-slate-100 dark:enabled:hover:bg-slate-800 transition-colors"
                 >
-                  <span className={`material-symbols-outlined ${item.color} text-[22px] mt-0.5`}>{item.icon}</span>
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1">
-                      {item.label}
-                      {item.path && (
-                        <span className="material-symbols-outlined text-[15px] text-slate-300 dark:text-slate-600 group-hover:text-primary group-hover:translate-x-0.5 transition-all">
-                          arrow_forward
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">{item.detail}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="lg:col-span-2">
-            <ActivityChart refreshKey={refreshKey} />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <ComplianceWidget refreshKey={refreshKey} />
-          <div className="lg:col-span-2">
-            <ThreatHeatmap refreshKey={refreshKey} />
-          </div>
-        </div>
-      </section>
-
-      {/* ── environment ── */}
-      <section className="space-y-4" data-html2canvas-ignore="true">
-        <SectionLabel>Environment</SectionLabel>
-        <div className="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm p-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-            <div className="flex items-start gap-3">
-              <span className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-primary text-[22px]">construction</span>
-              </span>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Lab Readiness</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  {hasActiveScans ? 'Refresh paused while scans are running.' : 'Live scanner and lab readiness, refreshed every 30 seconds.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 lg:border-l lg:border-slate-200 lg:dark:border-slate-700 lg:pl-5">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Readiness</p>
-                <p className="text-2xl font-bold text-slate-900 dark:text-white mt-0.5">
-                  {environmentLoading ? '--' : environment ? `${environment.readiness.ready}/${environment.readiness.total}` : '--'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {environmentLoading ? (
-            <div className="mt-5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 p-8 flex items-center justify-center">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-400">
-                <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
-                Checking lab readiness
-              </div>
-            </div>
-          ) : environmentError ? (
-            <EmptyState
-              icon="construction"
-              title="Lab readiness unavailable"
-              description="Scanner and lab tool status could not be reached. Check the toolchain service or refresh telemetry."
-              actionLabel="Open Toolchain"
-              onAction={() => navigate('/toolchain')}
-            />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-5">
-              {labItems.map(item => (
-                <div key={item.label} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center gap-3">
-                  <span className={`material-symbols-outlined text-[22px] ${item.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
-                    {item.ok ? 'check_circle' : 'error'}
+                  <span className="material-symbols-outlined mt-px text-[18px] text-slate-500 dark:text-slate-400">{item.icon}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-slate-900 dark:text-white">{item.label}</span>
+                    <span className="mt-0.5 block text-sm text-slate-500 dark:text-slate-400">{item.detail}</span>
                   </span>
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm text-slate-900 dark:text-slate-100">{item.label}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.detail}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      </div>
 
-      {/* ── assets ── */}
-      <section className="space-y-4" data-html2canvas-ignore="true">
-        <SectionLabel>Assets</SectionLabel>
-        <DeviceTable refreshKey={refreshKey} />
-      </section>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <ComplianceWidget refreshKey={refreshKey} />
+        <div className="min-w-0 xl:col-span-2"><ActivityChart refreshKey={refreshKey} /></div>
+      </div>
+
+      <div data-html2canvas-ignore="true"><DeviceTable refreshKey={refreshKey} /></div>
+
+      <div data-html2canvas-ignore="true">
+        <Panel
+          title="Tools and practice labs"
+          description={hasActiveScans ? 'Checks are paused while a scan runs' : environment ? `${environment.readiness.ready} of ${environment.readiness.total} checks pass` : 'Checking'}
+          bodyClassName="px-6 pb-5"
+        >
+          {environmentError ? (
+            <p className="text-sm text-slate-600 dark:text-slate-400">Tool status could not be loaded. Refresh to try again.</p>
+          ) : (
+            <ul className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
+              {labItems.map((item) => (
+                <li key={item.label} className="flex items-start gap-2.5 text-sm">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${!environment ? 'bg-slate-300 dark:bg-slate-600' : item.ok ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                  <span className="min-w-0">
+                    <span className="block font-medium text-slate-900 dark:text-white">{item.label}</span>
+                    <span className="block truncate text-slate-500 dark:text-slate-400">{environment ? item.detail : 'Not checked yet'}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
     </div>
   );
 };
-
-// Lightweight section divider used to segment the dashboard into scannable zones.
-const SectionLabel = ({ children }) => (
-  <div className="flex items-center gap-3">
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
-      {children}
-    </h2>
-    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-  </div>
-);
 
 export default Dashboard;

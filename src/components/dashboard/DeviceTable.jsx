@@ -60,10 +60,10 @@ const DeviceTable = ({ refreshKey = 0 }) => {
           let healthScore = 100 - healthPenalty;
           if (healthScore < 0) healthScore = 0;
           
-          let healthColor = 'bg-primary';
+          let healthColor = 'bg-emerald-500';
           if (healthScore < 50) healthColor = 'bg-red-500';
           else if (healthScore < 80) healthColor = 'bg-amber-500';
-          else if (healthScore < 100) healthColor = 'bg-green-500';
+          else if (healthScore < 100) healthColor = 'bg-emerald-500';
 
           return {
             id: d._id,
@@ -130,18 +130,18 @@ const DeviceTable = ({ refreshKey = 0 }) => {
 
   const statusBadge = (status, color) => {
     const badgeClasses = {
-      green: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+      green: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
       red: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
       slate: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-400',
     };
     const dotClasses = {
-      green: 'bg-green-500',
+      green: 'bg-emerald-500',
       red: 'bg-red-500',
       slate: 'bg-slate-500',
     };
 
     return (
-      <span className={`inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-xs font-medium ${badgeClasses[color]}`}>
+      <span className={`inline-flex items-center gap-2 px-2.5 py-0.5 rounded-md text-xs font-medium ${badgeClasses[color]}`}>
         <span className={`size-1.5 rounded-full ${dotClasses[color]}`}></span>
         {status}
       </span>
@@ -149,24 +149,24 @@ const DeviceTable = ({ refreshKey = 0 }) => {
   };
 
   return (
-    <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
       <div className="p-6 border-b border-slate-200 dark:border-slate-700 flex flex-wrap justify-between items-center gap-4">
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white">Device Security Inventory</h3>
+        <h2 className="text-base font-medium text-slate-900 dark:text-white">Devices</h2>
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center w-full sm:w-auto" data-html2canvas-ignore="true">
           <div className="relative w-full sm:w-64">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 text-lg">search</span>
             <input 
               type="text" 
-              placeholder="Search devices..." 
+              placeholder="Search devices" 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white text-sm transition-shadow"
+              className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white text-sm "
             />
           </div>
           <select 
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className="px-4 py-2 rounded-lg text-sm font-semibold border transition-colors bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-primary/50 outline-none cursor-pointer appearance-none pr-8 relative"
+            className="px-4 py-2 rounded-lg text-sm font-medium border transition-colors bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-primary/50 outline-none cursor-pointer appearance-none pr-8 relative"
             style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%2394a3b8%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7rem top 50%', backgroundSize: '.65rem auto' }}
           >
             <option value="health-asc">Sort: Health (Worst First)</option>
@@ -182,7 +182,7 @@ const DeviceTable = ({ refreshKey = 0 }) => {
       <div className="overflow-auto max-h-[400px] 2xl:max-h-[600px] relative">
         {loading ? (
           <div className="h-64 flex items-center justify-center">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-400">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-400">
               <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
               Loading device inventory
             </div>
@@ -198,9 +198,9 @@ const DeviceTable = ({ refreshKey = 0 }) => {
             icon="lan"
             title="No devices discovered yet"
             description="Run discovery to populate the asset inventory and begin tracking health."
-            actionLabel="Discover Devices"
+            actionLabel="Discover devices"
             onAction={() => navigate('/discovery')}
-            secondaryLabel="Start Scan"
+            secondaryLabel="Start scan"
             onSecondary={() => navigate('/scans')}
           />
         ) : sortedDevices.length === 0 ? (
@@ -208,46 +208,46 @@ const DeviceTable = ({ refreshKey = 0 }) => {
             icon="filter_alt_off"
             title="No devices match this search"
             description="Try a different hostname, IP address, operating system, or sort option."
-            secondaryLabel="Clear Search"
+            secondaryLabel="Clear search"
             onSecondary={() => setSearchQuery('')}
           />
         ) : (
         <table className="w-full text-left border-collapse whitespace-nowrap">
           <thead className="sticky top-0 z-10">
             <tr>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Device Name</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Status</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">IP Address</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Health</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Details</th>
+              <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800">Device name</th>
+              <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800">Status</th>
+              <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800">IP address</th>
+              <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800">Health</th>
+              <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 text-right bg-slate-50 dark:bg-slate-800">Details</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
             {paginatedDevices.map((device, index) => (
               <tr key={index} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                <td className="px-6 py-4">
+                <td className="px-6 py-3">
                   <div className="flex items-center gap-3">
                     <span className="material-symbols-outlined text-slate-400">{device.icon}</span>
                     <div>
-                      <p className={`text-sm font-bold text-slate-900 dark:text-white ${device.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`}>{device.name}</p>
-                      <p className={`text-[11px] text-slate-500 ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.os}</p>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white">{device.name}</p>
+                      <p className="text-xs text-slate-500">{device.os}</p>
                     </div>
                   </div>
                 </td>
-                <td className="px-6 py-4">
+                <td className="px-6 py-3">
                   {statusBadge(device.status, device.statusColor)}
                 </td>
-                <td className={`px-6 py-4 font-mono text-sm text-slate-600 dark:text-slate-400 ${device.fromDb ? 'underline decoration-primary' : ''}`}>{device.ip}</td>
-                <td className="px-6 py-4">
+                <td className="px-6 py-3 font-mono text-sm text-slate-600 dark:text-slate-400">{device.ip}</td>
+                <td className="px-6 py-3">
                   <div className="w-24 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                     <div className={`${device.healthColor} h-full`} style={{ width: `${device.health}%` }}></div>
                   </div>
-                  <span className="text-[11px] text-slate-500 mt-1 block">{device.health}% {device.health >= 80 ? 'Secure' : device.health >= 50 ? 'Warning' : 'Critical'}</span>
+                  <span className="text-xs text-slate-500 mt-1 block">{device.health}% {device.health >= 80 ? 'Good' : device.health >= 50 ? 'Warning' : 'Critical'}</span>
                 </td>
-                <td className="px-6 py-4 text-right">
+                <td className="px-6 py-3 text-right">
                   <button
-                    onClick={() => navigate(`/discovery/${device.id}`, { state: { from: '/dashboard', fromLabel: 'Dashboard' } })}
-                    className="px-4 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary rounded-lg text-xs font-bold transition-colors"
+                    onClick={() => navigate(`/discovery/${device.id}`, { state: { from: '/dashboard', fromLabel: 'Overview' } })}
+                    className="px-4 py-1.5 text-primary hover:underline underline-offset-4 text-sm font-medium transition-colors"
                   >
                     Details
                   </button>
@@ -265,7 +265,7 @@ const DeviceTable = ({ refreshKey = 0 }) => {
             ? 'Loading devices'
             : sortedDevices.length === 0
               ? 'No devices'
-              : <>Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{sortedDevices.length}</span> devices</>}
+              : <>Showing <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{sortedDevices.length}</span> devices</>}
         </p>
         {!loading && totalPages > 1 && (
           <div className="flex items-center gap-1" data-html2canvas-ignore="true">
@@ -287,9 +287,9 @@ const DeviceTable = ({ refreshKey = 0 }) => {
                   type="button"
                   onClick={() => setCurrentPage(page)}
                   aria-current={activePage === page ? 'page' : undefined}
-                  className={`h-8 min-w-8 px-2 rounded-lg text-sm font-semibold tabular-nums transition-colors ${
+                  className={`h-8 min-w-8 px-2 rounded-lg text-sm font-medium tabular-nums transition-colors ${
                     activePage === page
-                      ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                      ? 'bg-primary text-white shadow-sm '
                       : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
                   }`}
                 >

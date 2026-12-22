@@ -4,6 +4,7 @@ import TargetSelection from '../components/scans/TargetSelection';
 import ScanSummary from '../components/scans/ScanSummary';
 import OngoingActivity from '../components/scans/OngoingActivity';
 import MissingToolsNotice from '../components/scans/MissingToolsNotice';
+import SectionLabel from '../components/ui/SectionLabel';
 
 const normalizeId = (value) => {
   if (!value) return null;
@@ -139,10 +140,10 @@ const ScanConfiguration = () => {
       <div className="flex flex-wrap justify-between items-start gap-4">
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white">
-              Vulnerability Scan
+            <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
+              Vulnerability scan
             </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
               <span className="material-symbols-outlined text-[13px]">{engine === 'web' ? 'account_tree' : 'travel_explore'}</span>
               {engineLabel}
             </span>
@@ -157,12 +158,12 @@ const ScanConfiguration = () => {
 
       {/* ── engine selector ── */}
       <section className="space-y-3">
-        <SectionLabel>Scan Engine</SectionLabel>
+        <SectionLabel>Scan engine</SectionLabel>
         <div className="bg-white dark:bg-slate-800/50 p-1 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm flex w-full max-w-xl">
           <button
             onClick={() => setEngine('nuclei')}
-            className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
-              engine === 'nuclei' ? 'bg-primary text-white shadow-sm shadow-primary/25' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/50'
+            className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 ${
+              engine === 'nuclei' ? 'bg-primary text-white shadow-sm ' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/50'
             }`}
           >
             <span className="material-symbols-outlined text-[18px]">travel_explore</span>
@@ -170,8 +171,8 @@ const ScanConfiguration = () => {
           </button>
           <button
             onClick={() => setEngine('web')}
-            className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
-              engine === 'web' ? 'bg-primary text-white shadow-sm shadow-primary/25' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/50'
+            className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 ${
+              engine === 'web' ? 'bg-primary text-white shadow-sm ' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/50'
             }`}
           >
             <span className="material-symbols-outlined text-[18px]">account_tree</span>
@@ -216,15 +217,5 @@ const ScanConfiguration = () => {
     </div>
   );
 };
-
-// Lightweight section divider, matching the dashboard/discovery scannable-zone pattern.
-const SectionLabel = ({ children }) => (
-  <div className="flex items-center gap-3">
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
-      {children}
-    </h2>
-    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-  </div>
-);
 
 export default ScanConfiguration;

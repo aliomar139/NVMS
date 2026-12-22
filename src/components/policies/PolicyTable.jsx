@@ -15,9 +15,9 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
       if (el) {
         setTimeout(() => {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          el.classList.add('bg-indigo-50', 'dark:bg-indigo-900/30', 'transition-all', 'duration-500');
+          el.classList.add('bg-slate-50', 'dark:bg-slate-900/30', 'transition', 'duration-500');
           setTimeout(() => {
-            if (el) el.classList.remove('bg-indigo-50', 'dark:bg-indigo-900/30', 'transition-all', 'duration-500');
+            if (el) el.classList.remove('bg-slate-50', 'dark:bg-slate-900/30', 'transition', 'duration-500');
           }, 3000);
         }, 100);
       }
@@ -30,12 +30,12 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
 
   const getStatusBadge = (status) => {
     const statusClasses = {
-      'Allowed': 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
+      'Allowed': 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400',
       'Closed': 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
       'Allowed (VPN Only)': 'bg-primary/10 text-primary'
     };
     return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${statusClasses[status] || statusClasses['Allowed']}`}>
+      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold ${statusClasses[status] || statusClasses['Allowed']}`}>
         {status}
       </span>
     );
@@ -45,11 +45,11 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
     const classes = {
       'Critical': 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
       'High':     'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400',
-      'Medium':   'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-500',
+      'Medium':   'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-500',
       'Low':      'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
     };
     return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${classes[risk] || classes['High']}`}>
+      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold ${classes[risk] || classes['High']}`}>
         {risk || 'High'}
       </span>
     );
@@ -64,12 +64,12 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
       <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
-        <h2 className="text-slate-900 dark:text-white text-lg font-bold">Existing Policies</h2>
+        <h2 className="text-slate-900 dark:text-white text-lg font-semibold">Existing policies</h2>
         <div className="relative w-full sm:w-64">
           <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 text-lg">search</span>
           <input 
             type="text" 
-            placeholder="Search by ID, Port, or Protocol..." 
+            placeholder="Search ID, port or protocol" 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white text-sm transition-shadow"
@@ -80,13 +80,13 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
         <table className="w-full text-left whitespace-nowrap">
           <thead className="sticky top-0 z-10">
             <tr>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">ID</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Port</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Protocol</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Status</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Violation Risk</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Last Modified</th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right bg-slate-50 dark:bg-slate-800/95 backdrop-blur shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Actions</th>
+              <th className="px-6 py-4 text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-800/95 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">ID</th>
+              <th className="px-6 py-4 text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-800/95 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Port</th>
+              <th className="px-6 py-4 text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-800/95 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Protocol</th>
+              <th className="px-6 py-4 text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-800/95 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Status</th>
+              <th className="px-6 py-4 text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-800/95 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Violation risk</th>
+              <th className="px-6 py-4 text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-800/95 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Last modified</th>
+              <th className="px-6 py-4 text-xs font-semibold text-slate-500 text-right bg-slate-50 dark:bg-slate-800/95 shadow-[0_1px_0_var(--tw-shadow-color)] shadow-slate-200 dark:shadow-slate-700">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -95,7 +95,7 @@ const PolicyTable = ({ policies, onEditPolicy, onDeletePolicy }) => {
                 <td className={`px-6 py-4 text-sm font-medium text-slate-400 ${policy.fromDb ? 'underline decoration-primary' : ''}`}>
                   {policy.policyId}
                 </td>
-                <td className={`px-6 py-4 text-sm font-bold text-slate-900 dark:text-white ${policy.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`}>
+                <td className={`px-6 py-4 text-sm font-semibold text-slate-900 dark:text-white ${policy.fromDb ? 'underline decoration-primary underline-offset-2' : ''}`}>
                   {policy.port}
                 </td>
                 <td className={`px-6 py-4 text-sm text-slate-600 dark:text-slate-400 ${policy.fromDb ? 'underline decoration-primary' : ''}`}>

@@ -1,29 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import SectionLabel from '../components/ui/SectionLabel';
 const { canAccessFeature } = require('../shared/rbac');
 
 const InputField = ({ label, helper, children }) => (
   <div className="flex flex-col gap-1.5 mb-5 last:mb-0">
-    <label className="text-sm font-semibold text-slate-700 dark:text-slate-300 ml-1">{label}</label>
+    <label className="text-sm font-medium text-slate-700 dark:text-slate-300 ml-1">{label}</label>
     {children}
     {helper && <p className="text-xs text-slate-500 ml-1 mt-0.5">{helper}</p>}
-  </div>
-);
-
-const SectionLabel = ({ children }) => (
-  <div className="flex items-center gap-3">
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
-      {children}
-    </h2>
-    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
   </div>
 );
 
 const CustomToggle = ({ checked, onChange, label, description }) => (
   <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60">
     <div className="flex flex-col pr-4">
-      <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">{label}</span>
+      <span className="text-sm font-medium text-slate-800 dark:text-slate-100">{label}</span>
       {description && <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{description}</span>}
     </div>
     <button 
@@ -68,7 +60,7 @@ const Settings = () => {
   });
 
   const [generalSettings, setGeneralSettings] = useState({
-    systemName: 'CyberGuard Enterprise',
+    systemName: 'CyberGuard',
     organizationName: 'Academic University'
   });
 
@@ -114,7 +106,7 @@ const Settings = () => {
           });
           if (config.general) {
             setGeneralSettings({
-              systemName: config.general.systemName ?? 'CyberGuard Enterprise',
+              systemName: config.general.systemName ?? 'CyberGuard',
               organizationName: config.general.organizationName ?? 'Academic University'
             });
           }
@@ -299,10 +291,10 @@ const Settings = () => {
   // --- UI Layouts ---
   const tabs = [
     { id: 'profile', label: 'Profile', icon: 'shield_person', feature: 'settingsProfile' },
-    { id: 'scan', label: 'Scan Preferences', icon: 'radar', feature: 'systemSettings' },
-    { id: 'notifications', label: 'Notifications & Email', icon: 'mark_email_unread', feature: 'settingsNotifications' },
-    { id: 'system', label: 'System Config', icon: 'settings_suggest', feature: 'systemSettings' },
-    { id: 'data', label: 'Data Management', icon: 'database', feature: 'systemDataManagement' }
+    { id: 'scan', label: 'Scan preferences', icon: 'radar', feature: 'systemSettings' },
+    { id: 'notifications', label: 'Notifications & email', icon: 'mark_email_unread', feature: 'settingsNotifications' },
+    { id: 'system', label: 'System config', icon: 'settings_suggest', feature: 'systemSettings' },
+    { id: 'data', label: 'Data management', icon: 'database', feature: 'systemDataManagement' }
   ].filter(tab => canAccessFeature(user, tab.feature));
 
   useEffect(() => {
@@ -316,7 +308,7 @@ const Settings = () => {
 
       {/* Header */}
       <div>
-        <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white">Settings</h1>
+        <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">Settings</h1>
         <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Manage your account, preferences, and system configurations.</p>
       </div>
 
@@ -329,9 +321,9 @@ const Settings = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center justify-start gap-3 px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors ${
+              className={`flex items-center justify-start gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                 activeTab === tab.id 
-                  ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                  ? 'bg-primary text-white shadow-sm '
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
@@ -349,7 +341,7 @@ const Settings = () => {
             {/* --- TAB CONTENT: PROFILE --- */}
             {activeTab === 'profile' && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
                   <span className="material-symbols-outlined text-primary text-[28px]">shield_person</span>
                   Profile
                 </h2>
@@ -359,26 +351,26 @@ const Settings = () => {
                     <span className="material-symbols-outlined text-3xl">person</span>
                   </div>
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">{user.name}</h3>
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">{user.name}</h3>
                     <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{user.email}</p>
-                    <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-semibold uppercase tracking-wider rounded-lg border border-primary/20">
-                      {user.role} role
+                    <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-medium rounded-lg border border-primary/20">
+                      <span className="capitalize">{user.role}</span>
                     </span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
                   <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Last Session</p>
-                    <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.previous_session_at)}</p>
+                    <p className="text-xs font-medium text-slate-400 dark:text-slate-500">Last session</p>
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.previous_session_at)}</p>
                   </div>
                   <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Current Login</p>
-                    <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.last_session_at)}</p>
+                    <p className="text-xs font-medium text-slate-400 dark:text-slate-500">Current login</p>
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.last_session_at)}</p>
                   </div>
                   <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Environment</p>
-                    <p className={`text-sm font-bold mt-1 ${user.environment_setup_completed ? 'text-emerald-600 dark:text-emerald-400' : user.environment_setup_required ? 'text-amber-600 dark:text-amber-400' : 'text-slate-800 dark:text-slate-100'}`}>
+                    <p className="text-xs font-medium text-slate-400 dark:text-slate-500">Environment</p>
+                    <p className={`text-sm font-semibold mt-1 ${user.environment_setup_completed ? 'text-emerald-700 dark:text-emerald-400' : user.environment_setup_required ? 'text-amber-600 dark:text-amber-400' : 'text-slate-800 dark:text-slate-100'}`}>
                       {user.environment_setup_completed ? 'Ready' : user.environment_setup_required ? 'Setup required' : 'Setup not completed'}
                     </p>
                   </div>
@@ -387,7 +379,7 @@ const Settings = () => {
                 <div className="max-w-md p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 flex items-start gap-3">
                   <span className="material-symbols-outlined text-slate-400 mt-0.5">lock</span>
                   <p className="text-sm text-slate-500 dark:text-slate-400">
-                    To change your password, go to <span className="font-semibold text-slate-700 dark:text-slate-300">My Account</span>.
+                    To change your password, go to <span className="font-medium text-slate-700 dark:text-slate-300">My account</span>.
                   </p>
                 </div>
               </div>
@@ -396,28 +388,28 @@ const Settings = () => {
             {/* --- TAB CONTENT: SCAN PREFERENCES --- */}
             {activeTab === 'scan' && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
                   <span className="material-symbols-outlined text-primary text-[28px]">radar</span>
-                  Scan Preferences
+                  Scan preferences
                 </h2>
                 
                 <div className="max-w-md">
-                  <InputField label="Default Scan Type">
+                  <InputField label="Default scan type">
                     <div className="relative">
                       <select 
                         value={scanSettings.defaultScanType}
                         onChange={(e) => setScanSettings({...scanSettings, defaultScanType: e.target.value})}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-bold text-slate-700 dark:text-slate-200"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-semibold text-slate-700 dark:text-slate-200"
                       >
                         <option value="Quick">Quick Scan (Ping Sweep)</option>
-                        <option value="Full">Full Discovery Scan</option>
+                        <option value="Full">Full discovery scan</option>
                         <option value="Deep">Deep Discovery (Aggressive)</option>
                       </select>
                       <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_content</span>
                     </div>
                   </InputField>
                   
-                  <InputField label="Default Target Range" helper="Suggested CIDR (e.g., 192.168.1.0/24)">
+                  <InputField label="Default target range" helper="Suggested CIDR (e.g., 192.168.1.0/24)">
                     <input 
                       type="text" 
                       value={scanSettings.targetRange}
@@ -432,25 +424,25 @@ const Settings = () => {
                         type="number" 
                         value={scanSettings.timeout}
                         onChange={(e) => setScanSettings({...scanSettings, timeout: parseInt(e.target.value)})}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-bold text-center"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold text-center"
                       />
                     </InputField>
-                    <InputField label="Thread Concurrency">
+                    <InputField label="Thread concurrency">
                       <input 
                         type="number" 
                         value={scanSettings.maxConcurrentScans}
                         onChange={(e) => setScanSettings({...scanSettings, maxConcurrentScans: parseInt(e.target.value)})}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-bold text-center"
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold text-center"
                       />
                     </InputField>
                   </div>
 
                   <button
                     onClick={handleSaveScanPreferences}
-                    className="mt-6 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25"
+                    className="mt-6 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm "
                   >
                     <span className="material-symbols-outlined text-sm">save</span>
-                    Save Scan Config
+                    Save scan config
                   </button>
                 </div>
               </div>
@@ -459,18 +451,18 @@ const Settings = () => {
             {/* --- TAB CONTENT: NOTIFICATIONS & EMAIL --- */}
             {activeTab === 'notifications' && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
                   <span className="material-symbols-outlined text-primary text-[28px]">mark_email_unread</span>
-                  Notifications & Email
+                  Notifications & email
                 </h2>
 
                 <div className="flex flex-col gap-10">
                   {/* User Personal Preferences */}
                   <section className="max-w-md flex flex-col gap-4">
-                    <SectionLabel>My Alert Preferences</SectionLabel>
+                    <SectionLabel>My alert preferences</SectionLabel>
 
                     <CustomToggle 
-                      label="Enable Email Notifications"
+                      label="Enable email notifications"
                       description="Master switch for all scan emails."
                       checked={notificationPrefs.emailNotificationsEnabled}
                       onChange={() => setNotificationPrefs({ ...notificationPrefs, emailNotificationsEnabled: !notificationPrefs.emailNotificationsEnabled })}
@@ -490,7 +482,7 @@ const Settings = () => {
                         onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnFailure: !notificationPrefs.emailOnFailure })}
                       />
                       <CustomToggle 
-                        label="Critical Vulnerability Alerts" 
+                        label="Critical vulnerability alerts" 
                         description="Send completed-scan email when critical findings exist."
                         checked={notificationPrefs.emailOnCriticalVuln}
                         onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnCriticalVuln: !notificationPrefs.emailOnCriticalVuln })}
@@ -499,10 +491,10 @@ const Settings = () => {
 
                     <button
                       onClick={handleSaveNotificationPrefs}
-                      className="mt-2 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25 w-fit"
+                      className="mt-2 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm w-fit"
                     >
                       <span className="material-symbols-outlined text-sm">save</span>
-                      Save Preferences
+                      Save preferences
                     </button>
                   </section>
 
@@ -514,7 +506,7 @@ const Settings = () => {
                       <p className="text-sm text-slate-500 dark:text-slate-400 -mt-1">Configure the backend email server allowing CyberGuard to dispatch alerts.</p>
                       
                       <CustomToggle 
-                        label="Enable Custom SMTP Server" 
+                        label="Enable custom SMTP server" 
                         description="Overrides .env variables if turned on."
                         checked={systemConfig.smtp.enabled}
                         onChange={() => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, enabled: !systemConfig.smtp.enabled } })}
@@ -522,7 +514,7 @@ const Settings = () => {
 
                       {systemConfig.smtp.enabled && (
                         <div className="grid grid-cols-2 gap-4 mt-4 p-6 border border-slate-200 dark:border-slate-700/60 rounded-xl bg-slate-50 dark:bg-slate-900/30">
-                          <InputField label="SMTP Provider / Host">
+                          <InputField label="SMTP provider / host">
                             <div className="relative">
                               <select 
                                 value={
@@ -569,7 +561,7 @@ const Settings = () => {
                               />
                             )}
                           </InputField>
-                          <InputField label="SMTP Port">
+                          <InputField label="SMTP port">
                             <input 
                               type="number" 
                               placeholder="587"
@@ -591,7 +583,7 @@ const Settings = () => {
                             </InputField>
                           </div>
                           <div className="col-span-2">
-                            <InputField label="SMTP Password">
+                            <InputField label="SMTP password">
                               <input 
                                 type="password" 
                                 placeholder="••••••••"
@@ -611,7 +603,7 @@ const Settings = () => {
                                     onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, secure: e.target.checked } })}
                                     className="w-5 h-5 text-primary rounded focus:ring-primary border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer"
                                   />
-                                  <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
                                     Use Secure Connection (Port 465 = TLS/SSL; Port 587 = STARTTLS)
                                   </span>
                                 </label>
@@ -621,10 +613,10 @@ const Settings = () => {
                           <div className="col-span-2 border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
                             <button
                               onClick={handleSaveSystemConfig}
-                              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 transition-colors shadow-sm shadow-amber-500/25"
+                              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 transition-colors shadow-sm "
                             >
                               <span className="material-symbols-outlined text-sm">cloud_upload</span>
-                              Save SMTP Network Setup
+                              Save SMTP network setup
                             </button>
                           </div>
                         </div>
@@ -638,16 +630,16 @@ const Settings = () => {
             {/* --- TAB CONTENT: SYSTEM CONFIG --- */}
             {activeTab === 'system' && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
                   <span className="material-symbols-outlined text-primary text-[28px]">settings_suggest</span>
-                  System Configuration
+                  System configuration
                 </h2>
 
                 <div className="max-w-md flex flex-col gap-6">
                   
                   <div className="p-1">
                     <CustomToggle 
-                      label="Dark Mode Interface" 
+                      label="Dark mode interface" 
                       description="Toggle the global theme to high-contrast night mode."
                       checked={darkMode}
                       onChange={toggleDarkMode}
@@ -656,23 +648,23 @@ const Settings = () => {
                   
                   <hr className="border-slate-200 dark:border-slate-800" />
                   
-                  <InputField label="System Name Display" helper={!isAdmin ? 'Only administrators can change global identity settings.' : undefined}>
+                  <InputField label="System name display" helper={!isAdmin ? 'Only administrators can change global identity settings.' : undefined}>
                     <input
                       type="text"
                       value={generalSettings.systemName}
                       onChange={(e) => setGeneralSettings({...generalSettings, systemName: e.target.value})}
                       disabled={!isAdmin}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-medium disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </InputField>
 
-                  <InputField label="Organization Identifier">
+                  <InputField label="Organization identifier">
                     <input
                       type="text"
                       value={generalSettings.organizationName}
                       onChange={(e) => setGeneralSettings({...generalSettings, organizationName: e.target.value})}
                       disabled={!isAdmin}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-medium disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </InputField>
 
@@ -681,14 +673,14 @@ const Settings = () => {
                       <hr className="border-slate-200 dark:border-slate-800 my-2" />
                       <div className="flex items-center gap-2 mb-2">
                         <span className="material-symbols-outlined text-amber-500">auto_delete</span>
-                        <h3 className="font-bold text-slate-800 dark:text-slate-200">Data Retention Policy (Admin)</h3>
+                        <h3 className="font-semibold text-slate-800 dark:text-slate-200">Data Retention Policy (Admin)</h3>
                       </div>
                       <InputField label="Auto-delete Scan Logs Older Than" helper="0 = Never Delete. Cleanups happen in background crons.">
                         <div className="relative">
                           <select 
                             value={systemConfig.dataRetention.scanHistoryDays}
                             onChange={(e) => setSystemConfig({ ...systemConfig, dataRetention: { scanHistoryDays: parseInt(e.target.value) } })}
-                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-bold text-amber-600 dark:text-amber-500"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-semibold text-amber-600 dark:text-amber-500"
                           >
                             <option value={0}>Never Delete (Keep Forever)</option>
                             <option value={30}>30 Days</option>
@@ -702,10 +694,10 @@ const Settings = () => {
 
                       <button
                         onClick={handleSaveSystemConfig}
-                        className="mt-2 inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 transition-colors shadow-sm shadow-amber-500/25 w-fit"
+                        className="mt-2 inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 transition-colors shadow-sm w-fit"
                       >
                         <span className="material-symbols-outlined text-sm">security_update_good</span>
-                        Save System Rules
+                        Save system rules
                       </button>
                     </>
                   )}
@@ -717,16 +709,16 @@ const Settings = () => {
             {/* --- TAB CONTENT: DATA MANAGEMENT --- */}
             {activeTab === 'data' && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
+                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
                   <span className="material-symbols-outlined text-primary text-[28px]">database</span>
-                  Data Management
+                  Data management
                 </h2>
 
                 <div className="flex flex-col gap-10 max-w-2xl">
                   
                   {/* Backup and Restore */}
                   <section className="space-y-4">
-                    <SectionLabel>Backup & Restore</SectionLabel>
+                    <SectionLabel>Backup & restore</SectionLabel>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
                       <button
@@ -735,12 +727,12 @@ const Settings = () => {
                         className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm hover:border-primary dark:hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
                       >
                         <div className="w-11 h-11 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
-                          <span className="material-symbols-outlined text-2xl group-hover:-translate-y-1 transition-transform">
+                          <span className="material-symbols-outlined text-2xl transition-transform">
                             {isExporting ? 'hourglass_empty' : 'cloud_download'}
                           </span>
                         </div>
                         <div className="text-left">
-                          <h4 className="font-bold text-slate-800 dark:text-slate-100">{isExporting ? 'Exporting...' : 'Export Snapshot'}</h4>
+                          <h4 className="font-semibold text-slate-800 dark:text-slate-100">{isExporting ? 'Exporting...' : 'Export Snapshot'}</h4>
                           <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">Download a complete JSON replica of all devices, scans, and users.</p>
                         </div>
                       </button>
@@ -753,12 +745,12 @@ const Settings = () => {
                         className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm hover:border-primary dark:hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
                       >
                         <div className="w-11 h-11 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
-                          <span className="material-symbols-outlined text-2xl group-hover:-translate-y-1 transition-transform">
+                          <span className="material-symbols-outlined text-2xl transition-transform">
                             {isImporting ? 'hourglass_empty' : 'cloud_upload'}
                           </span>
                         </div>
                         <div className="text-left">
-                          <h4 className="font-bold text-slate-800 dark:text-slate-100">{isImporting ? 'Importing...' : 'Restore from File'}</h4>
+                          <h4 className="font-semibold text-slate-800 dark:text-slate-100">{isImporting ? 'Importing...' : 'Restore from File'}</h4>
                           <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">Upload a JSON backup to overwrite and restore the entire system.</p>
                         </div>
                       </button>
@@ -769,16 +761,16 @@ const Settings = () => {
                   {/* Danger Zone */}
                   <section className="space-y-4">
                     <div className="flex items-center gap-3">
-                      <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-red-500 shrink-0 flex items-center gap-1.5">
+                      <h2 className="text-xs font-medium text-red-500 shrink-0 flex items-center gap-1.5">
                         <span className="material-symbols-outlined text-sm">warning</span>
-                        Danger Zone
+                        Danger zone
                       </h2>
                       <div className="h-px flex-1 bg-red-200 dark:bg-red-900/40" />
                     </div>
 
                     <div className="p-6 bg-red-50/50 dark:bg-red-900/10 border border-red-200 dark:border-red-900/30 rounded-xl flex flex-col md:flex-row items-center justify-between gap-6">
                       <div>
-                        <h4 className="font-bold text-red-700 dark:text-red-400">Wipe All System Data</h4>
+                        <h4 className="font-semibold text-red-700 dark:text-red-400">Wipe all system data</h4>
                         <p className="text-xs text-red-600/70 dark:text-red-400/70 mt-1 max-w-sm">
                           Permanently delete all discovered devices, past scans, policies, and vulnerabilities. This cannot be undone. User accounts will remain intact.
                         </p>
@@ -787,14 +779,14 @@ const Settings = () => {
                       {isAdmin ? (
                         <button
                           onClick={handleClearDatabase}
-                          className="flex-shrink-0 inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 transition-colors shadow-sm shadow-red-500/25 whitespace-nowrap"
+                          className="flex-shrink-0 inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 transition-colors shadow-sm whitespace-nowrap"
                         >
-                          Clear Database Now
+                          Clear database now
                         </button>
                       ) : (
                         <div className="flex-shrink-0 inline-flex flex-col items-center">
-                          <button disabled className="inline-flex items-center rounded-lg bg-slate-200 dark:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-500 dark:text-slate-500 cursor-not-allowed whitespace-nowrap">
-                            Admin Only
+                          <button disabled className="inline-flex items-center rounded-lg bg-slate-200 dark:bg-slate-800 px-4 py-2 text-sm font-medium text-slate-500 dark:text-slate-500 cursor-not-allowed whitespace-nowrap">
+                            Admin only
                           </button>
                         </div>
                       )}

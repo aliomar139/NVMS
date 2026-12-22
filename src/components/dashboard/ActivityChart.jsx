@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import EmptyState from '../ui/EmptyState';
+import Panel from '../ui/Panel';
 
 const RANGES = [
-  { label: 'Last 7 Days', value: 7 },
-  { label: 'Last 30 Days', value: 30 },
+  { label: 'Last 7 days', value: 7 },
+  { label: 'Last 30 days', value: 30 },
 ];
 
 const ActivityChart = ({ refreshKey = 0 }) => {
@@ -59,31 +60,13 @@ const ActivityChart = ({ refreshKey = 0 }) => {
     });
 
     const max = Math.max(...counts, 1);
-    const points = counts.map(c => 130 - (c / max) * 110); // y within a 0–150 viewBox
     const total = counts.reduce((a, b) => a + b, 0);
     const peak = Math.max(...counts, 0);
     const busiestIdx = counts.indexOf(peak);
-    return { days, counts, dates, points, max, total, peak, busiestIdx };
+    return { counts, dates, max, total, peak, busiestIdx };
   }, [scans, range]);
 
-  const n = model ? model.points.length : 0;
-  const xSpacing = n > 1 ? 500 / (n - 1) : 500;
-
-  const generatePath = (points) => {
-    let d = `M0 ${points[0]}`;
-    for (let i = 1; i < points.length; i++) {
-      const prevX = (i - 1) * xSpacing;
-      const currX = i * xSpacing;
-      const midX = (prevX + currX) / 2;
-      d += ` C ${midX} ${points[i - 1]}, ${midX} ${points[i]}, ${currX} ${points[i]}`;
-    }
-    return d;
-  };
-
-  const hasData = model && model.total > 0;
-  const linePath = hasData ? generatePath(model.points) : '';
-  const fillPath = hasData ? `${linePath} V 150 H 0 Z` : '';
-
+  const n = model ? model.counts.length : 0;
   // Choose ~6 evenly-spaced x-axis ticks so 30-day labels don't overlap.
   const tickIndices = useMemo(() => {
     if (!n) return [];
@@ -100,98 +83,61 @@ const ActivityChart = ({ refreshKey = 0 }) => {
       : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
   return (
-    <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm">
-      <div className="flex justify-between items-start mb-6 gap-4">
-        <div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Scan Coverage Trend</h3>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">Scans run per day over the selected period</p>
-        </div>
+    <Panel
+      className="h-full"
+      title="Scans per day"
+      description={!loading && !error && model?.total > 0
+        ? `${model.total} in total, busiest was ${fmtDate(model.dates[model.busiestIdx])} with ${model.peak}`
+        : undefined}
+      action={(
         <select
+          aria-label="Period"
           value={range}
           onChange={(e) => setRange(Number(e.target.value))}
-          className="bg-slate-100 dark:bg-slate-800 border-none rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 focus:ring-1 focus:ring-primary px-2 py-1.5 cursor-pointer"
+          className="h-9 rounded-lg border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-0 pl-3 pr-9 text-sm text-slate-700 dark:text-slate-200"
         >
           {RANGES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
         </select>
-      </div>
-
-      {loading ? (
-        <div className="h-48 w-full rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800 flex items-center justify-center">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-400">
-            <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
-            Loading scan coverage
-          </div>
-        </div>
-      ) : error ? (
-        <EmptyState
-          icon="sync_problem"
-          title="Scan coverage unavailable"
-          description="The scan history endpoint did not respond. Refresh telemetry or check the API connection."
-        />
-      ) : !scans || scans.length === 0 ? (
-        <EmptyState
-          icon="manage_search"
-          title="No scan history yet"
-          description="Run a scan to establish baseline coverage and populate the activity trend."
-          actionLabel="Start Scan"
-          onAction={() => navigate('/scans')}
-        />
-      ) : (
-      <>
-        {/* Summary stats — instantly readable numbers */}
-        <div className="flex items-center gap-6 mb-4">
-          <div>
-            <p className="text-2xl font-black text-slate-900 dark:text-white tabular-nums leading-none">{model.total}</p>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mt-1">Total scans</p>
-          </div>
-          <div className="h-8 w-px bg-slate-200 dark:bg-slate-700" />
-          <div>
-            <p className="text-2xl font-black text-primary tabular-nums leading-none">{model.peak}</p>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mt-1">
-              Peak / day{model.peak > 0 && model.dates[model.busiestIdx] ? ` · ${fmtDate(model.dates[model.busiestIdx])}` : ''}
-            </p>
-          </div>
-        </div>
-
-        <div className="h-40 w-full relative">
-          {hasData ? (
-            <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 500 150">
-              <path d={fillPath} fill="url(#blue-gradient)" opacity="0.15" className="transition-all duration-700 ease-in-out" />
-              <path d={linePath} fill="none" stroke="#137fec" strokeLinecap="round" strokeWidth="3" className="transition-all duration-700 ease-in-out" />
-              {model.points.map((y, i) => (
-                <circle key={i} cx={i * xSpacing} cy={y} r={n > 14 ? 2.5 : 4} fill="#137fec" stroke="#fff" strokeWidth="1.5">
-                  <title>{`${model.dates[i].toLocaleDateString()}: ${model.counts[i]} scan${model.counts[i] === 1 ? '' : 's'}`}</title>
-                </circle>
-              ))}
-              <defs>
-                <linearGradient id="blue-gradient" x1="0%" x2="0%" y1="0%" y2="100%">
-                  <stop offset="0%" stopColor="#137fec" />
-                  <stop offset="100%" stopColor="#137fec" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-            </svg>
-          ) : (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <p className="text-sm font-semibold text-slate-400">No scans in the last {range} days</p>
-            </div>
-          )}
-        </div>
-
-        {/* Evenly-spaced date ticks aligned to their data points */}
-        <div className="relative h-4 mt-2">
-          {tickIndices.map((i) => (
-            <span
-              key={i}
-              className="absolute text-[10px] text-slate-400 font-bold uppercase -translate-x-1/2 whitespace-nowrap"
-              style={{ left: `${n > 1 ? (i / (n - 1)) * 100 : 50}%` }}
-            >
-              {fmtDate(model.dates[i])}
-            </span>
-          ))}
-        </div>
-      </>
       )}
-    </div>
+    >
+      {loading ? (
+        <div className="h-52 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+      ) : error ? (
+        <EmptyState icon="sync_problem" title="Scan history could not be loaded" description="Check the API connection, then refresh." />
+      ) : !scans || scans.length === 0 ? (
+        <EmptyState icon="manage_search" title="No scans yet" description="Scans you run will be counted here by day." actionLabel="Run scan" onAction={() => navigate('/scans')} />
+      ) : (
+        <>
+          <div className="relative h-44 border-b border-slate-200 dark:border-slate-700">
+            {model.total === 0 && (
+              <p className="absolute inset-0 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">No scans in the last {range} days</p>
+            )}
+            <ul className="flex h-full items-end">
+              {model.counts.map((count, i) => {
+                const text = `${model.dates[i].toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: ${count} ${count === 1 ? 'scan' : 'scans'}`;
+                return (
+                  <li key={i} className="group relative flex h-full flex-1 items-end justify-center" aria-label={text}>
+                    {count > 0 && (
+                      <>
+                        <span className="w-3/5 max-w-6 rounded-t bg-primary group-hover:opacity-80" style={{ height: `${(count / model.max) * 82}%` }} />
+                        <span className="pointer-events-none absolute left-1/2 top-0 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 dark:bg-slate-100 px-2 py-1 text-xs text-white dark:text-slate-950 group-hover:block">{text}</span>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          <div className="relative mt-2 h-4">
+            {tickIndices.map((i) => (
+              <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400" style={{ left: `${((i + 0.5) / n) * 100}%` }}>
+                {fmtDate(model.dates[i])}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+    </Panel>
   );
 };
 

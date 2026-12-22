@@ -6,7 +6,7 @@ const EmptyState = ({ icon = 'inbox', title, description, actionLabel, onAction,
       <span className="material-symbols-outlined text-3xl">{icon}</span>
     </div>
     <div className="max-w-md">
-      <h3 className="text-base font-black text-slate-800 dark:text-slate-100">{title}</h3>
+      <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">{title}</h3>
       {description && <p className="mt-1 text-sm font-medium text-slate-500 dark:text-slate-400">{description}</p>}
     </div>
     {(actionLabel || secondaryLabel) && (
@@ -15,7 +15,7 @@ const EmptyState = ({ icon = 'inbox', title, description, actionLabel, onAction,
           <button
             type="button"
             onClick={onAction}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-primary/90"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary/90"
           >
             <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
             {actionLabel}
@@ -25,7 +25,7 @@ const EmptyState = ({ icon = 'inbox', title, description, actionLabel, onAction,
           <button
             type="button"
             onClick={onSecondary}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-bold text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-300 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             {secondaryLabel}
           </button>

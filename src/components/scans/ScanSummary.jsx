@@ -194,77 +194,74 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
   }, [launchedScanId, navigate, selectedDevices]);
 
   return (
-    <div className="bg-primary p-6 rounded-xl text-white shadow-xl shadow-primary/20 flex flex-col gap-6">
+    <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-5">
       <div>
-        <h3 className="text-xl font-bold mb-2">Ready to Launch</h3>
-        
+        <h3 className="text-base font-semibold text-slate-900 dark:text-white">{isGlobalScanRunning ? 'Scan running' : 'Ready to launch'}</h3>
+
         {selectedCount > 0 ? (
-          <p className="text-primary-100 text-sm opacity-90 leading-relaxed">
-            Executing <span className="font-bold border-b border-white/30">{typeDisplay}</span> on <span className="font-bold border-b border-white/30">{targetLabel}</span>.
+          <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            <span className="font-medium text-slate-900 dark:text-white">{typeDisplay}</span> on <span className="font-medium text-slate-900 dark:text-white">{targetLabel}</span>
           </p>
         ) : (
-          <p className="text-amber-300 text-sm font-bold bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
-            <span className="material-symbols-outlined text-[16px] mr-1 align-middle">warning</span>
-            Select at least one device to start a vulnerability scan.
+          <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            {isGlobalScanRunning
+              ? 'You can start another scan when this one finishes.'
+              : 'Select at least one device to start a vulnerability scan.'}
           </p>
         )}
 
-        {/* Dynamic Target Preview */}
         {selectedCount > 0 && isSmartScan && (
-          <div className="mt-4 p-3 bg-white/5 rounded-lg border border-white/10">
-            <p className="text-[10px] uppercase font-bold text-primary-200 mb-2 tracking-wider">Generated Targets Preview</p>
-            <div className="flex flex-wrap gap-2">
-              {webTargets > 0 && <span className="px-2 py-1 bg-indigo-500/30 text-indigo-100 rounded text-xs font-semibold">{webTargets} Web</span>}
-              {dbTargets > 0 && <span className="px-2 py-1 bg-purple-500/30 text-purple-100 rounded text-xs font-semibold">{dbTargets} DB</span>}
-              {sshTargets > 0 && <span className="px-2 py-1 bg-amber-500/30 text-amber-100 rounded text-xs font-semibold">{sshTargets} SSH</span>}
-              {networkTargets > 0 && <span className="px-2 py-1 bg-emerald-500/30 text-emerald-100 rounded text-xs font-semibold">{networkTargets} Network</span>}
-            </div>
-            <p className="text-[10px] text-primary-200/70 mt-3 flex items-start gap-1">
-              <span className="material-symbols-outlined text-[12px] mt-0.5">info</span>
-              Targets are dynamically generated using open ports discovered during recent Nmap scans.
+          <div className="mt-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 p-3">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Generated targets</p>
+            <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-900 dark:text-white tabular-nums">
+              {webTargets > 0 && <span>{webTargets} web</span>}
+              {dbTargets > 0 && <span>{dbTargets} database</span>}
+              {sshTargets > 0 && <span>{sshTargets} SSH</span>}
+              {networkTargets > 0 && <span>{networkTargets} network</span>}
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Built from the open ports found in recent Nmap scans.
             </p>
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-4">
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-bold opacity-60">Intensity</span>
-            <span className="text-sm font-bold capitalize">{intensity}</span>
+        <dl className="mt-4 grid grid-cols-2 gap-4">
+          <div>
+            <dt className="text-xs text-slate-500 dark:text-slate-400">Intensity</dt>
+            <dd className="mt-0.5 text-sm font-medium capitalize text-slate-900 dark:text-white">{intensity}</dd>
           </div>
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-bold opacity-60">Scan Mode</span>
-            <span className="text-sm font-bold">Smart Scan</span>
+          <div>
+            <dt className="text-xs text-slate-500 dark:text-slate-400">Scan mode</dt>
+            <dd className="mt-0.5 text-sm font-medium text-slate-900 dark:text-white">Smart scan</dd>
           </div>
-        </div>
+        </dl>
       </div>
 
       {isGlobalScanRunning ? (
-        <button 
+        <button
           onClick={handleCancelScan}
           disabled={triggering}
-          className="w-full bg-red-500 text-white hover:bg-red-600 font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none shadow-xl shadow-red-500/20"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 text-sm font-medium text-red-600 dark:text-red-400 transition-colors hover:bg-red-50 dark:hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span className={`material-symbols-outlined ${triggering ? 'animate-spin' : ''}`}>
+          <span className={`material-symbols-outlined text-[20px] ${triggering ? 'animate-spin' : ''}`}>
             {triggering ? 'refresh' : 'cancel'}
           </span>
-          {triggering ? 'Cancelling...' : 'Cancel Active Assessment'}
+          {triggering ? 'Cancelling…' : 'Cancel scan'}
         </button>
       ) : (
-        <button 
+        <button
           onClick={handleTriggerScan}
           disabled={isLaunchDisabled}
-          className="w-full bg-white text-primary hover:bg-slate-100 font-bold py-4 rounded-lg flex items-center justify-center gap-2 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span className={`material-symbols-outlined ${triggering ? 'animate-spin' : ''}`}>
-            {triggering ? 'refresh' : 'rocket_launch'}
-          </span>
-          {triggering ? 'Initializing...' : 'Launch Assessment'}
+          {triggering && <span className="material-symbols-outlined animate-spin text-[20px]">refresh</span>}
+          {triggering ? 'Starting…' : 'Launch scan'}
         </button>
       )}
-      
+
       {/* Result Modal */}
       {showModal && scanResults && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 animate-in fade-in duration-300">
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700 animate-in zoom-in-95 duration-200">
             <div className="bg-primary p-6 text-white relative shrink-0">
               <button 
@@ -276,7 +273,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
               <div className="flex items-center gap-3 mb-2">
                 <span className="material-symbols-outlined text-4xl">{scanResults.hasNewFindings ? 'verified_user' : 'task_alt'}</span>
                 <div>
-                  <h3 className="text-xl font-bold leading-tight">Assessment Complete</h3>
+                  <h3 className="text-xl font-semibold leading-tight">Assessment complete</h3>
                   <p className="text-primary-100/80 text-xs">
                     {scanResults.hasNewFindings ? 'New vulnerabilities were recorded' : 'No new vulnerabilities were found'}
                   </p>
@@ -287,44 +284,44 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
             <div className="p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl mb-6">
                 <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">
-                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Findings Summary</span>
+                  <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">Findings summary</span>
                   <span className="text-xs text-slate-400">{scanResults.total} new items</span>
                 </div>
                 
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="flex flex-col items-center bg-rose-500/10 p-2 rounded-lg border border-rose-500/20">
-                    <span className="text-rose-600 dark:text-rose-400 font-black text-lg">{scanResults.critical + scanResults.high}</span>
-                    <span className="text-[9px] font-bold uppercase text-rose-500">Critical/High</span>
+                  <div className="flex flex-col items-center bg-red-500/10 p-2 rounded-lg border border-red-500/20">
+                    <span className="text-red-600 dark:text-red-400 font-semibold text-lg">{scanResults.critical + scanResults.high}</span>
+                    <span className="text-xs font-semibold text-red-500">Critical/High</span>
                   </div>
                   <div className="flex flex-col items-center bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
-                    <span className="text-amber-600 dark:text-amber-400 font-black text-lg">{scanResults.medium}</span>
-                    <span className="text-[9px] font-bold uppercase text-amber-500">Medium</span>
+                    <span className="text-amber-600 dark:text-amber-400 font-semibold text-lg">{scanResults.medium}</span>
+                    <span className="text-xs font-semibold text-amber-500">Medium</span>
                   </div>
                   <div className="flex flex-col items-center bg-blue-500/10 p-2 rounded-lg border border-blue-500/20">
-                    <span className="text-blue-600 dark:text-blue-400 font-black text-lg">{scanResults.low + scanResults.info}</span>
-                    <span className="text-[9px] font-bold uppercase text-blue-500">Low/Info</span>
+                    <span className="text-blue-600 dark:text-blue-400 font-semibold text-lg">{scanResults.low + scanResults.info}</span>
+                    <span className="text-xs font-semibold text-blue-500">Low/Info</span>
                   </div>
                 </div>
               </div>
 
               {/* Finding Details List */}
               <div className="mb-6">
-                <p className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 mb-2 tracking-widest leading-none">Detected Findings</p>
+                <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 mb-2 leading-none">Detected findings</p>
                 <div className="max-h-48 overflow-y-auto pr-2 space-y-2 custom-scrollbar">
                   {scanResults.items.length > 0 ? (
                     scanResults.items.map((v, i) => {
                       const sev = (v.severity_level || v.severity || 'info').toLowerCase();
                       let sevColor = 'bg-blue-500/10 text-blue-600 border-blue-200';
-                      if (sev === 'critical' || sev === 'high') sevColor = 'bg-rose-500/10 text-rose-600 border-rose-200';
+                      if (sev === 'critical' || sev === 'high') sevColor = 'bg-red-500/10 text-red-700 border-red-200';
                       else if (sev === 'medium') sevColor = 'bg-amber-500/10 text-amber-600 border-amber-200';
                       
                       return (
                         <div key={i} className="flex items-start justify-between p-3 bg-slate-50 dark:bg-slate-900/40 rounded-lg border border-slate-100 dark:border-slate-800/50 hover:border-slate-200 transition-colors">
                           <div className="flex-grow pr-3">
-                            <h4 className="text-[11px] font-bold text-slate-900 dark:text-slate-100 line-clamp-1">{v.title}</h4>
-                            <p className="text-[9px] text-slate-500 dark:text-slate-400 truncate">{v.description || 'No additional details.'}</p>
+                            <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100 line-clamp-1">{v.title}</h4>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{v.description || 'No additional details.'}</p>
                           </div>
-                          <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase border shrink-0 ${sevColor}`}>
+                          <span className={`px-1.5 py-0.5 rounded text-xs font-semibold border shrink-0 ${sevColor}`}>
                             {sev}
                           </span>
                         </div>
@@ -332,7 +329,7 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                     })
                   ) : (
                     <div className="text-center py-6 bg-slate-50 dark:bg-slate-900/40 rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
-                      <p className="text-[10px] text-slate-400 font-medium italic">No new vulnerabilities found in this scan pass. Previously recorded findings were not repeated here.</p>
+                      <p className="text-xs text-slate-400 font-medium italic">No new vulnerabilities found in this scan pass. Previously recorded findings were not repeated here.</p>
                     </div>
                   )}
                 </div>
@@ -345,10 +342,10 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                       setShowModal(false);
                       navigate(`/discovery/${scanResults.deviceId}#vulnerabilities`);
                     }}
-                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                    className="w-full bg-primary text-white font-semibold py-3 rounded-xl hover:bg-primary/90 transition-colors shadow-lg flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-xl">visibility</span>
-                    View Full Device Details
+                    View full device details
                   </button>
                 ) : (
                   <button 
@@ -356,15 +353,15 @@ const ScanSummary = ({ scanType, intensity, selectedNetwork, selectedDevices, de
                       setShowModal(false);
                       navigate(`/findings`);
                     }}
-                    className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                    className="w-full bg-primary text-white font-semibold py-3 rounded-xl hover:bg-primary/90 transition-colors shadow-lg flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-xl">visibility</span>
-                    View All Vulnerabilities
+                    View all vulnerabilities
                   </button>
                 )}
                 <button 
                   onClick={() => setShowModal(false)}
-                  className="w-full text-slate-500 dark:text-slate-400 font-bold py-3 text-sm hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                  className="w-full text-slate-500 dark:text-slate-400 font-semibold py-3 text-sm hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
                 >
                   Stay on this page
                 </button>

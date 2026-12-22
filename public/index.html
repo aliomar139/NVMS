@@ -3,9 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#137fec" />
-  <meta name="description" content="CyberGuard Security Dashboard" />
-  <title>CyberGuard Security Dashboard</title>
+  <meta name="theme-color" content="#f7f7f8" />
+  <meta name="description" content="CyberGuard, a network vulnerability monitoring system" />
+  <title>CyberGuard</title>
+  <script>
+    // Apply a saved dark theme before the first paint. Light is the default.
+    if (localStorage.getItem('theme') === 'dark') document.documentElement.classList.add('dark');
+  </script>
 </head>
 <body>
   <div id="root"></div>

@@ -1,6 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
+import NetworkMap from '../components/dashboard/NetworkMap';
+
+// Sample network for the picture beside the form. Not real devices.
+const SAMPLE = [
+  ['10.0.4', [[12, 'none'], [18, 'none'], [22, 'low'], [31, 'none'], [55, 'high'], [101, 'none'], [102, 'none', true]]],
+  ['10.0.8', [[4, 'none'], [9, 'medium'], [10, 'none'], [27, 'none'], [40, 'none']]],
+  ['172.16.0', [[1, 'critical'], [2, 'none'], [14, 'none', true]]],
+  ['192.168.1', [[20, 'none'], [21, 'none'], [64, 'medium'], [105, 'none'], [118, 'none', true], [200, 'low']]]
+].flatMap(([net, hosts]) => hosts.map(([host, severity, offline]) => ({ _id: `${net}.${host}`, ip_address: `${net}.${host}`, status: offline ? 'Offline' : 'Online', severity })));
+const SAMPLE_RISK = Object.fromEntries(SAMPLE.filter((d) => d.severity !== 'none').map((d) => [d._id, { severity: d.severity, count: 1 }]));
 
 /* ── tiny helper ──────────────────────────────────────────────────────────── */
 const API = 'http://localhost:5000/api/auth';
@@ -28,13 +38,13 @@ function PasswordStrength({ password }) {
             key={i}
             style={{
               flex: 1, height: 4, borderRadius: 4,
-              background: i <= score ? colors[score] : '#e2e8f0',
+              background: i <= score ? colors[score] : 'rgb(var(--neutral-200))',
               transition: 'background 0.3s',
             }}
           />
         ))}
       </div>
-      <p style={{ fontSize: 11, color: colors[score], fontWeight: 600, margin: 0 }}>
+      <p style={{ fontSize: 12, color: 'rgb(var(--neutral-500))', fontWeight: 500, margin: 0 }}>
         {labels[score]}
       </p>
     </div>
@@ -103,8 +113,8 @@ function OtpInput({ value, onChange }) {
           aria-label={`Verification code digit ${i + 1} of 6`}
           className="focus:border-primary focus:ring-2 focus:ring-primary/20"
           style={{
-            width: 48, height: 56, textAlign: 'center', fontSize: 24, fontWeight: 700,
-            border: `2px solid ${d ? 'var(--primary, #3b82f6)' : '#e2e8f0'}`,
+            width: '100%', maxWidth: 48, height: 56, textAlign: 'center', fontSize: 24, fontWeight: 500,
+            border: `1px solid rgb(var(${d ? '--accent-text' : '--neutral-300'}))`,
             borderRadius: 12, outline: 'none', background: 'transparent',
             transition: 'border-color 0.2s, box-shadow 0.2s',
           }}
@@ -128,7 +138,7 @@ const Input = ({ icon, type, value, onChange, placeholder, id, required, autoCom
       placeholder={placeholder}
       required={required}
       autoComplete={autoComplete}
-      className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
+      className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition outline-none"
     />
   </div>
 );
@@ -154,7 +164,7 @@ const Login = () => {
   const [tab, setTab] = useState('login');
 
   /* ── login state ── */
-  const [loginData, setLoginData] = useState({ email: '', password: '', remember: false });
+  const [loginData, setLoginData] = useState({ email: '', password: '' });
   const [showLoginPw, setShowLoginPw] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
@@ -301,31 +311,18 @@ const Login = () => {
 
   /* ── render ── */
   return (
-    <div className="relative h-[100dvh] overflow-hidden flex flex-col bg-background-light dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-      {/* decorative hairline grid backdrop (theme-aware, non-interactive) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-70 dark:opacity-100"
-        style={{
-          backgroundImage:
-            'linear-gradient(to right, rgba(100,116,139,0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(100,116,139,0.10) 1px, transparent 1px)',
-          backgroundSize: '44px 44px',
-          maskImage: 'radial-gradient(100% 80% at 50% 0%, #000 30%, transparent 100%)',
-          WebkitMaskImage: 'radial-gradient(100% 80% at 50% 0%, #000 30%, transparent 100%)',
-        }}
-      />
-
+    <div className="relative h-[100dvh] overflow-hidden flex flex-col bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100">
       {/* ── sticky top bar: brand (stays visible while the card scrolls) + theme toggle ── */}
-      <header className="relative z-20 shrink-0 flex items-center justify-between h-16 px-5 sm:px-8 border-b border-slate-200/70 dark:border-slate-700/70 bg-background-light/70 dark:bg-slate-900/70 backdrop-blur-md">
+      <header className="relative z-20 shrink-0 flex items-center justify-between h-16 px-5 sm:px-8 border-b border-slate-200/70 dark:border-slate-700/70 bg-background-light/70 dark:bg-slate-900/70 ">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-sm shadow-primary/30">
+          <div className="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center shadow-sm ">
             <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 48 48" aria-hidden="true">
               <path d="M36.7273 44C33.9891 44 31.6043 39.8386 30.3636 33.69C29.123 39.8386 26.7382 44 24 44C21.2618 44 18.877 39.8386 17.6364 33.69C16.3957 39.8386 14.0109 44 11.2727 44C7.25611 44 4 35.0457 4 24C4 12.9543 7.25611 4 11.2727 4C14.0109 4 16.3957 8.16144 17.6364 14.31C18.877 8.16144 21.2618 4 24 4C26.7382 4 29.123 8.16144 30.3636 14.31C31.6043 8.16144 33.9891 4 36.7273 4C40.7439 4 44 12.9543 44 24C44 35.0457 40.7439 44 36.7273 44Z" />
             </svg>
           </div>
           <div className="leading-none">
-            <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">CyberGuard</p>
-            <p className="hidden sm:block text-[10px] font-mono uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400 mt-1">NVMS</p>
+            <p className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">CyberGuard</p>
+            <p className="hidden sm:block text-xs font-mono text-slate-500 dark:text-slate-400 mt-1">NVMS</p>
           </div>
         </div>
         <button
@@ -339,23 +336,24 @@ const Login = () => {
       </header>
 
       <main className="relative z-10 flex-1 min-h-0 overflow-y-auto">
-        <div className="min-h-full flex items-center justify-center px-4 py-8">
-          <div className="w-full max-w-[420px]">
+        <div className="grid min-h-full lg:grid-cols-2">
+          <div className="flex items-center justify-center px-4 py-8">
+          <div className="w-full max-w-[400px]">
 
             {/* ── card ── */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl shadow-slate-900/[0.04] dark:shadow-black/30 p-7 sm:p-8">
+            <div className="px-1">
 
               {/* ── LOGIN FORM ── */}
               {tab === 'login' && (
                 <>
                   <div className="mb-6">
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Sign in</h1>
-                    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Welcome back. Enter your credentials to continue.</p>
+                    <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Sign in</h1>
+                    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Use your CyberGuard account</p>
                   </div>
                   <form onSubmit={handleLogin} className="space-y-5">
                     <ErrorBox msg={loginError} />
                     <div className="space-y-2">
-                      <label htmlFor="login-email" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Email Address</label>
+                      <label htmlFor="login-email" className="block text-sm font-medium text-slate-700 dark:text-slate-300">Email address</label>
                       <Input
                         id="login-email"
                         icon="mail" type="email" placeholder="name@company.com" required
@@ -366,11 +364,11 @@ const Login = () => {
                     </div>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <label htmlFor="login-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Password</label>
+                        <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 dark:text-slate-300">Password</label>
                         <button
                           type="button"
                           onClick={() => setLoginError('Password reset isn’t self-service yet — please contact your administrator to reset your password.')}
-                          className="text-xs font-bold text-primary hover:underline"
+                          className="text-xs font-semibold text-primary hover:underline"
                         >
                           Forgot password?
                         </button>
@@ -382,7 +380,7 @@ const Login = () => {
                           value={loginData.password}
                           onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
                           autoComplete="current-password"
-                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
+                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition outline-none"
                           placeholder="••••••••" required
                         />
                         <button type="button" onClick={() => setShowLoginPw(!showLoginPw)}
@@ -392,17 +390,10 @@ const Login = () => {
                         </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <input type="checkbox" id="remember" checked={loginData.remember}
-                        onChange={(e) => setLoginData({ ...loginData, remember: e.target.checked })}
-                        className="w-4 h-4 rounded text-primary border-slate-300 dark:border-slate-700 bg-transparent focus:ring-offset-0 focus:ring-primary" />
-                      <label htmlFor="remember" className="text-sm text-slate-600 dark:text-slate-400 cursor-pointer">Stay signed in for 30 days</label>
-                    </div>
                     <button id="login-submit" type="submit" disabled={loginLoading}
-                      className="w-full py-3.5 bg-primary text-white font-semibold rounded-lg shadow-sm shadow-primary/25 hover:bg-primary/90 motion-safe:active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2">
+                      className="w-full h-11 bg-primary text-white font-medium rounded-lg shadow-sm hover:bg-primary/90 disabled:opacity-60 disabled:pointer-events-none transition flex items-center justify-center gap-2">
                       {loginLoading
-                        ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
-                        : <span className="material-symbols-outlined text-[20px]">login</span>}
+                        ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span> : null}
                       {loginLoading ? 'Signing in…' : 'Sign in'}
                     </button>
                   </form>
@@ -412,7 +403,7 @@ const Login = () => {
                     <button
                       type="button"
                       onClick={() => { setTab('signup'); setLoginError(''); setSignupError(''); setSignupStep('form'); setOtpValue(''); }}
-                      className="font-semibold text-primary hover:underline"
+                      className="font-medium text-primary hover:underline"
                     >
                       Create an account
                     </button>
@@ -427,12 +418,12 @@ const Login = () => {
                     <button
                       type="button"
                       onClick={returnToLogin}
-                      className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-primary transition-colors"
+                      className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-primary transition-colors"
                     >
                       <span className="material-symbols-outlined text-[18px]">arrow_back</span>
                       Back to sign in
                     </button>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Create your account</h1>
+                    <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Create your account</h1>
                     <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">We’ll send a verification code to your email.</p>
                   </div>
                   <form onSubmit={handleSignupRequest} className="space-y-5">
@@ -440,7 +431,7 @@ const Login = () => {
 
                     {/* Name */}
                     <div className="space-y-2">
-                      <label htmlFor="signup-name" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Full Name</label>
+                      <label htmlFor="signup-name" className="block text-sm font-medium text-slate-700 dark:text-slate-300">Full name</label>
                       <Input id="signup-name" icon="person" type="text" placeholder="Jane Smith" required
                         autoComplete="name"
                         value={signupData.name}
@@ -449,7 +440,7 @@ const Login = () => {
 
                     {/* Email */}
                     <div className="space-y-2">
-                      <label htmlFor="signup-email" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Email Address</label>
+                      <label htmlFor="signup-email" className="block text-sm font-medium text-slate-700 dark:text-slate-300">Email address</label>
                       <Input id="signup-email" icon="mail" type="email" placeholder="name@company.com" required
                         autoComplete="email"
                         value={signupData.email}
@@ -458,14 +449,14 @@ const Login = () => {
 
                     {/* Password */}
                     <div className="space-y-2">
-                      <label htmlFor="signup-password" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Password <span className="font-normal text-slate-400">(min. 8 characters)</span></label>
+                      <label htmlFor="signup-password" className="block text-sm font-medium text-slate-700 dark:text-slate-300">Password <span className="font-normal text-slate-400">(min. 8 characters)</span></label>
                       <div className="relative group">
                         <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors">lock</span>
                         <input id="signup-password" type={showSignupPw ? 'text' : 'password'}
                           value={signupData.password}
                           onChange={(e) => setSignupData({ ...signupData, password: e.target.value })}
                           autoComplete="new-password"
-                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none"
+                          className="w-full pl-12 pr-12 py-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition outline-none"
                           placeholder="••••••••" required minLength={8} />
                         <button type="button" onClick={() => setShowSignupPw(!showSignupPw)}
                           className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
@@ -478,14 +469,14 @@ const Login = () => {
 
                     {/* Confirm */}
                     <div className="space-y-2">
-                      <label htmlFor="signup-confirm" className="block text-sm font-semibold text-slate-700 dark:text-slate-300">Confirm Password</label>
+                      <label htmlFor="signup-confirm" className="block text-sm font-medium text-slate-700 dark:text-slate-300">Confirm password</label>
                       <div className="relative group">
                         <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors">lock_reset</span>
                         <input id="signup-confirm" type="password"
                           value={signupData.confirm}
                           onChange={(e) => setSignupData({ ...signupData, confirm: e.target.value })}
                           autoComplete="new-password"
-                          className={`w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-900/60 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition-all outline-none ${
+                          className={`w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-900/60 border rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-primary/25 focus:border-primary transition outline-none ${
                             signupData.confirm && signupData.confirm !== signupData.password
                               ? 'border-red-400 dark:border-red-500'
                               : 'border-slate-200 dark:border-slate-700'
@@ -498,10 +489,9 @@ const Login = () => {
                     </div>
 
                     <button id="signup-submit" type="submit" disabled={signupLoading}
-                      className="w-full py-3.5 bg-primary text-white font-semibold rounded-lg shadow-sm shadow-primary/25 hover:bg-primary/90 motion-safe:active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2">
+                      className="w-full h-11 bg-primary text-white font-medium rounded-lg shadow-sm hover:bg-primary/90 disabled:opacity-60 disabled:pointer-events-none transition flex items-center justify-center gap-2">
                       {signupLoading
-                        ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
-                        : <span className="material-symbols-outlined text-[20px]">send</span>}
+                        ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span> : null}
                       {signupLoading ? 'Sending code…' : 'Send Verification Code'}
                     </button>
                   </form>
@@ -515,7 +505,7 @@ const Login = () => {
                     <button
                       type="button"
                       onClick={returnToLogin}
-                      className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-primary transition-colors"
+                      className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-primary transition-colors"
                     >
                       <span className="material-symbols-outlined text-[18px]">arrow_back</span>
                       Back to sign in
@@ -523,7 +513,7 @@ const Login = () => {
                     <div className="w-14 h-14 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
                       <span className="material-symbols-outlined text-primary text-3xl">mark_email_read</span>
                     </div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Check your email</h1>
+                    <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Check your email</h1>
                     <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{signupInfo}</p>
                   </div>
 
@@ -531,18 +521,17 @@ const Login = () => {
                     <ErrorBox msg={signupError} />
 
                     <div className="space-y-3">
-                      <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 text-center">
+                      <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 text-center">
                         Enter 6-digit code
                       </label>
                       <OtpInput value={otpValue} onChange={setOtpValue} />
                     </div>
 
                     <button id="otp-submit" type="submit" disabled={signupLoading || otpValue.replace(/\D/g, '').length < 6}
-                      className="w-full py-3.5 bg-primary text-white font-semibold rounded-lg shadow-sm shadow-primary/25 hover:bg-primary/90 motion-safe:active:scale-[0.99] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2">
+                      className="w-full h-11 bg-primary text-white font-medium rounded-lg shadow-sm hover:bg-primary/90 disabled:opacity-60 disabled:pointer-events-none transition flex items-center justify-center gap-2">
                       {signupLoading
-                        ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
-                        : <span className="material-symbols-outlined text-[20px]">verified_user</span>}
-                      {signupLoading ? 'Verifying…' : 'Verify & Create Account'}
+                        ? <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span> : null}
+                      {signupLoading ? 'Verifying…' : 'Verify and create account'}
                     </button>
 
                     <div className="text-center">
@@ -550,13 +539,13 @@ const Login = () => {
                         type="button" id="otp-resend"
                         onClick={handleResend}
                         disabled={resendTimer > 0 || signupLoading}
-                        className="text-sm font-semibold text-primary hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="text-sm font-medium text-primary hover:underline disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {resendTimer > 0 ? `Resend code in ${resendTimer}s` : 'Resend code'}
                       </button>
                       <span className="text-slate-400 mx-2">·</span>
                       <button type="button" onClick={() => { setSignupStep('form'); setSignupError(''); setOtpValue(''); }}
-                        className="text-sm font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
+                        className="text-sm font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
                         Change email
                       </button>
                     </div>
@@ -567,11 +556,17 @@ const Login = () => {
             </div>
             {/* ── end card ── */}
 
-            {/* trust / meta line */}
-            <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
-              © {new Date().getFullYear()} CyberGuard · Network Vulnerability Monitoring System
-            </p>
           </div>
+          </div>
+
+          <aside aria-hidden="true" className="hidden lg:flex flex-col justify-center gap-8 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-10 xl:px-16">
+            <p className="max-w-md text-3xl font-medium leading-tight text-slate-900 dark:text-white text-balance">
+              See every device on your network and which ones need fixing
+            </p>
+            <div ref={(node) => node && node.setAttribute('inert', '')} className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+              <NetworkMap devices={SAMPLE} risk={SAMPLE_RISK} onSelect={() => {}} />
+            </div>
+          </aside>
         </div>
       </main>
     </div>

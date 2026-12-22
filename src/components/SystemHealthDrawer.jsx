@@ -70,19 +70,19 @@ const SystemHealthDrawer = ({ open, onClose }) => {
       detail: toolchain?.zap?.online ? `${toolchain.zap.host}:${toolchain.zap.port}` : 'Unavailable'
     },
     {
-      label: 'Scanner Tools',
+      label: 'Scanner tools',
       ok: toolchain?.tools?.filter(t => ['ffuf', 'nuclei', 'nmap'].includes(t.key)).every(t => t.installed),
       detail: toolchain ? 'ffuf, nuclei, nmap' : 'Unavailable'
     }
   ];
 
   return createPortal(
-    <div className="fixed inset-0 z-[110] flex justify-end bg-slate-950/40 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[110] flex justify-end bg-slate-950/40 ">
       <button type="button" aria-label="Close health drawer" className="absolute inset-0 cursor-default" onClick={onClose} />
       <aside className="relative h-full w-full max-w-md bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col">
         <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-black text-slate-900 dark:text-white">System Health</h2>
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">System health</h2>
             <p className="text-sm text-slate-500 dark:text-slate-400">API, scanner, and lab readiness</p>
           </div>
           <button
@@ -96,29 +96,29 @@ const SystemHealthDrawer = ({ open, onClose }) => {
 
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
           {loading ? (
-            <div className="py-20 flex items-center justify-center gap-2 text-sm font-bold text-slate-400">
+            <div className="py-20 flex items-center justify-center gap-2 text-sm font-semibold text-slate-400">
               <span className="material-symbols-outlined animate-spin text-[20px]">autorenew</span>
               Checking system health
             </div>
           ) : (
             <>
               <section>
-                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Core APIs</h3>
+                <h3 className="text-xs font-semibold text-slate-400 mb-3">Core APIs</h3>
                 <div className="space-y-2">
                   {apiChecks.map(check => (
                     <div key={check.key} className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
                       <div className="flex items-center gap-3">
                         <span className={`size-2 rounded-full ${check.ok ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                        <span className="font-bold text-sm text-slate-800 dark:text-slate-100">{check.label}</span>
+                        <span className="font-semibold text-sm text-slate-800 dark:text-slate-100">{check.label}</span>
                       </div>
-                      <span className="text-xs font-bold text-slate-400">{check.ok ? `${check.latency}ms` : 'Offline'}</span>
+                      <span className="text-xs font-semibold text-slate-400">{check.ok ? `${check.latency}ms` : 'Offline'}</span>
                     </div>
                   ))}
                 </div>
               </section>
 
               <section>
-                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3">Lab & Toolchain</h3>
+                <h3 className="text-xs font-semibold text-slate-400 mb-3">Lab & toolchain</h3>
                 {!toolchain ? (
                   <EmptyState
                     icon="construction"
@@ -133,7 +133,7 @@ const SystemHealthDrawer = ({ open, onClose }) => {
                           {item.ok ? 'check_circle' : 'error'}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-sm font-black text-slate-900 dark:text-white">{item.label}</p>
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">{item.label}</p>
                           <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{item.detail}</p>
                         </div>
                       </div>

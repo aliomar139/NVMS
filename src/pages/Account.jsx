@@ -1,14 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useToast } from '../context/ToastContext';
-
-const SectionLabel = ({ children }) => (
-  <div className="flex items-center gap-3">
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
-      {children}
-    </h2>
-    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-  </div>
-);
+import SectionLabel from '../components/ui/SectionLabel';
 
 const Account = () => {
   const { showToast } = useToast();
@@ -82,11 +74,11 @@ const Account = () => {
   const getRoleBadge = (role) => {
     switch (role) {
       case 'admin':
-        return <span className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold uppercase tracking-wider border border-primary/20">Administrator</span>;
+        return <span className="px-3 py-1 rounded-md bg-primary/10 text-primary text-xs font-medium border border-primary/20">Administrator</span>;
       case 'analyst':
-        return <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 text-xs font-semibold uppercase tracking-wider border border-amber-200 dark:border-amber-800/50">Security Analyst</span>;
+        return <span className="px-3 py-1 rounded-md bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 text-xs font-medium border border-amber-200 dark:border-amber-800/50">Security analyst</span>;
       default:
-        return <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-xs font-semibold uppercase tracking-wider border border-slate-200 dark:border-slate-700">Standard User</span>;
+        return <span className="px-3 py-1 rounded-md bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-xs font-medium border border-slate-200 dark:border-slate-700">Standard user</span>;
     }
   };
 
@@ -98,9 +90,9 @@ const Account = () => {
         <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
           <span>Settings</span>
           <span>/</span>
-          <span className="text-slate-900 dark:text-white font-medium">Account Preferences</span>
+          <span className="text-slate-900 dark:text-white font-medium">Account preferences</span>
         </div>
-        <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white">My Account</h1>
+        <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">My account</h1>
         <p className="text-slate-500 dark:text-slate-400 text-sm">
           Manage your personal profile and security settings.
         </p>
@@ -111,12 +103,11 @@ const Account = () => {
         <SectionLabel>Profile</SectionLabel>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
-          <div className="h-32 bg-gradient-to-r from-primary/80 to-indigo-600"></div>
-          <div className="px-8 pb-8">
-            <div className="relative flex justify-between items-end mb-8 -mt-12">
-              <div className="flex items-end gap-6">
-                <div className="relative group size-24">
-                  <div className="w-full h-full rounded-full bg-white dark:bg-slate-800 border-4 border-white dark:border-slate-900 flex items-center justify-center text-4xl font-bold text-primary shadow-md overflow-hidden">
+          <div className="p-6 sm:p-8">
+            <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
+              <div className="flex items-center gap-5">
+                <div className="relative group size-16">
+                  <div className="w-full h-full rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-2xl font-medium text-slate-800 dark:text-slate-100 overflow-hidden">
                     {avatarUrl ? (
                       <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
                     ) : user.name ? user.name.charAt(0).toUpperCase() : '?'}
@@ -128,8 +119,8 @@ const Account = () => {
                     </label>
                   )}
                 </div>
-                <div className="pb-2">
-                  <h2 className="text-2xl font-bold text-slate-900 dark:text-white capitalize">{user.name}</h2>
+                <div>
+                  <h2 className="text-2xl font-semibold text-slate-900 dark:text-white capitalize">{user.name}</h2>
                   <div className="flex items-center gap-3 mt-1">
                     <span className="text-slate-500 dark:text-slate-400 font-medium">{user.email}</span>
                     {getRoleBadge(user.role)}
@@ -139,20 +130,20 @@ const Account = () => {
               {!isEditing && (
                 <button
                   onClick={() => setIsEditing(true)}
-                  className="mb-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                  className="mb-2 inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                 >
                   <span className="material-symbols-outlined text-[18px]">edit</span>
-                  Edit Profile
+                  Edit profile
                 </button>
               )}
             </div>
 
             {isEditing ? (
               <form onSubmit={handleSave} className="space-y-6 animate-fade-in bg-slate-50 dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60">
-                <h3 className="font-bold text-lg text-slate-900 dark:text-white mb-4">Edit Information</h3>
+                <h3 className="font-semibold text-lg text-slate-900 dark:text-white mb-4">Edit information</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2">
-                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Full Name</label>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Full name</label>
                     <input
                       type="text"
                       value={formData.name}
@@ -175,16 +166,16 @@ const Account = () => {
                   <button
                     type="button"
                     onClick={() => { setIsEditing(false); setFormData({ name: user.name }); setAvatarUrl(user.avatar || ''); }}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25"
+                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm "
                   >
                     <span className="material-symbols-outlined text-[18px]">save</span>
-                    Save Changes
+                    Save changes
                   </button>
                 </div>
               </form>
@@ -192,17 +183,17 @@ const Account = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-8">
                 <div className="space-y-6">
                   <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Profile Details</h3>
+                    <h3 className="text-xs font-medium text-slate-400 dark:text-slate-500 mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Profile details</h3>
                     <div className="space-y-4">
                       <div>
                         <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Status</span>
                         <div className="flex items-center gap-2">
-                          <span className="size-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">Active Session</span>
+                          <span className="size-2.5 rounded-full bg-emerald-500 "></span>
+                          <span className="text-sm font-medium text-slate-900 dark:text-slate-100">Active session</span>
                         </div>
                       </div>
                       <div>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Previous Login</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Previous login</span>
                         <div className="text-sm font-medium text-slate-900 dark:text-slate-100 flex items-center gap-2">
                           <span className="material-symbols-outlined text-[16px] text-slate-400">history</span>
                           {user.previous_session_at ? new Date(user.previous_session_at).toLocaleString() : 'First session'}
@@ -221,16 +212,16 @@ const Account = () => {
 
                 <div className="space-y-6">
                   <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Security</h3>
+                    <h3 className="text-xs font-medium text-slate-400 dark:text-slate-500 mb-4 border-b border-slate-100 dark:border-slate-800 pb-2">Security</h3>
                     {isChangingPassword ? (
                       <form onSubmit={handleChangePassword} className="space-y-4 bg-slate-50 dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 animate-fade-in text-slate-800 dark:text-slate-100">
                         {[
-                          { label: 'Current Password', key: 'currentPassword' },
-                          { label: 'New Password', key: 'newPassword' },
-                          { label: 'Confirm New Password', key: 'confirmPassword' },
+                          { label: 'Current password', key: 'currentPassword' },
+                          { label: 'New password', key: 'newPassword' },
+                          { label: 'Confirm new password', key: 'confirmPassword' },
                         ].map(({ label, key }) => (
                           <div key={key} className="space-y-2">
-                            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{label}</label>
+                            <label className="block text-xs font-medium text-slate-400 dark:text-slate-500">{label}</label>
                             <input
                               type="password"
                               value={passwordForm[key]}
@@ -241,11 +232,11 @@ const Account = () => {
                           </div>
                         ))}
                         <div className="flex gap-2 pt-2">
-                          <button type="submit" className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors shadow-sm shadow-primary/25">Update Password</button>
+                          <button type="submit" className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm ">Update password</button>
                           <button
                             type="button"
                             onClick={() => { setIsChangingPassword(false); setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); }}
-                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                           >
                             Cancel
                           </button>
@@ -254,18 +245,18 @@ const Account = () => {
                     ) : (
                       <button
                         onClick={() => setIsChangingPassword(true)}
-                        className="w-full flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-primary dark:hover:border-primary bg-slate-50 dark:bg-slate-800/50 hover:bg-primary/5 dark:hover:bg-primary/10 transition-all group"
+                        className="w-full flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-primary dark:hover:border-primary bg-slate-50 dark:bg-slate-800/50 hover:bg-primary/5 dark:hover:bg-primary/10 transition group"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
+                          <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
                             <span className="material-symbols-outlined">password</span>
                           </div>
                           <div className="text-left">
-                            <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">Change Password</span>
+                            <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">Change password</span>
                             <span className="block text-xs text-slate-500 dark:text-slate-400">Update your security credentials</span>
                           </div>
                         </div>
-                        <span className="material-symbols-outlined text-slate-400 group-hover:text-primary transition-transform group-hover:translate-x-1">chevron_right</span>
+                        <span className="material-symbols-outlined text-slate-400 group-hover:text-primary transition-transform ">chevron_right</span>
                       </button>
                     )}
                   </div>

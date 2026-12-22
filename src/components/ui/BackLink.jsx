@@ -19,7 +19,7 @@ const BackLink = ({ fallbackTo, fallbackLabel, className = '' }) => {
     <button
       type="button"
       onClick={() => navigate(to)}
-      className={`inline-flex items-center gap-2 text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-primary transition-colors w-fit ${className}`}
+      className={`inline-flex items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-primary transition-colors w-fit ${className}`}
     >
       <span className="material-symbols-outlined text-[18px]">arrow_back</span>
       Back to {label}

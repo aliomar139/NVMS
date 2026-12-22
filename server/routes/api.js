@@ -1854,7 +1854,7 @@ async function runQuickScan(scanId, target) {
               deviceIdentityQuery(ipAddress, scanOwner),
               { mac_address: macAddress, hostname, status: 'Online',
                 operating_system: vendor !== 'Unknown' ? vendor : 'Unknown OS',
-                device_type: 'Phone', owner: scanOwner, last_seen: new Date() },
+                device_type: 'Unknown', owner: scanOwner, last_seen: new Date() },
               { new: true, upsert: true }
             );
             discoveredDeviceIds.push(device._id);
@@ -2610,7 +2610,7 @@ async function runFullDiscoveryScan(scanId, target) {
           hostname:         d.hostname,
           status:           'Online',
           operating_system: d.vendor !== 'Unknown' ? d.vendor : 'Unknown OS',
-          device_type:      'Phone',
+          device_type:      'Unknown',
           owner:            scanOwner,
           last_seen:        new Date()
         },

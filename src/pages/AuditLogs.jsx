@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import EmptyState from '../components/ui/EmptyState';
+import SectionLabel from '../components/ui/SectionLabel';
 
 const AUDIT_FILTER_STORAGE_KEY = 'audit_logs_filter';
 const PAGE_SIZE = 15;
@@ -15,15 +16,6 @@ const buildPageList = (current, total) => {
   pages.push(total);
   return pages;
 };
-
-const SectionLabel = ({ children }) => (
-  <div className="flex items-center gap-3">
-    <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 shrink-0">
-      {children}
-    </h2>
-    <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-  </div>
-);
 
 const AuditLogs = () => {
   const [logs, setLogs] = useState([]);
@@ -142,7 +134,7 @@ const AuditLogs = () => {
   const getTypeStyle = (type) => {
     switch(type) {
       case 'info': return 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900/50';
-      case 'success': return 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/50';
+      case 'success': return 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/50';
       case 'warning': return 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-500 border-amber-200 dark:border-amber-900/50';
       case 'error': return 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/50';
       default: return 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700';
@@ -162,9 +154,9 @@ const AuditLogs = () => {
     <div className="space-y-8 animate-fade-in">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-slate-900 dark:text-white flex items-center gap-3 mb-1">
+          <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white flex items-center gap-3 mb-1">
             <span className="material-symbols-outlined text-3xl text-primary">receipt_long</span>
-            Unified Audit Logs
+            Unified audit logs
           </h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm">
             Chronological record of events, scans, and device activity in your permitted scope.
@@ -177,9 +169,9 @@ const AuditLogs = () => {
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors ${
                 filter === f
-                  ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                  ? 'bg-primary text-white shadow-sm '
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
@@ -190,7 +182,7 @@ const AuditLogs = () => {
       </div>
 
       <section className="space-y-4">
-        <SectionLabel>Activity Timeline</SectionLabel>
+        <SectionLabel>Activity timeline</SectionLabel>
         <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden">
           {loading ? (
             <div className="flex justify-center items-center py-20 text-primary animate-spin">
@@ -217,7 +209,7 @@ const AuditLogs = () => {
                     <div key={log.id} className={`flex gap-6 relative group animate-in slide-in-from-bottom-5 duration-500`} style={{ animationDelay: `${Math.min(idx * 50, 500)}ms` }}>
                       {/* Timeline Node */}
                       <div className="relative mt-1">
-                        <div className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center border-2 z-10 relative bg-white dark:bg-slate-900 transition-transform group-hover:scale-110 duration-300 ${getTypeStyle(log.type)}`}>
+                        <div className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center border-2 z-10 relative bg-white dark:bg-slate-900 transition-transform duration-300 ${getTypeStyle(log.type)}`}>
                           <span className="material-symbols-outlined text-[18px]">{log.icon}</span>
                         </div>
                       </div>
@@ -225,7 +217,7 @@ const AuditLogs = () => {
                       {/* Log Card */}
                       <div className="flex-1 min-w-0 bg-slate-50/50 dark:bg-slate-800/30 hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-xl p-4 sm:p-5 transition-colors group-hover:shadow-md">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 mb-2">
-                           <h3 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">
+                           <h3 className="text-sm font-medium text-slate-900 dark:text-white tracking-tight">
                              {log.action}
                            </h3>
                            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-800 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 whitespace-nowrap tabular-nums">
@@ -237,11 +229,11 @@ const AuditLogs = () => {
                         <div className="flex flex-col gap-1.5 mt-3 text-sm">
                           <div className="flex items-start gap-2">
                             <span className="text-slate-400 dark:text-slate-500 w-16 shrink-0 font-medium">User:</span>
-                            <span className="text-slate-700 dark:text-slate-300 font-semibold">{log.user}</span>
+                            <span className="text-slate-700 dark:text-slate-300 font-medium">{log.user}</span>
                           </div>
                           <div className="flex items-start gap-2 text-sm">
                             <span className="text-slate-400 dark:text-slate-500 w-16 shrink-0 font-medium">Target:</span>
-                            <span className="font-mono text-primary bg-primary/10 px-2 py-0.5 rounded text-xs font-bold">{log.target}</span>
+                            <span className="font-mono text-primary bg-primary/10 px-2 py-0.5 rounded text-xs font-semibold">{log.target}</span>
                           </div>
                         </div>
                       </div>
@@ -253,7 +245,7 @@ const AuditLogs = () => {
               {filteredLogs.length > 0 && (
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{filteredLogs.length}</span> logs
+                    Showing <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{filteredLogs.length}</span> logs
                   </p>
                   <div className="flex items-center gap-1">
                     <button type="button" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1} aria-label="Previous page" className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
@@ -262,7 +254,7 @@ const AuditLogs = () => {
                     {buildPageList(currentPage, totalPages).map((page, i) => page === '…' ? (
                       <span key={`gap-${i}`} className="w-9 text-center text-sm text-slate-400 dark:text-slate-500 select-none">…</span>
                     ) : (
-                      <button key={page} type="button" onClick={() => setCurrentPage(page)} aria-current={currentPage === page ? 'page' : undefined} className={`h-9 min-w-9 px-2 rounded-lg text-sm font-semibold tabular-nums transition-colors ${currentPage === page ? 'bg-primary text-white shadow-sm shadow-primary/25' : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'}`}>{page}</button>
+                      <button key={page} type="button" onClick={() => setCurrentPage(page)} aria-current={currentPage === page ? 'page' : undefined} className={`h-9 min-w-9 px-2 rounded-lg text-sm font-medium tabular-nums transition-colors ${currentPage === page ? 'bg-primary text-white shadow-sm ' : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'}`}>{page}</button>
                     ))}
                     <button type="button" onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} aria-label="Next page" className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                       <span className="material-symbols-outlined text-[20px]">chevron_right</span>

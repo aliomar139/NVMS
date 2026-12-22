@@ -1,6 +1,37 @@
+@import 'lenis/dist/lenis.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --neutral-50: 250 250 251;
+  --neutral-100: 243 243 245;
+  --neutral-200: 228 228 231;
+  --neutral-300: 207 207 212;
+  --neutral-400: 102 102 109;
+  --neutral-500: 88 88 95;
+  --neutral-600: 72 72 79;
+  --neutral-700: 54 54 60;
+  --neutral-800: 38 38 42;
+  --neutral-900: 23 23 25;
+  --neutral-950: 15 15 16;
+  --accent-text: 9 93 184;
+  color-scheme: light;
+}
+
+.dark {
+  --neutral-400: 165 165 171;
+  --neutral-500: 145 145 152;
+  --neutral-600: 78 78 85;
+  --neutral-700: 54 54 59;
+  --neutral-800: 35 35 38;
+  --neutral-900: 24 24 26;
+  --accent-text: 117 180 255;
+  color-scheme: dark;
+}
 
 @font-face {
   font-family: 'Inter';
@@ -80,6 +111,28 @@ body {
   overflow: hidden;
 }
 
+::selection {
+  background: rgb(11 107 208 / 0.25);
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid rgb(var(--accent-text));
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--neutral-300)) transparent;
+}
+
+.dark * {
+  scrollbar-color: rgb(var(--neutral-600)) transparent;
+}
+
+table {
+  font-variant-numeric: tabular-nums;
+}
+
 .material-symbols-outlined {
   font-family: 'Material Symbols Outlined';
   font-weight: 400 !important;
@@ -111,4 +164,10 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Dialog backdrops sit inside spaced page stacks; without this they inherit
+   the stack's top margin and leave a strip of the page uncovered. */
+main .fixed.inset-0 {
+  margin: 0 !important;
 }

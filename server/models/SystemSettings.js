@@ -14,7 +14,7 @@ const systemSettingsSchema = new mongoose.Schema({
   },
   
   general: {
-    systemName: { type: String, default: 'CyberGuard Enterprise' },
+    systemName: { type: String, default: 'CyberGuard' },
     organizationName: { type: String, default: 'Academic University' }
   },
 

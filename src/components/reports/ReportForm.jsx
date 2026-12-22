@@ -77,7 +77,7 @@ const ReportForm = ({ formData, setFormData }) => {
     <>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/20">
         <label className="flex flex-col gap-2">
-          <span className="text-slate-900 dark:text-slate-100 text-sm font-bold">Officer Name</span>
+          <span className="text-slate-900 dark:text-slate-100 text-sm font-semibold">Officer name</span>
           <input
             type="text"
             value={formData.officerName}
@@ -87,7 +87,7 @@ const ReportForm = ({ formData, setFormData }) => {
           />
         </label>
         <label className="flex flex-col gap-2">
-          <span className="text-slate-900 dark:text-slate-100 text-sm font-bold">Shift Date & Time</span>
+          <span className="text-slate-900 dark:text-slate-100 text-sm font-semibold">Shift date & time</span>
           <input
             type="datetime-local"
             value={formData.shiftDateTime}
@@ -99,8 +99,8 @@ const ReportForm = ({ formData, setFormData }) => {
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <span className="text-slate-900 dark:text-slate-100 text-sm font-bold uppercase tracking-wide">
-            Detailed Activity Log
+          <span className="text-slate-900 dark:text-slate-100 text-sm font-semibold  ">
+            Detailed activity log
           </span>
           <div className="relative" ref={menuRef}>
             <button
@@ -109,7 +109,7 @@ const ReportForm = ({ formData, setFormData }) => {
               className="text-xs text-primary font-medium hover:underline flex items-center gap-1"
             >
               <span className="material-symbols-outlined text-sm">history</span>
-              Load Template
+              Load template
             </button>
             {menuOpen && (
               <div className="absolute right-0 mt-2 w-60 z-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1">

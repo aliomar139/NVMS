@@ -74,21 +74,21 @@ const TargetSelection = ({
   return (
     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm flex flex-col gap-6">
       <div className="flex flex-col gap-4">
-        <h3 className="text-slate-900 dark:text-slate-100 text-base font-bold flex items-center gap-2">
+        <h3 className="text-slate-900 dark:text-slate-100 text-base font-semibold flex items-center gap-2">
           <span className="material-symbols-outlined text-primary">target</span>
-          Scan Scope
+          Scan scope
         </h3>
       </div>
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-500">QUICK SELECT:</span>
-            <button onClick={() => selectGroup('Web')} className="px-2 py-1 text-[10px] font-bold rounded-md bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 dark:hover:bg-indigo-500/20 border border-indigo-200 dark:border-indigo-500/20">Web Servers</button>
-            <button onClick={() => selectGroup('Database')} className="px-2 py-1 text-[10px] font-bold rounded-md bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-500/10 dark:text-purple-400 dark:hover:bg-purple-500/20 border border-purple-200 dark:border-purple-500/20">Databases</button>
-            <button onClick={() => selectGroup('SSH')} className="px-2 py-1 text-[10px] font-bold rounded-md bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-500/20 border border-amber-200 dark:border-amber-500/20">SSH Nodes</button>
+            <span className="text-xs font-semibold text-slate-500">QUICK SELECT:</span>
+            <button onClick={() => selectGroup('Web')} className="px-2 py-1 text-xs font-semibold rounded-md bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-slate-500/10 dark:text-slate-400 dark:hover:bg-slate-500/20 border border-slate-200 dark:border-slate-500/20">Web servers</button>
+            <button onClick={() => selectGroup('Database')} className="px-2 py-1 text-xs font-semibold rounded-md bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-slate-500/10 dark:text-slate-400 dark:hover:bg-slate-500/20 border border-slate-200 dark:border-slate-500/20">Databases</button>
+            <button onClick={() => selectGroup('SSH')} className="px-2 py-1 text-xs font-semibold rounded-md bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-500/20 border border-amber-200 dark:border-amber-500/20">SSH nodes</button>
             {selectedDevices.length > 0 && (
-              <button onClick={clearSelection} className="px-2 py-1 text-[10px] font-bold rounded-md text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 ml-1">Clear</button>
+              <button onClick={clearSelection} className="px-2 py-1 text-xs font-semibold rounded-md text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 ml-1">Clear</button>
             )}
           </div>
           <span className="text-xs text-slate-500 font-medium whitespace-nowrap">
@@ -107,7 +107,7 @@ const TargetSelection = ({
               }}
               onChange={handleSelectAll}
             />
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Select All Discovered Assets</span>
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400  ">Select all discovered assets</span>
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {paginatedDevices.length === 0 ? (
@@ -132,17 +132,17 @@ const TargetSelection = ({
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                         {device.name}
                       </p>
 
                       {/* Asset Role Badges */}
                       <div className="flex items-center gap-1">
-                        {roles.includes('Web') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30">Web</span>}
-                        {roles.includes('Database') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30">DB</span>}
-                        {roles.includes('SSH') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">SSH</span>}
-                        {roles.includes('Unknown') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Unknown</span>}
-                        {roles.includes('Network') && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Net</span>}
+                        {roles.includes('Web') && <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300 border border-slate-200 dark:border-slate-500/30">Web</span>}
+                        {roles.includes('Database') && <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300 border border-slate-200 dark:border-slate-500/30">DB</span>}
+                        {roles.includes('SSH') && <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">SSH</span>}
+                        {roles.includes('Unknown') && <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Unknown</span>}
+                        {roles.includes('Network') && <span className="px-1.5 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Net</span>}
                       </div>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono">
@@ -150,9 +150,9 @@ const TargetSelection = ({
                       {device.openPortsCount > 0 && ` · ${device.openPortsCount} open port(s)`}
                     </p>
                   </div>
-                  <span className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-bold uppercase ${
+                  <span className={`shrink-0 px-2 py-1 rounded-md text-xs font-semibold  ${
                     device.status === 'Online'
-                      ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20'
                       : 'bg-slate-500/10 text-slate-500 border border-slate-500/20'
                   }`}>
                     {device.status}
@@ -166,8 +166,8 @@ const TargetSelection = ({
           {devices.length > 0 && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40">
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of{' '}
-                <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{devices.length}</span> assets
+                Showing <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of{' '}
+                <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{devices.length}</span> assets
               </p>
               <div className="flex items-center gap-1">
                 <button
@@ -188,9 +188,9 @@ const TargetSelection = ({
                       type="button"
                       onClick={() => setCurrentPage(page)}
                       aria-current={currentPage === page ? 'page' : undefined}
-                      className={`h-8 min-w-8 px-2 rounded-lg text-sm font-semibold tabular-nums transition-colors ${
+                      className={`h-8 min-w-8 px-2 rounded-lg text-sm font-medium tabular-nums transition-colors ${
                         currentPage === page
-                          ? 'bg-primary text-white shadow-sm shadow-primary/25'
+                          ? 'bg-primary text-white shadow-sm '
                           : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
                       }`}
                     >
