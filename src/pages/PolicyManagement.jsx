@@ -84,7 +84,7 @@ const PolicyManagement = () => {
       }
       setEditingPolicy(null);
       setDraft(null);
-      await fetchPolicies();
+      fetchPolicies(); // not awaited: the form is cleared on return, before someone can open another policy in it
       showToast({ type: 'success', message: `Port ${data.port} is now ${data.status === 'Closed' ? 'closed' : 'allowed'}.` });
       return true;
     } catch (error) {

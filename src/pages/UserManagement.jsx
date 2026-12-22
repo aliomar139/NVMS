@@ -118,10 +118,10 @@ const UserManagement = () => {
     setFormError('');
     try {
       await send(API, { method: 'POST', body: JSON.stringify(newUser) }, 'The user could not be created.');
+      await load();
       showToast({ type: 'success', message: `${newUser.name} can now sign in.` });
       setShowAdd(false);
       setNewUser({ name: '', email: '', password: '', role: 'user' });
-      await load();
     } catch (error) {
       setFormError(error.message);
     } finally { setBusy(null); }
@@ -131,8 +131,8 @@ const UserManagement = () => {
     setBusy(user._id);
     try {
       await send(`${API}/${user._id}/role`, { method: 'PUT', body: JSON.stringify({ role }) }, 'The role could not be changed.');
-      showToast({ type: 'success', message: `${user.name} is now ${role === 'user' ? 'a user' : `an ${role}`}.` });
       await load();
+      showToast({ type: 'success', message: `${user.name} is now ${role === 'user' ? 'a user' : `an ${role}`}.` });
     } catch (error) {
       showToast({ type: 'error', message: error.message });
     } finally { setBusy(null); }
@@ -142,9 +142,9 @@ const UserManagement = () => {
     setBusy(removing._id);
     try {
       await send(`${API}/${removing._id}`, { method: 'DELETE' }, 'The user could not be removed.');
+      await load();
       showToast({ type: 'success', message: `${removing.name} was removed.` });
       setRemoving(null);
-      await load();
     } catch (error) {
       showToast({ type: 'error', message: error.message });
     } finally { setBusy(null); }
