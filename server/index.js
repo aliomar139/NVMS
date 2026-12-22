@@ -28,13 +28,15 @@ mongoose.connect(MONGO_URI)
     console.log('Successfully connected to MongoDB');
     const count = await failInterruptedScans(startedAt);
     if (count) console.log(`Marked ${count} interrupted scan(s) as failed.`);
+    startScheduler();
   })
   .catch((err) => console.error('MongoDB connection error:', err));
 
 // Routes
 const authRoutes = require('./routes/auth');
-const apiRoutes = require('./routes/api');
+const apiRoutes = require('./routes');
 const { verifyToken } = require('./middleware/auth');
+const { startScheduler } = require('./services/scheduler');
 
 // Auth routes (login/signup) are public; everything under /api/data now
 // requires a valid JWT.
