@@ -27,3 +27,6 @@ export const resultOf = (scan) => {
   const [main, ...rest] = { discovery: [devices, findings], ports: [ports, findings, devices], vulnerability: [findings] }[kind];
   return main.value ? main : rest.find(({ value }) => value) || main;
 };
+
+/** Default scan type as Settings stores it, and the scan it stands for. */
+export const DEFAULT_SCANS = { Quick: 'Quick Scan (Ping Sweep)', Full: 'Full Discovery Scan', Deep: 'Deep Discovery (Aggressive)' };

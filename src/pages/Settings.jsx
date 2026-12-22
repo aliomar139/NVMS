@@ -1,804 +1,369 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import MailRoute from '../components/settings/MailRoute';
+import { Section, Setting, Switch } from '../components/settings/parts';
+import Dialog from '../components/ui/Dialog';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import PageHeader from '../components/ui/PageHeader';
+import { DANGER, FIELD, PRIMARY, SECONDARY, SEGMENT, SEGMENT_OFF, SEGMENT_ON } from '../components/ui/controls';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
-import SectionLabel from '../components/ui/SectionLabel';
+import { clock, shortDate } from '../utils/dates';
+import { downloadText } from '../utils/download';
+import { parseTarget } from '../utils/ipRange';
+import { DEFAULT_SCANS } from '../utils/scanKinds';
+
 const { canAccessFeature } = require('../shared/rbac');
 
-const InputField = ({ label, helper, children }) => (
-  <div className="flex flex-col gap-1.5 mb-5 last:mb-0">
-    <label className="text-sm font-medium text-slate-700 dark:text-slate-300 ml-1">{label}</label>
-    {children}
-    {helper && <p className="text-xs text-slate-500 ml-1 mt-0.5">{helper}</p>}
-  </div>
-);
-
-const CustomToggle = ({ checked, onChange, label, description }) => (
-  <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60">
-    <div className="flex flex-col pr-4">
-      <span className="text-sm font-medium text-slate-800 dark:text-slate-100">{label}</span>
-      {description && <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{description}</span>}
-    </div>
-    <button 
-      onClick={onChange}
-      className={`w-12 h-6 rounded-full transition-colors relative flex-shrink-0 ${checked ? 'bg-primary' : 'bg-slate-300 dark:bg-slate-600'}`}
-    >
-      <div className={`absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform shadow-sm ${checked ? 'translate-x-6' : ''}`} />
-    </button>
-  </div>
-);
-
-const formatSessionDate = (value) => {
-  if (!value) return 'First session';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not available';
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(date);
+const API = 'http://localhost:5000/api';
+const ROLE = { admin: 'Administrator', analyst: 'Security analyst', user: 'Standard user' };
+const PROVIDERS = {
+  'smtp.gmail.com': ['Gmail or Google Workspace', 465, true],
+  'smtp.office365.com': ['Outlook or Microsoft 365', 587, false],
+  'smtp.mail.yahoo.com': ['Yahoo Mail', 465, true],
+  'smtp.sendgrid.net': ['SendGrid', 587, false],
+  'smtp.mailgun.org': ['Mailgun', 587, false],
 };
+const START = {
+  alerts: { emailNotificationsEnabled: true, emailOnSuccess: true, emailOnFailure: true, emailOnCriticalVuln: true },
+  scan: { defaultScanType: 'Quick', targetRange: '192.168.0.0/24', timeout: 30, maxConcurrentScans: 5 },
+  general: { systemName: 'CyberGuard', organizationName: '' },
+  smtp: { host: '', port: 587, secure: false, user: '', password: '', enabled: false, passwordSet: false },
+  retention: { scanHistoryDays: 0 },
+};
+const pick = (shape, from = {}) => Object.fromEntries(Object.keys(shape).map((key) => [key, from?.[key] ?? shape[key]]));
+const session = (value, none) => (value && !Number.isNaN(new Date(value).getTime()) ? `${shortDate(value)}, ${clock(value)}` : none);
+const readError = async (response, fallback) => (await response.json().catch(() => ({}))).error || fallback;
+const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-/**
- * Settings Component for CyberGuard Dashboard
- * Completely redesigned with a sidebar layout and working backend integration.
- */
 const Settings = () => {
   const { darkMode, toggleDarkMode } = useTheme();
   const { showToast } = useToast();
-  
-  const [activeTab, setActiveTab] = useState('profile');
-  const [user, setUser] = useState({ id: '', name: 'Loading...', email: '', role: 'user', notificationPreferences: {} });
+  const location = useLocation();
+  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || '{}'));
+  const userId = user.id || user._id;
+  const isAdmin = canAccessFeature(user, 'systemSettings');
+  const canData = canAccessFeature(user, 'systemDataManagement');
+  const [form, setForm] = useState(() => ({ ...START, alerts: pick(START.alerts, user.notificationPreferences) }));
+  const [saved, setSaved] = useState(form);
+  const [state, setState] = useState('loading');
+  const [saving, setSaving] = useState(false);
+  const [problems, setProblems] = useState({});
+  const [active, setActive] = useState('you');
+  const [working, setWorking] = useState('');
+  const [backup, setBackup] = useState(null);
+  const [wiping, setWiping] = useState(false);
+  const [typed, setTyped] = useState('');
+  const file = useRef(null);
+  const page = useRef(null);
 
-  // --- Form States ---
-  const [scanSettings, setScanSettings] = useState({
-    defaultScanType: 'Quick',
-    targetRange: '192.168.0.0/24',
-    timeout: 30,
-    maxConcurrentScans: 5
-  });
+  const load = useCallback(async () => {
+    setState('loading');
+    try {
+      const [alerts, config] = await Promise.all([
+        userId ? fetch(`${API}/auth/users/${userId}/preferences`) : null,
+        isAdmin ? fetch(`${API}/data/system/config`) : null,
+      ]);
+      if ((alerts && !alerts.ok) || (config && !config.ok)) throw new Error('settings');
+      const mine = alerts ? await alerts.json() : {};
+      const system = config ? await config.json() : {};
+      const next = {
+        alerts: pick(START.alerts, mine.notificationPreferences),
+        scan: pick(START.scan, system.scanPreferences),
+        general: pick(START.general, system.general),
+        smtp: { ...pick(START.smtp, system.smtp), password: '' },
+        retention: pick(START.retention, system.dataRetention),
+      };
+      setForm(next);
+      setSaved(next);
+      setState('ready');
+    } catch {
+      setState('failed');
+    }
+  }, [userId, isAdmin]);
+  useEffect(() => { load(); }, [load]);
 
-  const [generalSettings, setGeneralSettings] = useState({
-    systemName: 'CyberGuard',
-    organizationName: 'Academic University'
-  });
+  const sections = [
+    ['you', 'You'], ['look', 'Appearance'], ['email', 'Email alerts'],
+    ...(isAdmin ? [['server', 'Mail server'], ['scans', 'Scans'], ['system', 'System']] : []),
+    ...(canData ? [['data', 'Data']] : []),
+  ];
+  const ids = sections.map(([id]) => id).join();
 
-  const [notificationPrefs, setNotificationPrefs] = useState({
-    emailNotificationsEnabled: true,
-    emailOnSuccess: true,
-    emailOnFailure: true,
-    emailOnCriticalVuln: true
-  });
+  // Mark the section being read in the index.
+  useEffect(() => {
+    if (state !== 'ready') return undefined;
+    const scroller = page.current?.closest('main');
+    if (!scroller) return undefined;
+    const update = () => {
+      const top = scroller.getBoundingClientRect().top + 140;
+      const list = ids.split(',');
+      const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4 && scroller.scrollTop > 0;
+      setActive(atEnd ? list[list.length - 1] : list.filter((id) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= top).pop() || list[0]);
+    };
+    update();
+    scroller.addEventListener('scroll', update, { passive: true });
+    return () => scroller.removeEventListener('scroll', update);
+  }, [state, ids]);
+  useEffect(() => {
+    if (state === 'ready' && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [state, location.hash]);
 
-  const [systemConfig, setSystemConfig] = useState({
-    smtp: { host: '', port: 587, secure: false, user: '', password: '', enabled: false },
-    dataRetention: { scanHistoryDays: 0 }
-  });
-
-  const [isExporting, setIsExporting] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
-  const fileInputRef = useRef(null);
-  const isAdmin = user.role === 'admin';
+  const set = (group, change) => { setForm((now) => ({ ...now, [group]: { ...now[group], ...change } })); setProblems({}); };
+  const changed = (group, ...keys) => keys.some((key) => form[group][key] !== saved[group][key]);
+  const edits = Object.keys(form).flatMap((group) => Object.keys(form[group]).filter((key) => changed(group, key)).map((key) => `${group}.${key}`));
+  const dirty = edits.length;
 
   useEffect(() => {
-    const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-    if (storedUser.email) {
-      setUser(storedUser);
-      if (storedUser.notificationPreferences) {
-        setNotificationPrefs({
-          emailNotificationsEnabled: storedUser.notificationPreferences.emailNotificationsEnabled ?? true,
-          emailOnSuccess: storedUser.notificationPreferences.emailOnSuccess ?? true,
-          emailOnFailure: storedUser.notificationPreferences.emailOnFailure ?? true,
-          emailOnCriticalVuln: storedUser.notificationPreferences.emailOnCriticalVuln ?? true,
-        });
-      }
+    if (!dirty) return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const check = () => {
+    const found = {};
+    if (!isAdmin) return found;
+    if (!form.scan.targetRange.trim()) found.targetRange = 'Enter a range, such as 192.168.1.0/24.';
+    else if (/[/]/.test(form.scan.targetRange) && !parseTarget(form.scan.targetRange)) found.targetRange = 'That is not a valid range.';
+    if (!(Number(form.scan.timeout) >= 1)) found.timeout = 'Enter 1 or more.';
+    if (!(Number(form.scan.maxConcurrentScans) >= 1)) found.maxConcurrentScans = 'Enter 1 or more.';
+    if (form.smtp.enabled) {
+      if (!form.smtp.host.trim()) found.host = 'Enter the server address.';
+      if (!(Number(form.smtp.port) >= 1 && Number(form.smtp.port) <= 65535)) found.port = 'Enter a port from 1 to 65535.';
+      if (!form.smtp.user.trim()) found.user = 'Enter the account that sends the emails.';
+      if (!form.smtp.password && !form.smtp.passwordSet) found.password = 'Enter the password for that account.';
     }
-
-    const fetchSystemConfig = async () => {
-      try {
-        const res = await fetch('http://localhost:5000/api/data/system/config');
-        if (res.ok) {
-          const config = await res.json();
-          setSystemConfig({
-             smtp: config.smtp || { host: '', port: 587, secure: false, user: '', password: '', enabled: false },
-             dataRetention: config.dataRetention || { scanHistoryDays: 0 }
-          });
-          if (config.general) {
-            setGeneralSettings({
-              systemName: config.general.systemName ?? 'CyberGuard',
-              organizationName: config.general.organizationName ?? 'Academic University'
-            });
-          }
-          if (config.scanPreferences) {
-            setScanSettings(prev => ({
-              ...prev,
-              ...config.scanPreferences
-            }));
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load system config', err);
-      }
-    };
-
-    const fetchNotificationPrefs = async () => {
-      const userId = storedUser.id || storedUser._id;
-      if (!userId) return;
-      try {
-        const res = await fetch(`http://localhost:5000/api/auth/users/${userId}/preferences`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.notificationPreferences) {
-          setNotificationPrefs({
-            emailNotificationsEnabled: data.notificationPreferences.emailNotificationsEnabled ?? true,
-            emailOnSuccess: data.notificationPreferences.emailOnSuccess ?? true,
-            emailOnFailure: data.notificationPreferences.emailOnFailure ?? true,
-            emailOnCriticalVuln: data.notificationPreferences.emailOnCriticalVuln ?? true,
-          });
-        }
-      } catch (err) {
-        console.error('Failed to load notification preferences', err);
-      }
-    };
-    
-    if (storedUser.role === 'admin') fetchSystemConfig();
-    fetchNotificationPrefs();
-  }, []);
-
-  // --- Helpers ---
-  const showNotification = (message, type = 'success') => {
-    showToast({ message, type });
+    return found;
   };
 
-  // --- Submissions ---
-  const handleSaveNotificationPrefs = async () => {
-    const userId = user.id || user._id;
-    if (!userId) return;
-    try {
-      const res = await fetch(`http://localhost:5000/api/auth/users/${userId}/preferences`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notificationPreferences: notificationPrefs })
-      });
-      if (!res.ok) throw new Error('Failed to update preferences');
-      
-      const updated = await res.json();
-      const updatedUser = { ...user, notificationPreferences: updated.notificationPreferences };
-      setUser(updatedUser);
-      localStorage.setItem('user', JSON.stringify(updatedUser)); // Persist locally
-      window.dispatchEvent(new Event('userUpdated'));
-      showNotification('Notification preferences saved successfully.', 'success');
-    } catch (err) {
-      showNotification('Error saving preferences.', 'error');
-    }
-  };
-
-  const handleSaveScanPreferences = async () => {
-    const normalizedSettings = {
-      ...scanSettings,
-      targetRange: scanSettings.targetRange.trim() || '192.168.0.0/24',
-      timeout: Number(scanSettings.timeout) || 30,
-      maxConcurrentScans: Number(scanSettings.maxConcurrentScans) || 5
-    };
-
-    try {
-      const res = await fetch('http://localhost:5000/api/data/system/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scanPreferences: normalizedSettings })
-      });
-      if (!res.ok) throw new Error('Failed to save scan preferences');
-      const config = await res.json();
-      const savedPreferences = config.scanPreferences || normalizedSettings;
-      setScanSettings(savedPreferences);
-      localStorage.setItem('scanPreferences', JSON.stringify(savedPreferences));
-      showNotification('Scan preferences saved successfully.', 'success');
-    } catch (err) {
-      showNotification('Error saving scan preferences.', 'error');
-    }
-  };
-
-  const handleSaveSystemConfig = async () => {
-    try {
-      const res = await fetch('http://localhost:5000/api/data/system/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...systemConfig, general: generalSettings })
-      });
-      if (!res.ok) throw new Error('Failed to save config');
-      showNotification('Global system configuration saved successfully.', 'success');
-    } catch (err) {
-      showNotification('Error saving configuration.', 'error');
-    }
-  };
-
-  // --- Data Management ---
-  const handleExportData = async () => {
-    setIsExporting(true);
-    try {
-      const response = await fetch('http://localhost:5000/api/data/system/export');
-      if (!response.ok) throw new Error('Failed to export data');
-      const data = await response.json();
-      
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `cyberguard-backup-${new Date().toISOString().split('T')[0]}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      
-      showNotification('Data exported successfully!', 'success');
-    } catch (error) {
-      showNotification('Error exporting data', 'error');
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
-  const handleImportData = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    if (!window.confirm('WARNING: Importing data will OVERWRITE the current database completely. Are you sure you want to continue?')) {
-      e.target.value = null;
+  const save = async (event) => {
+    event?.preventDefault();
+    const found = check();
+    setProblems(found);
+    if (Object.keys(found).length) {
+      requestAnimationFrame(() => page.current.querySelector('[role=alert]')?.scrollIntoView({ block: 'center' }));
       return;
     }
-
-    setIsImporting(true);
+    setSaving(true);
+    const touched = (group) => edits.some((edit) => edit.startsWith(`${group}.`));
     try {
-      const text = await file.text();
-      const parsedData = JSON.parse(text);
-
-      const response = await fetch('http://localhost:5000/api/data/system/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(parsedData),
-      });
-
-      if (!response.ok) throw new Error('Failed to import data');
-      
-      showNotification('Data imported successfully! The page will now reload.', 'success');
-      setTimeout(() => {
-        window.location.reload();
-      }, 2000);
-    } catch (error) {
-      showNotification('Error importing data. Please ensure it is a valid backup file.', 'error');
-    } finally {
-      setIsImporting(false);
-      e.target.value = null;
-    }
-  };
-
-  const handleClearDatabase = async () => {
-    if (window.confirm('CRITICAL: Are you sure you want to clear ALL devices and vulnerability data? This action cannot be undone.')) {
-      try {
-         await Promise.all([
-           fetch('http://localhost:5000/api/data/devices', { method: 'DELETE' }),
-           fetch('http://localhost:5000/api/data/scans', { method: 'DELETE' }),
-           fetch('http://localhost:5000/api/data/policies', { method: 'DELETE' }),
-         ]);
-         showNotification('Database cleared successfully', 'success');
-      } catch (err) {
-         showNotification('Failed to clear database', 'error');
+      if (touched('alerts')) {
+        const response = await fetch(`${API}/auth/users/${userId}/preferences`, json('PUT', { notificationPreferences: form.alerts }));
+        if (!response.ok) throw new Error(await readError(response, 'Your email alerts were not saved.'));
+        const { notificationPreferences } = await response.json();
+        const next = { ...user, notificationPreferences };
+        setUser(next);
+        localStorage.setItem('user', JSON.stringify(next));
+        window.dispatchEvent(new Event('userUpdated'));
+        setSaved((now) => ({ ...now, alerts: form.alerts }));
       }
+      const body = {};
+      if (touched('scan')) body.scanPreferences = { ...form.scan, targetRange: form.scan.targetRange.trim(), timeout: Number(form.scan.timeout), maxConcurrentScans: Number(form.scan.maxConcurrentScans) };
+      if (touched('general')) body.general = form.general;
+      if (touched('smtp')) { const { passwordSet, ...mail } = form.smtp; body.smtp = { ...mail, port: Number(mail.port) }; }
+      if (touched('retention')) body.dataRetention = form.retention;
+      if (Object.keys(body).length) {
+        const response = await fetch(`${API}/data/system/config`, json('PUT', body));
+        if (!response.ok) throw new Error(await readError(response, 'The system settings were not saved.'));
+        const config = await response.json();
+        const next = { ...form, scan: pick(START.scan, config.scanPreferences), general: pick(START.general, config.general), smtp: { ...pick(START.smtp, config.smtp), password: '' }, retention: pick(START.retention, config.dataRetention) };
+        setForm(next);
+        setSaved(next);
+        localStorage.setItem('scanPreferences', JSON.stringify(next.scan));
+      }
+      showToast({ message: 'Settings saved.', type: 'success' });
+    } catch (problem) {
+      showToast({ message: problem.message === 'Failed to fetch' ? 'The server did not answer. Nothing was lost, so try again.' : problem.message, type: 'error' });
+    } finally {
+      setSaving(false);
     }
   };
 
-  // --- UI Layouts ---
-  const tabs = [
-    { id: 'profile', label: 'Profile', icon: 'shield_person', feature: 'settingsProfile' },
-    { id: 'scan', label: 'Scan preferences', icon: 'radar', feature: 'systemSettings' },
-    { id: 'notifications', label: 'Notifications & email', icon: 'mark_email_unread', feature: 'settingsNotifications' },
-    { id: 'system', label: 'System config', icon: 'settings_suggest', feature: 'systemSettings' },
-    { id: 'data', label: 'Data management', icon: 'database', feature: 'systemDataManagement' }
-  ].filter(tab => canAccessFeature(user, tab.feature));
-
-  useEffect(() => {
-    if (tabs.length > 0 && !tabs.some(tab => tab.id === activeTab)) {
-      setActiveTab(tabs[0].id);
+  const download = async () => {
+    setWorking('export');
+    try {
+      const response = await fetch(`${API}/data/system/export`);
+      if (!response.ok) throw new Error('export');
+      downloadText(JSON.stringify(await response.json(), null, 2), `cyberguard-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      showToast({ message: 'Backup downloaded.', type: 'success' });
+    } catch {
+      showToast({ message: 'The backup could not be made.', type: 'error' });
+    } finally {
+      setWorking('');
     }
-  }, [activeTab, tabs]);
+  };
+
+  // Read the file first, so the question can say what is about to replace what.
+  const readBackup = async (event) => {
+    const chosen = event.target.files[0];
+    event.target.value = '';
+    if (!chosen) return;
+    try {
+      const data = JSON.parse(await chosen.text());
+      const parts = ['users', 'devices', 'scans', 'vulnerabilities', 'policies'].filter((key) => Array.isArray(data?.[key]));
+      if (!parts.length) throw new Error('shape');
+      setBackup({ name: chosen.name, data, counts: parts.map((key) => `${data[key].length} ${key === 'vulnerabilities' ? 'findings' : key}`).join(', '), noUsers: !data.users?.length });
+    } catch {
+      showToast({ message: 'That file is not a CyberGuard backup.', type: 'error' });
+    }
+  };
+  const restore = async () => {
+    setWorking('import');
+    try {
+      const response = await fetch(`${API}/data/system/import`, json('POST', backup.data));
+      if (!response.ok) throw new Error(await readError(response, 'The backup could not be restored.'));
+      showToast({ message: 'Backup restored. Loading it now.', type: 'success' });
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (problem) {
+      showToast({ message: problem.message, type: 'error' });
+      setWorking('');
+      setBackup(null);
+    }
+  };
+
+  const wipe = async () => {
+    setWorking('wipe');
+    try {
+      const results = await Promise.all(['devices', 'scans', 'policies'].map((part) => fetch(`${API}/data/${part}`, { method: 'DELETE' })));
+      if (results.some(({ ok }) => !ok)) throw new Error('wipe');
+      showToast({ message: 'Devices, scans, findings and policies were deleted.', type: 'success' });
+    } catch {
+      showToast({ message: 'Not everything was deleted. Try again.', type: 'error' });
+    } finally {
+      setWorking('');
+      setWiping(false);
+      setTyped('');
+    }
+  };
+
+  const { alerts, scan, general, smtp, retention } = form;
+  const events = alerts.emailNotificationsEnabled ? [alerts.emailOnSuccess, alerts.emailOnFailure, alerts.emailOnCriticalVuln].filter(Boolean).length : 0;
+  const mailReady = !isAdmin || !smtp.enabled || Boolean(smtp.host && smtp.user && (smtp.password || smtp.passwordSet));
+  const range = parseTarget(scan.targetRange);
+  const size = range ? range.end - range.start + 1 : null;
+  const known = Object.keys(PROVIDERS).includes(smtp.host);
+  const chooseProvider = (host) => set('smtp', PROVIDERS[host] ? { host, port: PROVIDERS[host][1], secure: PROVIDERS[host][2] } : { host: '', port: 587, secure: false });
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 animate-fade-in">
+    <div ref={page} className="space-y-7 animate-fade-in">
+      <PageHeader title="Settings" description={isAdmin ? 'Your own preferences first, then what applies to everyone.' : 'Your own preferences.'} />
+      {state === 'loading' && <div role="status" aria-label="Loading settings" className="grid gap-10 lg:grid-cols-[11rem_minmax(0,46rem)]"><div className="hidden h-60 animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/70 lg:block" /><div className="h-[32rem] animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/70" /></div>}
+      {state === 'failed' && <p role="alert" className="text-sm text-slate-700 dark:text-slate-200">Your settings could not be loaded. <button type="button" onClick={load} className="min-h-10 font-medium text-primary underline underline-offset-2">Try again</button></p>}
+      {state === 'ready' && (
+        <div className="grid items-start gap-x-12 gap-y-6 lg:grid-cols-[11rem_minmax(0,46rem)]">
+          <nav aria-label="Settings sections" className="-mx-1 flex overflow-x-auto lg:sticky lg:top-6 lg:mx-0 lg:block lg:border-l lg:border-slate-300 lg:dark:border-slate-700">
+            {sections.map(([id, label]) => (
+              <a key={id} href={`#${id}`} onClick={(event) => { event.preventDefault(); document.getElementById(id).scrollIntoView(); window.history.replaceState(window.history.state, '', `#${id}`); }} aria-current={active === id ? 'true' : undefined} className={`flex min-h-10 shrink-0 items-center whitespace-nowrap px-3 text-sm transition-colors lg:-ml-px lg:border-l-2 lg:pl-4 ${active === id ? 'font-medium text-slate-900 dark:text-white lg:border-slate-900 lg:dark:border-white' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'}`}>{label}</a>
+            ))}
+          </nav>
 
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">Settings</h1>
-        <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Manage your account, preferences, and system configurations.</p>
-      </div>
-
-      {/* Main Layout Grid */}
-      <div className="flex flex-col md:flex-row gap-8 items-start">
-        
-        {/* Sidebar Nav */}
-        <div className="w-full md:w-64 flex-shrink-0 flex flex-col gap-2">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center justify-start gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                activeTab === tab.id 
-                  ? 'bg-primary text-white shadow-sm '
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[20px]">{tab.icon}</span>
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Content Panel */}
-        <div className="flex-1 w-full rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/50 shadow-sm overflow-hidden relative min-h-[500px]">
-
-          <div className="p-6">
-            
-            {/* --- TAB CONTENT: PROFILE --- */}
-            {activeTab === 'profile' && (
-              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
-                  <span className="material-symbols-outlined text-primary text-[28px]">shield_person</span>
-                  Profile
-                </h2>
-
-                <div className="flex items-center gap-5 p-6 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-700/60 mb-8">
-                  <div className="w-16 h-16 rounded-xl bg-primary/10 flex items-center justify-center text-primary border border-primary/20">
-                    <span className="material-symbols-outlined text-3xl">person</span>
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">{user.name}</h3>
-                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{user.email}</p>
-                    <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-medium rounded-lg border border-primary/20">
-                      <span className="capitalize">{user.role}</span>
-                    </span>
-                  </div>
+          <form onSubmit={save} noValidate className="min-w-0">
+            <Section id="you" title="You">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-base font-medium text-slate-900 dark:text-white">{user.name}</p>
+                  <p className="break-all text-sm text-slate-600 dark:text-slate-300">{user.email}</p>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
-                    <p className="text-xs font-medium text-slate-400 dark:text-slate-500">Last session</p>
-                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.previous_session_at)}</p>
-                  </div>
-                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
-                    <p className="text-xs font-medium text-slate-400 dark:text-slate-500">Current login</p>
-                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 mt-1">{formatSessionDate(user.last_session_at)}</p>
-                  </div>
-                  <div className="p-4 rounded-xl bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700/60">
-                    <p className="text-xs font-medium text-slate-400 dark:text-slate-500">Environment</p>
-                    <p className={`text-sm font-semibold mt-1 ${user.environment_setup_completed ? 'text-emerald-700 dark:text-emerald-400' : user.environment_setup_required ? 'text-amber-600 dark:text-amber-400' : 'text-slate-800 dark:text-slate-100'}`}>
-                      {user.environment_setup_completed ? 'Ready' : user.environment_setup_required ? 'Setup required' : 'Setup not completed'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="max-w-md p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 flex items-start gap-3">
-                  <span className="material-symbols-outlined text-slate-400 mt-0.5">lock</span>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    To change your password, go to <span className="font-medium text-slate-700 dark:text-slate-300">My account</span>.
-                  </p>
-                </div>
+                <Link to="/account" className={SECONDARY}>Name, photo and password</Link>
               </div>
-            )}
+              <dl className="mt-5 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
+                {[['Role', ROLE[user.role] || user.role], ['Signed in', session(user.last_session_at, 'Not recorded')], ['Time before that', session(user.previous_session_at, 'This is your first session')], ['Scanning tools', user.environment_setup_completed ? 'Set up' : user.environment_setup_required ? 'Setup needed' : 'Setup not finished']].map(([term, value]) => <div key={term}><dt className="text-slate-600 dark:text-slate-300">{term}</dt><dd className="mt-0.5 font-medium text-slate-900 dark:text-white">{value}</dd></div>)}
+              </dl>
+            </Section>
 
-            {/* --- TAB CONTENT: SCAN PREFERENCES --- */}
-            {activeTab === 'scan' && (
-              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
-                  <span className="material-symbols-outlined text-primary text-[28px]">radar</span>
-                  Scan preferences
-                </h2>
-                
-                <div className="max-w-md">
-                  <InputField label="Default scan type">
-                    <div className="relative">
-                      <select 
-                        value={scanSettings.defaultScanType}
-                        onChange={(e) => setScanSettings({...scanSettings, defaultScanType: e.target.value})}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-semibold text-slate-700 dark:text-slate-200"
-                      >
-                        <option value="Quick">Quick Scan (Ping Sweep)</option>
-                        <option value="Full">Full discovery scan</option>
-                        <option value="Deep">Deep Discovery (Aggressive)</option>
-                      </select>
-                      <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_content</span>
-                    </div>
-                  </InputField>
-                  
-                  <InputField label="Default target range" helper="Suggested CIDR (e.g., 192.168.1.0/24)">
-                    <input 
-                      type="text" 
-                      value={scanSettings.targetRange}
-                      onChange={(e) => setScanSettings({...scanSettings, targetRange: e.target.value})}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-mono text-sm"
-                    />
-                  </InputField>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <InputField label="Timeout Trigger (s)">
-                      <input 
-                        type="number" 
-                        value={scanSettings.timeout}
-                        onChange={(e) => setScanSettings({...scanSettings, timeout: parseInt(e.target.value)})}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold text-center"
-                      />
-                    </InputField>
-                    <InputField label="Thread concurrency">
-                      <input 
-                        type="number" 
-                        value={scanSettings.maxConcurrentScans}
-                        onChange={(e) => setScanSettings({...scanSettings, maxConcurrentScans: parseInt(e.target.value)})}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-semibold text-center"
-                      />
-                    </InputField>
-                  </div>
-
-                  <button
-                    onClick={handleSaveScanPreferences}
-                    className="mt-6 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm "
-                  >
-                    <span className="material-symbols-outlined text-sm">save</span>
-                    Save scan config
-                  </button>
+            <Section id="look" title="Appearance">
+              <Setting label="Theme" hint="Kept in this browser and applied at once.">
+                <div role="group" aria-label="Theme" className="inline-flex rounded-lg bg-slate-200/70 p-1 dark:bg-slate-800">
+                  {[[false, 'Light'], [true, 'Dark']].map(([dark, label]) => <button key={label} type="button" aria-pressed={darkMode === dark} onClick={() => darkMode !== dark && toggleDarkMode()} className={`${SEGMENT} px-5 ${darkMode === dark ? SEGMENT_ON : SEGMENT_OFF}`}>{label}</button>)}
                 </div>
-              </div>
-            )}
+              </Setting>
+            </Section>
 
-            {/* --- TAB CONTENT: NOTIFICATIONS & EMAIL --- */}
-            {activeTab === 'notifications' && (
-              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
-                  <span className="material-symbols-outlined text-primary text-[28px]">mark_email_unread</span>
-                  Notifications & email
-                </h2>
+            <Section id="email" title="Email alerts" text="Choose which scan results are worth an email to you.">
+              <MailRoute events={events} serverOk={mailReady} inbox={user.email} server={!isAdmin ? 'Managed by an administrator' : !smtp.enabled ? 'Set in the .env file' : mailReady ? smtp.host : 'Not finished yet'} />
+              <Setting label="Send me emails" hint="Turns all of them on or off." changed={changed('alerts', 'emailNotificationsEnabled')}><Switch label="Send me emails" checked={alerts.emailNotificationsEnabled} onChange={(value) => set('alerts', { emailNotificationsEnabled: value })} /></Setting>
+              {[['emailOnSuccess', 'A scan finished', 'It ran to the end without trouble.'], ['emailOnFailure', 'A scan failed', 'It stopped before the end.'], ['emailOnCriticalVuln', 'Something critical was found', 'The scan finished and has critical findings.']].map(([key, label, hint]) => (
+                <Setting key={key} label={label} hint={hint} changed={changed('alerts', key)}><Switch label={label} disabled={!alerts.emailNotificationsEnabled} checked={alerts[key]} onChange={(value) => set('alerts', { [key]: value })} /></Setting>
+              ))}
+            </Section>
 
-                <div className="flex flex-col gap-10">
-                  {/* User Personal Preferences */}
-                  <section className="max-w-md flex flex-col gap-4">
-                    <SectionLabel>My alert preferences</SectionLabel>
-
-                    <CustomToggle 
-                      label="Enable email notifications"
-                      description="Master switch for all scan emails."
-                      checked={notificationPrefs.emailNotificationsEnabled}
-                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailNotificationsEnabled: !notificationPrefs.emailNotificationsEnabled })}
-                    />
-
-                    <div className={`flex flex-col gap-4 transition-opacity ${notificationPrefs.emailNotificationsEnabled ? '' : 'opacity-45 pointer-events-none select-none'}`}>
-                      <CustomToggle 
-                      label="Email on Scan Success" 
-                      description="Get notified when a scan finishes cleanly."
-                      checked={notificationPrefs.emailOnSuccess}
-                      onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnSuccess: !notificationPrefs.emailOnSuccess })}
-                      />
-                      <CustomToggle 
-                        label="Email on Scan Failure" 
-                        description="Get notified if a scan crashes or aborts."
-                        checked={notificationPrefs.emailOnFailure}
-                        onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnFailure: !notificationPrefs.emailOnFailure })}
-                      />
-                      <CustomToggle 
-                        label="Critical vulnerability alerts" 
-                        description="Send completed-scan email when critical findings exist."
-                        checked={notificationPrefs.emailOnCriticalVuln}
-                        onChange={() => setNotificationPrefs({ ...notificationPrefs, emailOnCriticalVuln: !notificationPrefs.emailOnCriticalVuln })}
-                      />
-                    </div>
-
-                    <button
-                      onClick={handleSaveNotificationPrefs}
-                      className="mt-2 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm w-fit"
-                    >
-                      <span className="material-symbols-outlined text-sm">save</span>
-                      Save preferences
-                    </button>
-                  </section>
-
-                  {/* Admin SMTP Config */}
-                  {isAdmin && (
-                    <section className="max-w-xl flex flex-col gap-4 mt-6">
-                      <SectionLabel>Global SMTP Configuration (Admin)</SectionLabel>
-
-                      <p className="text-sm text-slate-500 dark:text-slate-400 -mt-1">Configure the backend email server allowing CyberGuard to dispatch alerts.</p>
-                      
-                      <CustomToggle 
-                        label="Enable custom SMTP server" 
-                        description="Overrides .env variables if turned on."
-                        checked={systemConfig.smtp.enabled}
-                        onChange={() => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, enabled: !systemConfig.smtp.enabled } })}
-                      />
-
-                      {systemConfig.smtp.enabled && (
-                        <div className="grid grid-cols-2 gap-4 mt-4 p-6 border border-slate-200 dark:border-slate-700/60 rounded-xl bg-slate-50 dark:bg-slate-900/30">
-                          <InputField label="SMTP provider / host">
-                            <div className="relative">
-                              <select 
-                                value={
-                                  ['smtp.gmail.com', 'smtp.office365.com', 'smtp.mail.yahoo.com', 'smtp.sendgrid.net', 'smtp.mailgun.org'].includes(systemConfig.smtp.host) 
-                                    ? systemConfig.smtp.host 
-                                    : 'custom'
-                                }
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  if (val !== 'custom') {
-                                    // Auto-fill common ports and secure flags
-                                    let newPort = 587;
-                                    let newSecure = false;
-                                    
-                                    if (val === 'smtp.gmail.com') { newPort = 465; newSecure = true; }
-                                    if (val === 'smtp.office365.com') { newPort = 587; newSecure = false; }
-                                    if (val === 'smtp.mail.yahoo.com') { newPort = 465; newSecure = true; }
-                                    if (val === 'smtp.sendgrid.net') { newPort = 587; newSecure = false; }
-                                    if (val === 'smtp.mailgun.org') { newPort = 587; newSecure = false; }
-                                    
-                                    setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: val, port: newPort, secure: newSecure } });
-                                  } else {
-                                    setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: '', port: 587, secure: false } });
-                                  }
-                                }}
-                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none text-slate-700 dark:text-slate-200"
-                              >
-                                <option value="custom">Custom Server...</option>
-                                <option value="smtp.gmail.com">Google (Gmail / Workspace)</option>
-                                <option value="smtp.office365.com">Microsoft (Outlook / Office365)</option>
-                                <option value="smtp.mail.yahoo.com">Yahoo Mail</option>
-                                <option value="smtp.sendgrid.net">SendGrid</option>
-                                <option value="smtp.mailgun.org">Mailgun</option>
-                              </select>
-                              <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_content</span>
-                            </div>
-                            {!['smtp.gmail.com', 'smtp.office365.com', 'smtp.mail.yahoo.com', 'smtp.sendgrid.net', 'smtp.mailgun.org'].includes(systemConfig.smtp.host) && (
-                              <input 
-                                type="text" 
-                                placeholder="Enter custom SMTP host..."
-                                value={systemConfig.smtp.host}
-                                onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, host: e.target.value } })}
-                                className="w-full mt-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors placeholder-slate-400"
-                              />
-                            )}
-                          </InputField>
-                          <InputField label="SMTP port">
-                            <input 
-                              type="number" 
-                              placeholder="587"
-                              value={systemConfig.smtp.port}
-                              disabled={['smtp.gmail.com', 'smtp.office365.com', 'smtp.mail.yahoo.com', 'smtp.sendgrid.net', 'smtp.mailgun.org'].includes(systemConfig.smtp.host)}
-                              onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, port: parseInt(e.target.value) } })}
-                              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-800"
-                            />
-                          </InputField>
-                          <div className="col-span-2">
-                            <InputField label="SMTP User (Email)">
-                              <input 
-                                type="text" 
-                                placeholder="alerts@mycompany.com"
-                                value={systemConfig.smtp.user}
-                                onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, user: e.target.value } })}
-                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors"
-                              />
-                            </InputField>
-                          </div>
-                          <div className="col-span-2">
-                            <InputField label="SMTP password">
-                              <input 
-                                type="password" 
-                                placeholder="••••••••"
-                                value={systemConfig.smtp.password}
-                                onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, password: e.target.value } })}
-                                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors"
-                              />
-                            </InputField>
-                          </div>
-                          <div className="col-span-2">
-                            <InputField label="SSL/TLS Encryption">
-                              <div className="flex items-center gap-3">
-                                <label className="flex items-center cursor-pointer gap-2 select-none">
-                                  <input 
-                                    type="checkbox" 
-                                    checked={systemConfig.smtp.secure}
-                                    onChange={(e) => setSystemConfig({ ...systemConfig, smtp: { ...systemConfig.smtp, secure: e.target.checked } })}
-                                    className="w-5 h-5 text-primary rounded focus:ring-primary border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer"
-                                  />
-                                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                                    Use Secure Connection (Port 465 = TLS/SSL; Port 587 = STARTTLS)
-                                  </span>
-                                </label>
-                              </div>
-                            </InputField>
-                          </div>
-                          <div className="col-span-2 border-t border-slate-200 dark:border-slate-700 pt-4 mt-2">
-                            <button
-                              onClick={handleSaveSystemConfig}
-                              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 transition-colors shadow-sm "
-                            >
-                              <span className="material-symbols-outlined text-sm">cloud_upload</span>
-                              Save SMTP network setup
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </section>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* --- TAB CONTENT: SYSTEM CONFIG --- */}
-            {activeTab === 'system' && (
-              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
-                  <span className="material-symbols-outlined text-primary text-[28px]">settings_suggest</span>
-                  System configuration
-                </h2>
-
-                <div className="max-w-md flex flex-col gap-6">
-                  
-                  <div className="p-1">
-                    <CustomToggle 
-                      label="Dark mode interface" 
-                      description="Toggle the global theme to high-contrast night mode."
-                      checked={darkMode}
-                      onChange={toggleDarkMode}
-                    />
-                  </div>
-                  
-                  <hr className="border-slate-200 dark:border-slate-800" />
-                  
-                  <InputField label="System name display" helper={!isAdmin ? 'Only administrators can change global identity settings.' : undefined}>
-                    <input
-                      type="text"
-                      value={generalSettings.systemName}
-                      onChange={(e) => setGeneralSettings({...generalSettings, systemName: e.target.value})}
-                      disabled={!isAdmin}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-medium disabled:opacity-60 disabled:cursor-not-allowed"
-                    />
-                  </InputField>
-
-                  <InputField label="Organization identifier">
-                    <input
-                      type="text"
-                      value={generalSettings.organizationName}
-                      onChange={(e) => setGeneralSettings({...generalSettings, organizationName: e.target.value})}
-                      disabled={!isAdmin}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors font-medium disabled:opacity-60 disabled:cursor-not-allowed"
-                    />
-                  </InputField>
-
-                  {isAdmin && (
+            {isAdmin && (
+              <>
+                <Section id="server" title="Mail server" text="Where emails to everyone are sent from.">
+                  <Setting label="Use my own server" hint="When off, the settings in the .env file are used." changed={changed('smtp', 'enabled')}><Switch label="Use my own server" checked={smtp.enabled} onChange={(value) => set('smtp', { enabled: value })} /></Setting>
+                  {smtp.enabled && (
                     <>
-                      <hr className="border-slate-200 dark:border-slate-800 my-2" />
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className="material-symbols-outlined text-amber-500">auto_delete</span>
-                        <h3 className="font-semibold text-slate-800 dark:text-slate-200">Data Retention Policy (Admin)</h3>
-                      </div>
-                      <InputField label="Auto-delete Scan Logs Older Than" helper="0 = Never Delete. Cleanups happen in background crons.">
-                        <div className="relative">
-                          <select 
-                            value={systemConfig.dataRetention.scanHistoryDays}
-                            onChange={(e) => setSystemConfig({ ...systemConfig, dataRetention: { scanHistoryDays: parseInt(e.target.value) } })}
-                            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-3 h-10 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors appearance-none font-semibold text-amber-600 dark:text-amber-500"
-                          >
-                            <option value={0}>Never Delete (Keep Forever)</option>
-                            <option value={30}>30 Days</option>
-                            <option value={60}>60 Days</option>
-                            <option value={90}>90 Days</option>
-                            <option value={365}>1 Year</option>
-                          </select>
-                          <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">expand_content</span>
-                        </div>
-                      </InputField>
-
-                      <button
-                        onClick={handleSaveSystemConfig}
-                        className="mt-2 inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 transition-colors shadow-sm w-fit"
-                      >
-                        <span className="material-symbols-outlined text-sm">security_update_good</span>
-                        Save system rules
-                      </button>
+                      <Setting label="Provider" htmlFor="provider" hint="Fills in the address and port." changed={changed('smtp', 'host')}>
+                        <select id="provider" value={known ? smtp.host : 'custom'} onChange={(event) => chooseProvider(event.target.value)} className={`${FIELD} sm:w-72`}><option value="custom">Another server</option>{Object.entries(PROVIDERS).map(([host, [label]]) => <option key={host} value={host}>{label}</option>)}</select>
+                      </Setting>
+                      {!known && (
+                        <>
+                          <Setting label="Address" htmlFor="host" changed={changed('smtp', 'host')} problem={problems.host}><input id="host" value={smtp.host} onChange={(event) => set('smtp', { host: event.target.value })} placeholder="smtp.example.com" className={`${FIELD} font-mono sm:w-72`} /></Setting>
+                          <Setting label="Port" htmlFor="port" hint="Usually 587, or 465 with TLS." changed={changed('smtp', 'port')} problem={problems.port}><input id="port" type="number" min="1" max="65535" value={smtp.port} onChange={(event) => set('smtp', { port: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
+                          <Setting label="TLS from the start" hint="On for port 465. Port 587 switches to TLS by itself." changed={changed('smtp', 'secure')}><Switch label="TLS from the start" checked={smtp.secure} onChange={(value) => set('smtp', { secure: value })} /></Setting>
+                        </>
+                      )}
+                      <Setting label="Account" htmlFor="mail-user" hint="Emails come from this address." changed={changed('smtp', 'user')} problem={problems.user}><input id="mail-user" autoComplete="off" value={smtp.user} onChange={(event) => set('smtp', { user: event.target.value })} placeholder="alerts@example.com" className={`${FIELD} sm:w-72`} /></Setting>
+                      <Setting label="Password" htmlFor="mail-password" hint={smtp.passwordSet ? 'One is stored. It is never shown, but you can replace it.' : 'Gmail needs an app password here.'} changed={changed('smtp', 'password')} problem={problems.password}><input id="mail-password" type="password" autoComplete="new-password" value={smtp.password} onChange={(event) => set('smtp', { password: event.target.value })} placeholder={smtp.passwordSet ? 'Leave empty to keep it' : ''} className={`${FIELD} sm:w-72`} /></Setting>
                     </>
                   )}
-                  
+                </Section>
+
+                <Section id="scans" title="Scans" text="What Device discovery starts with.">
+                  <Setting label="Network range" htmlFor="range" hint={size ? `${size.toLocaleString('en-US')} ${size === 1 ? 'address' : 'addresses'} in every scan` : 'A range such as 192.168.1.0/24'} changed={changed('scan', 'targetRange')} problem={problems.targetRange}><input id="range" value={scan.targetRange} onChange={(event) => set('scan', { targetRange: event.target.value })} className={`${FIELD} font-mono sm:w-72`} /></Setting>
+                  <Setting label="Kind of scan" htmlFor="kind" changed={changed('scan', 'defaultScanType')}><select id="kind" value={scan.defaultScanType} onChange={(event) => set('scan', { defaultScanType: event.target.value })} className={`${FIELD} sm:w-72`}>{Object.entries(DEFAULT_SCANS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Setting>
+                  <Setting label="Timeout in seconds" htmlFor="timeout" hint="Stored only. Scans do not use it yet." changed={changed('scan', 'timeout')} problem={problems.timeout}><input id="timeout" type="number" min="1" value={scan.timeout} onChange={(event) => set('scan', { timeout: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
+                  <Setting label="Scans at the same time" htmlFor="parallel" hint="Stored only. Scans do not use it yet." changed={changed('scan', 'maxConcurrentScans')} problem={problems.maxConcurrentScans}><input id="parallel" type="number" min="1" value={scan.maxConcurrentScans} onChange={(event) => set('scan', { maxConcurrentScans: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
+                </Section>
+
+                <Section id="system" title="System">
+                  <Setting label="System name" htmlFor="system-name" hint="Stored only. The app does not show it yet." changed={changed('general', 'systemName')}><input id="system-name" value={general.systemName} onChange={(event) => set('general', { systemName: event.target.value })} className={`${FIELD} sm:w-72`} /></Setting>
+                  <Setting label="Organization" htmlFor="organization" hint="Stored only. The app does not show it yet." changed={changed('general', 'organizationName')}><input id="organization" value={general.organizationName} onChange={(event) => set('general', { organizationName: event.target.value })} className={`${FIELD} sm:w-72`} /></Setting>
+                  <Setting label="Keep scans for" htmlFor="retention" hint="Older scans are deleted by themselves, for everyone." changed={changed('retention', 'scanHistoryDays')}><select id="retention" value={retention.scanHistoryDays} onChange={(event) => set('retention', { scanHistoryDays: Number(event.target.value) })} className={`${FIELD} sm:w-72`}>{[[0, 'Forever'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [365, '1 year']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Setting>
+                </Section>
+              </>
+            )}
+
+            {canData && (
+              <Section id="data" title="Data">
+                <Setting label="Download a backup" hint="People, devices, scans, findings and policies in one file. It holds password hashes, so store it somewhere private."><button type="button" disabled={Boolean(working)} onClick={download} className={SECONDARY}>{working === 'export' ? 'Preparing…' : 'Download'}</button></Setting>
+                <Setting label="Restore a backup" hint="Replaces everything here with what is in the file."><input ref={file} type="file" accept=".json" aria-label="Backup file" onChange={readBackup} className="hidden" /><button type="button" disabled={Boolean(working)} onClick={() => file.current.click()} className={SECONDARY}>Choose a file</button></Setting>
+                <Setting label="Delete all network data" hint="Devices, scans, findings and policies. Accounts, reports and settings stay."><button type="button" disabled={Boolean(working)} onClick={() => setWiping(true)} className={DANGER}>Delete all</button></Setting>
+              </Section>
+            )}
+
+            {dirty > 0 && (
+              <div role="region" aria-label="Unsaved changes" className="sticky bottom-4 z-20 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900 py-3 pl-5 pr-3 text-white shadow-lg animate-fade-in dark:border dark:border-slate-600 dark:bg-slate-800">
+                <p className="text-sm">{dirty} {dirty === 1 ? 'change' : 'changes'} not saved</p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={saving} onClick={() => { setForm(saved); setProblems({}); }} className="min-h-10 rounded-lg px-4 text-sm font-medium text-white transition-colors hover:bg-slate-700 focus-visible:outline-white disabled:opacity-50">Undo</button>
+                  <button type="submit" disabled={saving} className={`${PRIMARY} focus-visible:outline-white`}>{saving ? 'Saving…' : 'Save'}</button>
                 </div>
               </div>
             )}
-
-            {/* --- TAB CONTENT: DATA MANAGEMENT --- */}
-            {activeTab === 'data' && (
-              <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <h2 className="text-2xl font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-8">
-                  <span className="material-symbols-outlined text-primary text-[28px]">database</span>
-                  Data management
-                </h2>
-
-                <div className="flex flex-col gap-10 max-w-2xl">
-                  
-                  {/* Backup and Restore */}
-                  <section className="space-y-4">
-                    <SectionLabel>Backup & restore</SectionLabel>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
-                      <button
-                        onClick={handleExportData}
-                        disabled={isExporting || isImporting}
-                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm hover:border-primary dark:hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
-                      >
-                        <div className="w-11 h-11 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
-                          <span className="material-symbols-outlined text-2xl transition-transform">
-                            {isExporting ? 'hourglass_empty' : 'cloud_download'}
-                          </span>
-                        </div>
-                        <div className="text-left">
-                          <h4 className="font-semibold text-slate-800 dark:text-slate-100">{isExporting ? 'Exporting...' : 'Export Snapshot'}</h4>
-                          <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">Download a complete JSON replica of all devices, scans, and users.</p>
-                        </div>
-                      </button>
-
-                      <input type="file" accept=".json" ref={fileInputRef} onChange={handleImportData} className="hidden" />
-                      
-                      <button
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={isExporting || isImporting}
-                        className="flex flex-col items-start gap-4 p-6 bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 rounded-xl shadow-sm hover:border-primary dark:hover:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed group relative overflow-hidden"
-                      >
-                        <div className="w-11 h-11 bg-primary/10 rounded-xl flex items-center justify-center text-primary shrink-0">
-                          <span className="material-symbols-outlined text-2xl transition-transform">
-                            {isImporting ? 'hourglass_empty' : 'cloud_upload'}
-                          </span>
-                        </div>
-                        <div className="text-left">
-                          <h4 className="font-semibold text-slate-800 dark:text-slate-100">{isImporting ? 'Importing...' : 'Restore from File'}</h4>
-                          <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">Upload a JSON backup to overwrite and restore the entire system.</p>
-                        </div>
-                      </button>
-
-                    </div>
-                  </section>
-
-                  {/* Danger Zone */}
-                  <section className="space-y-4">
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-xs font-medium text-red-500 shrink-0 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-sm">warning</span>
-                        Danger zone
-                      </h2>
-                      <div className="h-px flex-1 bg-red-200 dark:bg-red-900/40" />
-                    </div>
-
-                    <div className="p-6 bg-red-50/50 dark:bg-red-900/10 border border-red-200 dark:border-red-900/30 rounded-xl flex flex-col md:flex-row items-center justify-between gap-6">
-                      <div>
-                        <h4 className="font-semibold text-red-700 dark:text-red-400">Wipe all system data</h4>
-                        <p className="text-xs text-red-600/70 dark:text-red-400/70 mt-1 max-w-sm">
-                          Permanently delete all discovered devices, past scans, policies, and vulnerabilities. This cannot be undone. User accounts will remain intact.
-                        </p>
-                      </div>
-                      
-                      {isAdmin ? (
-                        <button
-                          onClick={handleClearDatabase}
-                          className="flex-shrink-0 inline-flex items-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 transition-colors shadow-sm whitespace-nowrap"
-                        >
-                          Clear database now
-                        </button>
-                      ) : (
-                        <div className="flex-shrink-0 inline-flex flex-col items-center">
-                          <button disabled className="inline-flex items-center rounded-lg bg-slate-200 dark:bg-slate-800 px-4 py-2 text-sm font-medium text-slate-500 dark:text-slate-500 cursor-not-allowed whitespace-nowrap">
-                            Admin only
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </section>
-
-                </div>
-              </div>
-            )}
-          </div>
+          </form>
         </div>
-      </div>
+      )}
+
+      {backup && (
+        <ConfirmDialog title="Replace everything with this backup?" confirmLabel="Replace everything" busyLabel="Restoring…" busy={working === 'import'} onConfirm={restore} onClose={() => setBackup(null)}>
+          <p><span className="break-all font-medium text-slate-900 dark:text-white">{backup.name}</span> holds {backup.counts}. All current data is deleted first, accounts included.</p>
+          {backup.noUsers && <p className="mt-2 font-medium text-red-700 dark:text-red-400">This file has no accounts in it, so nobody would be able to sign in afterwards.</p>}
+        </ConfirmDialog>
+      )}
+      {wiping && (
+        <Dialog title="Delete all network data?" busy={working === 'wipe'} onClose={() => { setWiping(false); setTyped(''); }}>
+          <form onSubmit={(event) => { event.preventDefault(); if (typed.trim().toLowerCase() === 'delete') wipe(); }}>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Every device, scan, finding and policy is removed for everyone. This cannot be undone.</p>
+            <label className="mt-4 block text-sm font-medium text-slate-900 dark:text-white">Type delete to confirm<input data-autofocus value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" className={`${FIELD} mt-1.5`} /></label>
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" disabled={working === 'wipe'} onClick={() => { setWiping(false); setTyped(''); }} className={SECONDARY}>Cancel</button>
+              <button type="submit" disabled={working === 'wipe' || typed.trim().toLowerCase() !== 'delete'} className="inline-flex min-h-10 items-center rounded-lg bg-red-600 px-4 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">{working === 'wipe' ? 'Deleting…' : 'Delete all'}</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 };

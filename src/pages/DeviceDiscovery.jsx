@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_SCANS } from '../utils/scanKinds';
 import { useLocation, useNavigate } from 'react-router-dom';
 import AddressField from '../components/discovery/AddressField';
 import MissingToolsNotice from '../components/scans/MissingToolsNotice';
@@ -181,13 +182,15 @@ const DeviceDiscovery = () => {
     return () => clearInterval(poll.current);
   }, [load, follow]);
 
-  // The range set in Settings wins, so a change there shows up here.
+  // The range and scan type set in Settings win, so a change there shows up here.
   useEffect(() => {
     fetch(`${API}/system/config`)
       .then((res) => (res.ok ? res.json() : null))
       .then((config) => {
         if (!config?.scanPreferences?.targetRange) return;
         setIpRange(config.scanPreferences.targetRange);
+        const preferred = DEFAULT_SCANS[config.scanPreferences.defaultScanType];
+        if (preferred) setScanType(preferred);
         localStorage.setItem('scanPreferences', JSON.stringify(config.scanPreferences));
       })
       .catch(() => {});
