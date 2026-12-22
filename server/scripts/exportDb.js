@@ -1,40 +1,18 @@
-require('dotenv').config();
-const mongoose = require('mongoose');
+// npm run db:export: saves this database to backup.json in the project folder.
+// The file holds real addresses and password hashes, so git ignores it.
+require('dotenv').config({ quiet: true });
 const fs = require('fs');
-const path = require('path');
+const mongoose = require('mongoose');
+const { BACKUP, COLLECTIONS, MONGO_URI } = require('./backup');
 
-const User = require('../models/User');
-const Device = require('../models/Device');
-const Scan = require('../models/Scan');
-const Vulnerability = require('../models/Vulnerability');
-const Policy = require('../models/Policy');
-
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/cyberguard';
-
-const exportDatabase = async () => {
-  try {
-    await mongoose.connect(MONGO_URI);
-    console.log('Connected to MongoDB. Exporting data...');
-
-    const data = {
-      users: await User.find({}),
-      devices: await Device.find({}),
-      scans: await Scan.find({}),
-      vulnerabilities: await Vulnerability.find({}),
-      policies: await Policy.find({})
-    };
-
-    const filePath = path.join(__dirname, 'seed-data.json');
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-
-    console.log(`✅ Database successfully exported to: ${filePath}`);
-    console.log('You can now commit this file to Git so others have the exact same data!');
-  } catch (error) {
-    console.error('Error exporting database:', error);
-  } finally {
-    await mongoose.disconnect();
-    process.exit(0);
-  }
+const run = async () => {
+  await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 });
+  const data = {};
+  for (const [name, Model] of Object.entries(COLLECTIONS)) data[name] = await Model.find({}).lean();
+  fs.writeFileSync(BACKUP, JSON.stringify(data, null, 2), { mode: 0o600 });
+  console.log(`Saved to ${BACKUP}. Keep it private: it holds password hashes and your network's addresses.`);
 };
 
-exportDatabase();
+run()
+  .catch((error) => { console.error('The export failed:', error.message); process.exitCode = 1; })
+  .finally(() => mongoose.disconnect());

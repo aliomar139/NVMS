@@ -1,27 +1,33 @@
-# CyberGuard Dashboard
+<div align="center">
+  <img src="public/favicon.svg" alt="" width="56" height="56">
+  <h1>NVMS CyberGuard</h1>
+  <p>Know what is on your network and what to fix first.</p>
+</div>
 
-## Run locally
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/product/overview-wide-dark.webp">
+  <img src="public/product/overview-wide-light.webp" alt="Overview with a risk score, a map of 33 devices on four networks and details of the most exposed device">
+</picture>
+
+NVMS (Network Vulnerability Monitoring System) is a web dashboard you run on your own computer. It finds the devices on your network with Nmap, checks their open ports with Nuclei, OWASP ZAP and ffuf, and lists what is wrong with the worst problem at the top. Results stay in your own MongoDB database.
+
+> [!WARNING]
+> Scan only networks and devices you own or have clear permission to test. In many countries anything else is against the law.
+
+## Try it with sample data
+
+You need [Node.js](https://nodejs.org) 18 or newer and [MongoDB](https://www.mongodb.com/try/download/community) running on your computer. The scanners are not needed for this.
+
 ```bash
+git clone https://github.com/aliomar139/NVMS.git
+cd NVMS
 npm install
-npm run setup   # creates your own .env with generated secrets
+npm run setup   # creates your own .env with freshly generated secrets
+npm run demo    # loads a sample office network into an empty database
 npm start
 ```
 
-You need Node.js and a local MongoDB. The scanners (Nmap, ffuf, Nuclei, OWASP ZAP)
-are only needed for the scans that use them. See the [Windows](docs/INSTALL-WINDOWS.md)
-and [macOS](docs/INSTALL-MACOS.md) install guides.
-
-### Keys and configuration
-No keys are shipped with this repo. Your `.env` stays on your machine and is ignored by git.
-
-| Setting | Do I need to do anything? |
-| --- | --- |
-| `JWT_SECRET` | No, `npm run setup` generates it. |
-| `ZAP_API_KEY` | No, `npm run setup` generates it and the app passes it to ZAP. If you start ZAP yourself, copy the key from ZAP's API options instead. |
-| `SMTP_USER`, `SMTP_PASS` | Optional. Without them, signup codes and notifications are printed in the server console. To send real email, use your own Gmail address and an [app password](https://myaccount.google.com/apppasswords). |
-
-### Demo accounts
-`npm run db:import` loads sample data. **It replaces the existing data in the database.**
+Open http://localhost:3000 and sign in:
 
 | Role | Email | Password |
 | --- | --- | --- |
@@ -29,14 +35,89 @@ No keys are shipped with this repo. Your `.env` stays on your machine and is ign
 | Analyst | `analyst@cyberguard.com` | `analystpassword123` |
 | User | `user@cyberguard.com` | `userpassword123` |
 
-These passwords are public. Use them only for local testing.
+These passwords are public, so keep the sample accounts on your own computer. The devices are made up, but the CVEs are real. If the database already holds something, `npm run demo` stops and tells you what it found.
 
-## Lab Environment (DVWA)
-The project includes a Dockerized DVWA lab for testing.
-- **URL:** http://localhost:8580
-- **Default Port:** 8580 (Host) -> 80 (Container)
+## What it does
 
-## Notes
-- Tailwind is configured via `tailwind.config.js` + `postcss.config.js`.
-- Dark mode uses a `dark` class on `<html>` toggled by `ThemeContext`.
-- **Port Conflict Fix:** Use port 8580 for DVWA on Windows to avoid excluded port ranges (8080/8081).
+| | |
+| --- | --- |
+| ![Devices grouped by network](public/product/devices-wide-light.webp) | ![Findings on a severity scale](public/product/findings-wide-light.webp) |
+| **Devices.** Every device that answered, grouped by network, with new ones marked. | **Findings.** Everything the scanners reported on one scale, with evidence and a fix. |
+| ![One device with its open ports](public/product/device-wide-light.webp) | ![A shift report](docs/images/reports-wide-light.webp) |
+| **One device.** Its open ports, what is wrong on each, and which rule it breaks. | **Reports.** Notes for the next shift, linked to the scans behind them. |
+
+It also has port policies (say which ports must be closed and see who breaks the rule), a scan history and calendar, planned discovery scans, PDF and Excel exports, an audit log, and a light and a dark theme.
+
+## Use it on your own network
+
+1. **Install the scanners.** The scripts do it for you: see [Windows](docs/INSTALL-WINDOWS.md) or [macOS](docs/INSTALL-MACOS.md). You can also install only the ones you want.
+
+   | Scanner | Used for |
+   | --- | --- |
+   | [Nmap](https://nmap.org) | Finding devices, open ports and operating systems |
+   | [Nuclei](https://github.com/projectdiscovery/nuclei) | Known weaknesses and published CVEs |
+   | [OWASP ZAP](https://www.zaproxy.org) | Testing web applications |
+   | [ffuf](https://github.com/ffuf/ffuf) | Finding hidden web pages |
+
+2. **Create your account.** Start with an empty database, run `npm start` and sign up. Without a mail account, the sign up code is printed in the window where the server runs.
+3. **Make yourself admin.** New accounts are normal users. Run `npm run make-admin -- you@example.com`, then sign out and in again.
+4. **Scan.** Open **Devices**, enter your range (for example `192.168.1.0/24`) and start with **Quick**. Then go to **Scans** to check what you found.
+
+Some Nmap scans need administrator rights. If one comes back empty, start the app from an administrator terminal (Windows) or with `sudo` (macOS).
+
+To practice safely, the **Tools** page can start two deliberately vulnerable web apps in Docker: DVWA on port 8580 and OWASP Juice Shop on port 3001.
+
+### Who can do what
+
+| | Admin | Analyst | User |
+| --- | :---: | :---: | :---: |
+| Scan, read findings, write reports | ✓ | ✓ | ✓ |
+| See everyone's devices, scans and findings | ✓ | | |
+| Change policies, people and system settings | ✓ | | |
+
+Analysts and users see what their own scans found.
+
+## Settings and keys
+
+No keys come with this repository. `npm run setup` writes a `.env` file that stays on your computer and is ignored by git. Running it again never changes a value that is already set.
+
+| Setting | Do I need it? |
+| --- | --- |
+| `JWT_SECRET` | Yes, and it is generated for you. It signs the sessions. |
+| `ZAP_API_KEY` | Generated for you and passed to ZAP. If you start ZAP yourself, copy the key from ZAP's API options instead. |
+| `MONGO_URI` | Only if MongoDB is not on this computer at the default port. |
+| `SMTP_USER`, `SMTP_PASS` | Optional, for real emails. With Gmail, use an [app password](https://myaccount.google.com/apppasswords), not your normal one. |
+| `NMAP_PATH`, `NUCLEI_PATH`, `FFUF_PATH`, `ZAP_EXE_PATH` | Only if the app cannot find a scanner. |
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm start` | Starts the server (port 5000) and the website (port 3000) |
+| `npm run setup` | Creates `.env` and generates missing secrets |
+| `npm run demo` | Loads the sample data. Add `-- --replace` to delete existing devices, scans, findings, policies and reports first |
+| `npm run make-admin -- <email>` | Makes an account an admin |
+| `npm run db:export` | Saves the database to `backup.json`. Keep that file private |
+| `npm run db:import` | Restores `backup.json`, replacing what is in the database |
+
+## How it is built
+
+```
+src/              React 18 and Tailwind CSS
+  pages/          one file per page
+  shared/         roles and policy rules, used by the server too
+server/           Express 5 and Mongoose
+  routes/api.js   starts the scanners and stores what they report
+  models/         users, devices, scans, findings, policies, reports
+  scripts/        setup, sample data, backup
+```
+
+The server runs the scanners as separate programs, reads their output and saves it to MongoDB. The website asks for progress while a scan runs.
+
+## Good to know
+
+- It is made for one computer. The website expects the server at `http://localhost:5000`, and there is no HTTPS, so do not put it on the internet.
+- Scanners miss things and sometimes report problems that are not there. Confirm a finding before you act on it.
+- Four settings are saved but not used yet: scan timeout, number of scans at once, system name and organization.
+
+NVMS started as a group project. This is my own version, with a new interface, role based access and a simpler setup.

@@ -3,7 +3,7 @@ import { MUTED, Shot } from './parts';
 
 const SCREENS = [
   ['devices', 'Every device, by network', 'Names, addresses and risk, worst first. Nothing is drawn that was not found.', 'Devices page with devices grouped by network, each marked with its risk'],
-  ['device', 'One device, up close', 'Its open ports drawn like the back of a switch, each lit by the worst thing known about it.', 'Page of a print server with three open ports and two findings'],
+  ['device', 'One device, up close', 'Its open ports drawn like the back of a switch, each lit by the worst thing known about it.', 'Page of a file server with three open ports and its open findings'],
   ['findings', 'What is wrong, by score', 'All findings on one scale. Open one for the evidence, then mark it solved.', 'Findings page with findings placed on a severity scale and one opened beside the list'],
   ['policies', 'Your own port rules', 'Say which ports may be open. Devices that break a rule show up at the gate.', 'Policies page showing which devices push against closed ports'],
 ];

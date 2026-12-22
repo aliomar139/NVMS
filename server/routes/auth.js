@@ -167,7 +167,7 @@ router.post('/login', authLimiter, async (req, res) => {
     const user = await User.findOne({ email: email?.toLowerCase() });
 
     // No account => invalid credentials. (Initial accounts are created by the
-    // seed script: `npm run db:import` / `node server/seed.js`.) We deliberately
+    // sample data: `npm run demo`, or by signing up.) We deliberately
     // no longer auto-provision an admin on first login.
     if (!user) {
       return res.status(400).json({ error: 'Invalid credentials' });

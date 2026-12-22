@@ -47,6 +47,8 @@
     "start": "concurrently \"npm run start:backend\" \"npm run start:frontend\"",
     "start:backend": "nodemon server/index.js",
     "start:frontend": "react-scripts start",
+    "make-admin": "node server/scripts/makeAdmin.js",
+    "demo": "node server/scripts/demo.js",
     "db:export": "node server/scripts/exportDb.js",
     "db:import": "node server/scripts/importDb.js",
     "build": "react-scripts build",

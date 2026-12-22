@@ -21,7 +21,7 @@ const QUESTIONS = [
   ['What do I need to run it?', 'A computer with Node.js and MongoDB, plus the scanners you want to use. The repository has install guides for Windows and macOS.'],
   ['Which scanners does it use?', 'Nmap finds devices, ports and systems. Nuclei checks for known weaknesses. OWASP ZAP tests web applications, and ffuf looks for hidden pages.'],
   ['Where do my results go?', 'Into the MongoDB database you connect it to. CyberGuard has no cloud service of its own. If you set up a mail account, codes and alerts are sent through it.'],
-  ['Can I look around before I scan anything?', 'Yes. The project includes sample data with devices, scans and findings. Loading it replaces what is in the database, so do it before your first real scan.'],
+  ['Can I look around before I scan anything?', 'Yes. The project includes sample data with devices, scans and findings. One command loads it into an empty database.'],
   ['Will a scan disturb my network?', 'The quick scan only asks which addresses answer. Deeper scans send far more traffic and can slow down older devices, so you can plan one for a quiet hour.'],
   ['Am I allowed to scan any network?', 'No. Scan only networks and devices you own or have clear permission to test. In many countries anything else is against the law.'],
   ['I signed up but got no code. Where is it?', 'If no mail account is set up, the code is printed in the window where the server runs. Whoever runs your installation can read it there.'],
@@ -41,7 +41,7 @@ const Landing = () => (
         </div>
       </div>
       <div className="rise mt-10 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:mt-12">
-        <Shot name="overview" wide eager alt="CyberGuard overview: a risk score of 90, a map of 24 devices on five networks, and details of the most exposed device" />
+        <Shot name="overview" wide eager alt="CyberGuard overview: a risk score of 90, a map of 33 devices on four networks, and details of the most exposed device" />
       </div>
       <p className={`caption-2 mt-4 ${MUTED}`}>The real app with sample data. Scans run on Nmap, Nuclei, OWASP ZAP and ffuf, on your own computer.</p>
     </section>

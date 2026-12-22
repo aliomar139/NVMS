@@ -22,7 +22,7 @@ const Finding = ({ finding, onStatus, showDevice }) => {
         <span className="min-w-0 flex-1">
           <span className={`block text-sm font-medium ${active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400 line-through'}`}>{finding.title || finding.cve_id || 'Untitled finding'}</span>
           <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
-            {active ? levelName(level) : 'Solved'}{showDevice && finding.device_id?.ip_address ? <> on <span className="font-mono">{finding.device_id.ip_address}</span></> : ''}{finding.cvss_score ? `, CVSS ${finding.cvss_score}` : ''}{finding.port ? <>, port <span className="font-mono">{finding.port}</span></> : ''}{finding.cve_id ? <>, <span className="font-mono">{finding.cve_id}</span></> : ''}
+            {active ? levelName(level) : 'Solved'}{showDevice && finding.device_id?.ip_address ? <> on <span className="font-mono">{finding.device_id.ip_address}</span></> : ''}{finding.cvss_score ? `, CVSS ${finding.cvss_score}` : ''}{finding.port ? <>, port <span className="font-mono">{finding.port}</span></> : ''}{finding.cve_id && finding.cve_id !== 'N/A' ? <>, <span className="font-mono">{finding.cve_id}</span></> : ''}
           </span>
         </span>
         <span className="material-symbols-outlined text-[18px] text-slate-500 dark:text-slate-400">{open ? 'expand_less' : 'expand_more'}</span>

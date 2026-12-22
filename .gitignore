@@ -10,3 +10,6 @@ docs/
 .env
 .env.*
 !.env.example
+
+# Written by npm run db:export: real addresses and password hashes
+/backup.json
