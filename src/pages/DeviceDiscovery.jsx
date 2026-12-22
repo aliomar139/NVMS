@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_SCANS } from '../utils/scanKinds';
 import { useLocation, useNavigate } from 'react-router-dom';
 import NetworkGroups from '../components/discovery/NetworkGroups';
+import ScanBar from '../components/discovery/ScanBar';
 import MissingToolsNotice from '../components/scans/MissingToolsNotice';
 import BackLink from '../components/ui/BackLink';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
@@ -12,7 +13,7 @@ import ViewSwitch, { useView } from '../components/ui/ViewSwitch';
 import Pager from '../components/ui/Pager';
 import SeverityMark from '../components/ui/SeverityMark';
 import { Skeleton } from '../components/ui/Skeleton';
-import { DANGER, FIELD, ICON_BUTTON, PRIMARY, SURFACE } from '../components/ui/controls';
+import { DANGER, FIELD, ICON_BUTTON, SURFACE } from '../components/ui/controls';
 import { useScan } from '../context/ScanContext';
 import { useToast } from '../context/ToastContext';
 import { deviceTypeFromOs } from '../utils/deviceType';
@@ -318,83 +319,44 @@ const DeviceDiscovery = () => {
   return (
     <div className="space-y-6 animate-fade-in">
       <BackLink />
-      <PageHeader title="Devices" description={lead}>
-        <ViewSwitch label="View" value={view} onChange={setView} options={[['map', 'Networks and scan'], ['list', 'List', loadState === 'ready' ? devices.length : null]]} />
-      </PageHeader>
-      {view === 'map' && <MissingToolsNotice requires={['nmap']} />}
+      <PageHeader title="Devices" description={lead} />
+      <MissingToolsNotice requires={['nmap']} />
+      <ScanBar
+        choices={SCAN_CHOICES} scanType={scanType} onScanType={setScanType}
+        range={ipRange} onRange={(value) => { setIpRange(value); setError(''); }} rangeRef={targetField} size={target ? target.end - target.start + 1 : null}
+        when={scheduledTime} onWhen={setScheduledTime} starting={starting}
+        error={error || (scan?.status === 'Failed' ? scan.error_message || 'The last scan failed.' : '')}
+        lastDone={lastDone} running={running} progress={progress} onStart={start} onCancel={cancel}
+      />
+      <ViewSwitch label="View" value={view} onChange={setView} options={[['map', 'By network'], ['list', 'List', loadState === 'ready' ? devices.length : null]]} />
 
-      {view === 'map' && <section className={`${SURFACE} grid overflow-clip xl:grid-cols-[minmax(0,1fr)_21rem]`}>
-        <div className="min-w-0 p-4 sm:p-6">
-          {subnets.length > 1 && (
-            <div className="mb-5">
-              {subnets.length > 6 ? (
-                <select aria-label="Network shown" value={current || ''} onChange={(event) => setViewed(event.target.value || null)} className={`${FIELD} !w-auto pr-10`}>
-                  <option value="">All networks ({devices.length})</option>
-                  {subnets.map(([subnet, count]) => <option key={subnet} value={subnet}>{subnet}/24 ({count})</option>)}
-                </select>
-              ) : (
-                <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Network shown">
-                  {[[null, devices.length], ...subnets].map(([subnet, count]) => (
-                    <button key={subnet || 'all'} type="button" aria-pressed={subnet === current} onClick={() => setViewed(subnet)} className={`flex min-h-10 items-center gap-2 border-b-2 text-sm transition-colors ${subnet ? 'font-mono' : ''} ${subnet === current ? 'border-primary font-medium text-slate-900 dark:text-white' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}>
-                      {subnet ? subnet.replace(/\.0$/, '') : 'All'}<span className="text-xs font-normal text-slate-500 dark:text-slate-400">{count}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          {loadState === 'loading' ? <Skeleton className="h-[430px] sm:h-[510px]" /> : loadState === 'error' ? (
-            <EmptyState icon="sync_problem" title="Devices could not be loaded" description="Check that the backend is running, then try again." actionLabel="Try again" onAction={() => { setLoadState('loading'); load(); }} />
-          ) : !devices.length ? (
-            <EmptyState icon="travel_explore" title={running ? 'Looking for devices' : 'No devices discovered yet'} description={running ? 'They appear here when the scan finishes.' : 'Enter your network range and start a discovery. What answers will be listed here.'} />
-          ) : (
-            <NetworkGroups networks={current ? [current] : subnets.map(([subnet]) => subnet)} devicesOf={devicesOf} single={Boolean(current)} scanRange={scanRange} onOpen={open} onShow={setViewed} onAim={aim} />
-          )}
-        </div>
-
-        <div className="flex flex-col border-t border-slate-200 dark:border-slate-800 xl:border-l xl:border-t-0">
-          {running ? (
-            <div className="p-5 sm:p-6" role="status">
-              <p className="text-sm text-slate-500 dark:text-slate-400">Scanning now</p>
-              <p className="mt-1 break-all font-mono text-lg font-medium text-slate-900 dark:text-white">{running.target}</p>
-              <p className="mt-5 text-5xl font-medium tracking-tight tabular-nums text-slate-900 dark:text-white">{Math.round(progress)}<span className="text-2xl text-slate-500 dark:text-slate-400">%</span></p>
-              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full origin-left rounded-full bg-primary transition-transform duration-1000" style={{ transform: `scaleX(${progress / 100})` }} /></div>
-              <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{running.scan_type}, started {timeAgo(running.started_at).toLowerCase()}. You can leave this page, it keeps going.</p>
-              <button type="button" onClick={cancel} className={`${DANGER} mt-5 w-full`}>Cancel active scan</button>
-            </div>
-          ) : (
-            <form onSubmit={start} className="p-5 sm:p-6">
-              <label htmlFor="target" className="block text-sm font-medium text-slate-700 dark:text-slate-200">Addresses to scan</label>
-              <input id="target" ref={targetField} required value={ipRange} onChange={(event) => { setIpRange(event.target.value); setError(''); }} placeholder="192.168.1.0/24" spellCheck="false" autoComplete="off" className={`${FIELD} mt-1.5 font-mono`} />
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{target ? `${(target.end - target.start + 1).toLocaleString('en-US')} ${target.end === target.start ? 'address' : 'addresses'}` : 'A range like 192.168.1.0/24, one address, or a host name'}</p>
-              <fieldset className="mt-5">
-                <legend className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">How hard to look</legend>
-                {SCAN_CHOICES.map(([value, label, hint]) => (
-                  <label key={value} className={`-mx-2 flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 transition-colors ${scanType === value ? 'bg-primary/5 dark:bg-primary/15' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}>
-                    <input type="radio" name="scan-type" value={value} checked={scanType === value} onChange={() => setScanType(value)} className="mt-0.5 border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-900 text-[#0b6bd0] focus:ring-primary/30" />
-                    <span className="text-sm leading-5"><span className="font-medium text-slate-900 dark:text-white">{label}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{hint}</span></span>
-                  </label>
+      {view === 'map' && <section className={`${SURFACE} p-4 sm:p-6`}>
+        {subnets.length > 1 && (
+          <div className="mb-5">
+            {subnets.length > 6 ? (
+              <select aria-label="Network shown" value={current || ''} onChange={(event) => setViewed(event.target.value || null)} className={`${FIELD} !w-auto pr-10`}>
+                <option value="">All networks ({devices.length})</option>
+                {subnets.map(([subnet, count]) => <option key={subnet} value={subnet}>{subnet}/24 ({count})</option>)}
+              </select>
+            ) : (
+              <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Network shown">
+                {[[null, devices.length], ...subnets].map(([subnet, count]) => (
+                  <button key={subnet || 'all'} type="button" aria-pressed={subnet === current} onClick={() => setViewed(subnet)} className={`flex min-h-10 items-center gap-2 border-b-2 text-sm transition-colors ${subnet ? 'font-mono' : ''} ${subnet === current ? 'border-primary font-medium text-slate-900 dark:text-white' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}>
+                    {subnet ? subnet.replace(/\.0$/, '') : 'All'}<span className="text-xs font-normal text-slate-500 dark:text-slate-400">{count}</span>
+                  </button>
                 ))}
-              </fieldset>
-              {scanType === 'Scheduled Scan' && (
-                <div className="mt-3">
-                  <label htmlFor="when" className="block text-sm font-medium text-slate-700 dark:text-slate-200">Date and time</label>
-                  <input id="when" type="datetime-local" value={scheduledTime} onChange={(event) => setScheduledTime(event.target.value)} className={`${FIELD} mt-1.5`} />
-                </div>
-              )}
-              {(error || scan?.status === 'Failed') && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-400">{error || scan.error_message || 'The last scan failed.'}</p>}
-              <button type="submit" disabled={starting} className={`${PRIMARY} mt-5 w-full`}>{starting ? 'Starting…' : scanType === 'Scheduled Scan' ? 'Schedule scan' : 'Start discovery'}</button>
-              <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{lastDone ? `Last finished ${timeAgo(lastDone.ended_at).toLowerCase()}, on ${lastDone.target}` : 'No scan has finished yet'}</p>
-            </form>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
+        {loadState === 'loading' ? <Skeleton className="h-[430px] sm:h-[510px]" /> : loadState === 'error' ? (
+          <EmptyState icon="sync_problem" title="Devices could not be loaded" description="Check that the backend is running, then try again." actionLabel="Try again" onAction={() => { setLoadState('loading'); load(); }} />
+        ) : !devices.length ? (
+          <EmptyState icon="travel_explore" title={running ? 'Looking for devices' : 'No devices discovered yet'} description={running ? 'They appear here when the scan finishes.' : 'Enter your network range and start a discovery. What answers will be listed here.'} />
+        ) : (
+          <NetworkGroups networks={current ? [current] : subnets.map(([subnet]) => subnet)} devicesOf={devicesOf} single={Boolean(current)} scanRange={scanRange} onOpen={open} onShow={setViewed} onAim={aim} />
+        )}
       </section>}
-
-      {view === 'list' && running && (
-        <button type="button" onClick={() => setView('map')} className={`${SURFACE} flex min-h-12 w-full items-center gap-3 px-5 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60`}>
-          <span className="font-medium text-primary tabular-nums">{Math.round(progress)}%</span>Scanning <span className="font-mono">{running.target}</span><span className="ml-auto font-medium text-primary">Watch</span>
-        </button>
-      )}
 
       {view === 'list' && <section className={SURFACE}>
         <header className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">

@@ -4,7 +4,7 @@ import { ipToInt } from '../../utils/ipRange';
 import { levelName, severityRank } from '../../utils/risk';
 
 // Devices per network while several networks are shown.
-const preview = () => (window.innerWidth < 640 ? 3 : 9);
+const preview = () => (window.innerWidth < 640 ? 3 : 8);
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -48,7 +48,7 @@ const NetworkGroups = ({ networks, devicesOf, single, scanRange, onOpen, onShow,
             {scanning ? <span className="text-xs font-medium text-primary dark:text-[#75b4ff]">Scanning</span>
               : !scanRange && <button type="button" onClick={() => onAim(`${subnet}/24`)} aria-label={`Scan ${subnet}/24 again`} className="min-h-8 rounded-md px-2 text-xs font-medium text-primary hover:bg-primary/5 dark:text-[#75b4ff] dark:hover:bg-primary/15">Scan again</button>}
           </div>
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {shown.map((device) => <DeviceTile key={device.id} device={device} onOpen={onOpen} />)}
           </ul>
           {all.length > shown.length && (
