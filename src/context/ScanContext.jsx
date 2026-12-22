@@ -25,6 +25,7 @@ export const ScanProvider = ({ children }) => {
   const notifiedScansRef = useRef(new Set());
 
   const fetchActiveScans = async () => {
+    if (!localStorage.getItem('token')) return; // public pages have no session
     try {
       const res = await fetch('http://localhost:5000/api/data/scans');
       if (!res.ok) return;

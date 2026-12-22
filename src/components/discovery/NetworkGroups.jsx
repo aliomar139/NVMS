@@ -21,8 +21,8 @@ const DeviceTile = ({ device, onOpen }) => (
         </span>
         <span className="mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400">
           {device.isNew && <span className="font-medium text-primary dark:text-[#75b4ff]">New </span>}
+          {!device.online && 'Offline. '}
           {device.findings ? `${levelName(device.risk)} risk, ${plural(device.findings, 'finding')}` : 'No open findings'}
-          {!device.online && ', offline'}
         </span>
       </span>
     </button>

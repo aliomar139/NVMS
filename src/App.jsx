@@ -14,6 +14,9 @@ const UserManagement = lazy(() => import('./pages/UserManagement'));
 const ScanConfiguration = lazy(() => import('./pages/ScanConfiguration'));
 const ShiftReports = lazy(() => import('./pages/ShiftReports'));
 const ShiftReportsHistory = lazy(() => import('./pages/ShiftReportsHistory'));
+const Landing = lazy(() => import('./pages/Landing'));
+const Legal = lazy(() => import('./pages/Legal'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 const Login = lazy(() => import('./pages/Login'));
 const DeviceDiscovery = lazy(() => import('./pages/DeviceDiscovery'));
 const DeviceDetails = lazy(() => import('./pages/DeviceDetails'));
@@ -34,6 +37,9 @@ const LazyPage = ({ children }) => (
     {children}
   </Suspense>
 );
+
+// No app skeleton here: it would flash a dashboard at visitors.
+const PublicPage = ({ children }) => <Suspense fallback={null}>{children}</Suspense>;
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token');
@@ -74,7 +80,9 @@ function App() {
           <ScanProvider>
             <Router>
               <Routes>
-                {/* ... routes ... */}
+                <Route path="/" element={<PublicOnlyRoute><PublicPage><Landing /></PublicPage></PublicOnlyRoute>} />
+                <Route path="/privacy" element={<PublicPage><Legal page="privacy" /></PublicPage>} />
+                <Route path="/terms" element={<PublicPage><Legal page="terms" /></PublicPage>} />
                 <Route path="/login" element={
                   <PublicOnlyRoute>
                     <LazyPage>
@@ -83,14 +91,13 @@ function App() {
                   </PublicOnlyRoute>
                 } />
 
-                <Route path="/" element={
+                <Route element={
                   <ProtectedRoute>
                     <EnvironmentReadyRoute>
                       <Layout />
                     </EnvironmentReadyRoute>
                   </ProtectedRoute>
                 }>
-                  <Route index element={<Navigate to="/dashboard" replace />} />
                   <Route path="dashboard" element={<LazyPage><Dashboard /></LazyPage>} />
                   <Route path="discovery" element={<LazyPage><DeviceDiscovery /></LazyPage>} />
                   <Route path="discovery/:id" element={<LazyPage><DeviceDetails /></LazyPage>} />
@@ -116,7 +123,7 @@ function App() {
                   <Route path="account" element={<LazyPage><Account /></LazyPage>} />
                 </Route>
 
-                <Route path="*" element={<Navigate to="/login" replace />} />
+                <Route path="*" element={<PublicPage><NotFound /></PublicPage>} />
               </Routes>
             </Router>
           </ScanProvider>

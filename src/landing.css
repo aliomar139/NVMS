@@ -1,0 +1,43 @@
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/geist-mono/wght.css';
+
+/* Public pages only. Named text styles, so no size or weight is set loose. */
+.landing { font-family: 'Geist Variable', sans-serif; }
+.landing .mono { font-family: 'Geist Mono Variable', ui-monospace, monospace; }
+.landing :is(h1, h2, h3, .tagline) { text-wrap: balance; }
+.landing p { text-wrap: pretty; }
+
+.landing .heading-1 { @apply text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl; }
+.landing .heading-2 { @apply text-3xl font-semibold tracking-tight lg:text-5xl; }
+.landing .heading-3 { @apply text-3xl font-semibold tracking-tight sm:text-4xl; }
+.landing .heading-6 { @apply text-xl font-semibold; }
+.landing .title-2 { @apply text-lg font-medium; }
+.landing .title-3 { @apply text-base font-medium; }
+.landing .body-3 { @apply text-base font-normal; }
+.landing .body-6 { @apply text-sm font-normal; }
+.landing .button-md { @apply text-base font-semibold; }
+.landing .button-sm { @apply text-sm font-semibold; }
+.landing .caption-2 { @apply text-sm font-normal; }
+
+.landing .ink {
+  color: transparent;
+  background: linear-gradient(90deg, rgb(var(--neutral-900)), rgb(var(--neutral-600)));
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.dark .landing .ink { background-image: linear-gradient(90deg, #fff, rgb(var(--neutral-400))); }
+
+.landing .reveal { opacity: 0; transform: translateY(32px); transition: opacity 700ms cubic-bezier(0.22, 1, 0.36, 1), transform 700ms cubic-bezier(0.22, 1, 0.36, 1); }
+.landing .reveal.seen { opacity: 1; transform: none; }
+.landing .word { opacity: 0.3; transition: opacity 500ms cubic-bezier(0.22, 1, 0.36, 1); }
+.landing .word.lit { opacity: 1; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+.landing .rise { animation: rise 500ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .landing .reveal { transform: none; }
+  .landing .word { opacity: 1; }
+}
+.landing .tagline { @apply text-3xl font-semibold tracking-tight sm:text-5xl lg:text-6xl; }
+.landing summary > span { text-wrap: balance; }
