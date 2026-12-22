@@ -1,219 +1,196 @@
-import React, { useState, useEffect } from 'react';
-import ScanTypeSelector from '../components/scans/ScanTypeSelector';
-import TargetSelection from '../components/scans/TargetSelection';
-import ScanSummary from '../components/scans/ScanSummary';
-import OngoingActivity from '../components/scans/OngoingActivity';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import LaunchConsole from '../components/scans/LaunchConsole';
 import MissingToolsNotice from '../components/scans/MissingToolsNotice';
-import SectionLabel from '../components/ui/SectionLabel';
+import ScanResult from '../components/scans/ScanResult';
+import { EnginePicker, ProfilePicker, Step, TargetPicker } from '../components/scans/ScanSteps';
+import PageHeader from '../components/ui/PageHeader';
+import { useScan } from '../context/ScanContext';
+import { DEFAULT_PROFILE, ENGINES, profileOf, targetsOf } from '../utils/scanProfiles';
 
-const normalizeId = (value) => {
-  if (!value) return null;
-  if (typeof value === 'string') return value;
-  if (value._id) return String(value._id);
-  if (value.id) return String(value.id);
-  return String(value);
+const API = 'http://localhost:5000/api/data';
+const POLL_MS = 2000;
+const idOf = (value) => (value ? String(value._id || value.id || value) : null);
+const saved = (key, allowed, fallback) => {
+  const value = localStorage.getItem(key);
+  return allowed(value) ? value : fallback;
 };
 
-const mapScanDevice = (device) => {
-  if (!device || typeof device !== 'object') return null;
-  const id = normalizeId(device);
-  if (!id) return null;
-  const openPorts = device.open_ports || [];
+const readDevice = (device) => {
+  if (!device || typeof device !== 'object' || !device.ip_address) return null;
   return {
-    id,
-    name: (device.hostname && device.hostname !== 'Unknown') ? device.hostname : (device.ip_address || 'Unknown'),
-    ip: device.ip_address || '',
-    os: device.operating_system || 'Unknown',
+    id: idOf(device),
+    ip: device.ip_address,
+    name: device.hostname && device.hostname !== 'Unknown' ? device.hostname : device.ip_address,
+    os: device.operating_system || '',
     status: device.status || 'Unknown',
-    openPorts: openPorts.map(p => typeof p === 'object' ? p.port : p).filter(Boolean),
-    openPortsCount: openPorts.length,
-    fromDb: true
+    ports: (device.open_ports || []).map((entry) => (typeof entry === 'object' ? { port: Number(entry.port), service: entry.service || '' } : { port: Number(entry), service: '' })).filter(({ port }) => port),
   };
 };
 
 const ScanConfiguration = () => {
-  const [scanType, setScanType] = useState(localStorage.getItem('vscan_type') || 'quick');
-  const [intensity] = useState(localStorage.getItem('vscan_intensity') || 'standard');
-  const [engine, setEngine] = useState(localStorage.getItem('vscan_engine') || 'nuclei');
-  // Which lab app the ffuf-only Content Discovery scan targets ('dvwa' | 'juice').
-  const [ffufTarget, setFfufTarget] = useState(localStorage.getItem('vscan_ffuf_target') || 'dvwa');
-  const isSmartScan = true;
-  const [selectedDevices, setSelectedDevices] = useState([]);
+  const { addScan, activeAssessmentScans = [] } = useScan();
+  const [engine, setEngine] = useState(() => saved('vscan_engine', (value) => ENGINES.some(({ id }) => id === value), 'nuclei'));
+  const [scanType, setScanType] = useState(() => saved('vscan_type', (value) => Boolean(profileOf(engine, value)), DEFAULT_PROFILE[engine]));
+  const [labApp, setLabApp] = useState(() => saved('vscan_ffuf_target', (value) => ['dvwa', 'juice'].includes(value), 'dvwa'));
+  const [intensity] = useState(() => localStorage.getItem('vscan_intensity') || 'standard');
+  const [selected, setSelected] = useState([]);
   const [devices, setDevices] = useState([]);
-  const [defaultNetwork, setDefaultNetwork] = useState(() => {
-    try {
-      const savedPreferences = JSON.parse(localStorage.getItem('scanPreferences') || '{}');
-      return savedPreferences.targetRange || '192.168.0.0/24';
-    } catch {
-      return '192.168.0.0/24';
-    }
-  });
+  const [state, setState] = useState('loading');
+  const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [error, setError] = useState('');
+  const [launched, setLaunched] = useState(null);
+  const [result, setResult] = useState(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   useEffect(() => {
     localStorage.setItem('vscan_type', scanType);
     localStorage.setItem('vscan_intensity', intensity);
     localStorage.setItem('vscan_engine', engine);
-    localStorage.setItem('vscan_ffuf_target', ffufTarget);
-  }, [scanType, intensity, engine, ffufTarget]);
+    localStorage.setItem('vscan_ffuf_target', labApp);
+  }, [scanType, intensity, engine, labApp]);
 
+  const load = useCallback(async () => {
+    setState('loading');
+    try {
+      const [devicesRes, scansRes] = await Promise.all([fetch(`${API}/devices`), fetch(`${API}/scans`)]);
+      if (!devicesRes.ok) throw new Error('devices');
+      const known = new Map((await devicesRes.json()).map(readDevice).filter(Boolean).map((device) => [device.id, device]));
+      // Scans can hold ports that the device record has since lost.
+      const scans = scansRes.ok ? await scansRes.json() : [];
+      scans.flatMap((scan) => scan.devices || []).map(readDevice).filter(Boolean).forEach((device) => {
+        const current = known.get(device.id);
+        if (!current) known.set(device.id, device);
+        else if (!current.ports.length) current.ports = device.ports;
+      });
+      if (!alive.current) return;
+      const list = [...known.values()].sort((a, b) => b.ports.length - a.ports.length || a.ip.localeCompare(b.ip, undefined, { numeric: true }));
+      setDevices(list);
+      setSelected((current) => current.filter((id) => known.has(id)));
+      setState('ready');
+    } catch {
+      if (alive.current) setState('failed');
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  // Follow the scan this page started, then show what it found.
   useEffect(() => {
-    const nucleiTypes = ['quick', 'web', 'network', 'exposures', 'cve', 'dvwa', 'juice', 'full'];
-    const webTypes = ['webquick', 'content', 'passive', 'active', 'weblab', 'webfull'];
-    if (engine === 'nuclei' && !nucleiTypes.includes(scanType)) setScanType('quick');
-    if (engine === 'web' && !webTypes.includes(scanType)) setScanType('webfull');
-  }, [engine, scanType]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadDevices = async () => {
+    if (!launched) return undefined;
+    let done = false;
+    const timer = setInterval(async () => {
       try {
-        const [devicesRes, scansRes] = await Promise.all([
-          fetch('http://localhost:5000/api/data/devices'),
-          fetch('http://localhost:5000/api/data/scans')
-        ]);
-
-        const [devicesData, scansData] = await Promise.all([
-          devicesRes.ok ? devicesRes.json() : [],
-          scansRes.ok ? scansRes.json() : []
-        ]);
-
-        const mergedById = new Map();
-        (Array.isArray(devicesData) ? devicesData : [])
-          .map(mapScanDevice)
-          .filter(Boolean)
-          .forEach(device => mergedById.set(device.id, device));
-
-        (Array.isArray(scansData) ? scansData : []).forEach(scan => {
-          (scan.devices || [])
-            .map(mapScanDevice)
-            .filter(Boolean)
-            .forEach(device => {
-              const existing = mergedById.get(device.id);
-              mergedById.set(device.id, {
-                ...device,
-                ...existing,
-                openPorts: existing?.openPorts?.length ? existing.openPorts : device.openPorts,
-                openPortsCount: Math.max(existing?.openPortsCount || 0, device.openPortsCount || 0)
-              });
-            });
-        });
-
-        const mappedDevices = Array.from(mergedById.values())
-          .filter(device => device.ip)
-          .sort((a, b) => b.openPortsCount - a.openPortsCount || a.ip.localeCompare(b.ip));
-
-        if (!cancelled) setDevices(mappedDevices);
-      } catch (error) {
-        console.error('Failed to fetch scan-scope devices:', error);
-        if (!cancelled) setDevices([]);
-      }
-    };
-
-    loadDevices();
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    const currentIds = new Set(devices.map(device => device.id));
-    setSelectedDevices(current => current.filter(id => currentIds.has(id)));
-  }, [devices]);
-
-  useEffect(() => {
-    fetch('http://localhost:5000/api/data/system/config')
-      .then(res => (res.ok ? res.json() : null))
-      .then(config => {
-        const targetRange = config?.scanPreferences?.targetRange;
-        if (targetRange) {
-          setDefaultNetwork(targetRange);
-          localStorage.setItem('scanPreferences', JSON.stringify(config.scanPreferences));
+        const response = await fetch(`${API}/scans/${launched.id}/status`);
+        if (!response.ok || done) return;
+        const scan = await response.json();
+        if (done || !['Completed', 'Failed', 'Cancelled'].includes(scan.status)) return;
+        done = true;
+        clearInterval(timer);
+        addScan(launched.id);
+        if (scan.status === 'Failed') setError(`The scan failed. ${scan.error_message || 'Its record in scan history has the details.'}`);
+        if (scan.status === 'Completed') {
+          const details = await fetch(`${API}/scans/${launched.id}/details`);
+          if (!details.ok) throw new Error('details');
+          const { vulnerabilities = [] } = await details.json();
+          const fresh = vulnerabilities.filter((item) => launched.deviceIds.includes(idOf(item.device_id)) && idOf(item.first_seen_scan_id) === launched.id);
+          if (alive.current) setResult({ findings: fresh, deviceIds: launched.deviceIds });
         }
-      })
-      .catch(console.error);
-  }, []);
+        if (alive.current) setLaunched(null);
+      } catch {
+        if (done && alive.current) { setError('The scan finished, but its results could not be loaded. Open scan history to see them.'); setLaunched(null); }
+      }
+    }, POLL_MS);
+    return () => { done = true; clearInterval(timer); };
+  }, [launched]);
 
-  const engineLabel = engine === 'web' ? 'ZAP + ffuf' : 'Nuclei';
+  const profile = profileOf(engine, scanType);
+  const chosen = devices.filter(({ id }) => selected.includes(id));
+  const perDevice = chosen.map((device) => targetsOf(device, engine, profile, labApp));
+  const targets = [...new Set(perDevice.flat().map(({ address }) => address))];
+  const running = activeAssessmentScans[0] || null;
+
+  const chooseEngine = (next) => {
+    setEngine(next);
+    if (!profileOf(next, scanType)) setScanType(DEFAULT_PROFILE[next]);
+  };
+
+  const launch = async () => {
+    setStarting(true);
+    setError('');
+    try {
+      const user = JSON.parse(localStorage.getItem('user') || 'null');
+      const response = await fetch(`${API}/scans/${engine === 'web' ? 'web-assessment' : 'nuclei'}/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target: 'Targeted Discovered Assets',
+          scanType: profile.serverName,
+          intensity,
+          deviceCount: selected.length,
+          triggeredBy: idOf(user),
+          triggeredByEmail: user?.email || null,
+          smartMode: true,
+          selectedDeviceIds: selected,
+          ffufTarget: labApp,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.scanId) throw new Error(data.error || 'The scan could not be started.');
+      addScan(data.scanId);
+      setLaunched({ id: String(data.scanId), deviceIds: selected });
+    } catch (problem) {
+      setError(problem.message === 'Failed to fetch' ? 'The server did not answer. Check that it is running and try again.' : problem.message);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const stop = async () => {
+    setStopping(true);
+    setError('');
+    try {
+      const response = await fetch(`${API}/scans/${running._id}/cancel`, { method: 'POST' });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'The scan could not be stopped.');
+      addScan(running._id);
+    } catch (problem) {
+      setError(problem.message);
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  const engineLabel = ENGINES.find(({ id }) => id === engine).label;
 
   return (
-    <div className="space-y-8 animate-fade-in">
-      {/* ── page header ── */}
-      <div className="flex flex-wrap justify-between items-start gap-4">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
-              Vulnerability scan
-            </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
-              <span className="material-symbols-outlined text-[13px]">{engine === 'web' ? 'account_tree' : 'travel_explore'}</span>
-              {engineLabel}
-            </span>
-          </div>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">
-            Configure the assessment engine and scope for your testing environment.
-          </p>
+    <div className="space-y-7 animate-fade-in">
+      <PageHeader title="Vulnerability scan" description="Pick a scanner, a check and the devices. The console lists every address before anything is sent." />
+      <MissingToolsNotice key={engine} requires={engine === 'web' ? ['zap-online', 'ffuf'] : ['nuclei']} />
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
+        <ol>
+          <Step number={1} title="Scanner" done><EnginePicker engine={engine} onChange={chooseEngine} /></Step>
+          <Step number={2} title="Check" done><ProfilePicker engine={engine} value={scanType} onChange={setScanType} labApp={labApp} onLabApp={setLabApp} /></Step>
+          <Step number={3} title="Targets" last done={targets.length > 0} answer={devices.length > 0 ? `${selected.length} of ${devices.length} chosen` : null}>
+            <TargetPicker devices={devices} loading={state === 'loading'} failed={state === 'failed'} onRetry={load} selected={selected} onChange={setSelected} engine={engine} profile={profile} labApp={labApp} />
+          </Step>
+        </ol>
+        <div className="lg:sticky lg:top-6">
+          <LaunchConsole
+            running={running}
+            queued={activeAssessmentScans.length - 1}
+            plan={[['Scanner', engineLabel], ['Check', profile.label], ['Reach', `${chosen.length} ${chosen.length === 1 ? 'device' : 'devices'}, ${targets.length} ${targets.length === 1 ? 'address' : 'addresses'}`], ['Pace', <span className="capitalize">{intensity}</span>]]}
+            targets={targets}
+            skipped={perDevice.filter((list) => !list.length).length}
+            deviceCount={chosen.length}
+            starting={starting}
+            stopping={stopping}
+            error={error}
+            onLaunch={launch}
+            onStop={stop}
+          />
         </div>
       </div>
-
-      <MissingToolsNotice requires={engine === 'web' ? ['zap-online', 'ffuf'] : ['nuclei']} />
-
-      {/* ── engine selector ── */}
-      <section className="space-y-3">
-        <SectionLabel>Scan engine</SectionLabel>
-        <div className="bg-white dark:bg-slate-800/50 p-1 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm flex w-full max-w-xl">
-          <button
-            onClick={() => setEngine('nuclei')}
-            className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 ${
-              engine === 'nuclei' ? 'bg-primary text-white shadow-sm ' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/50'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">travel_explore</span>
-            Nuclei
-          </button>
-          <button
-            onClick={() => setEngine('web')}
-            className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 ${
-              engine === 'web' ? 'bg-primary text-white shadow-sm ' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/50'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">account_tree</span>
-            ZAP + ffuf
-          </button>
-        </div>
-      </section>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        <div className="lg:col-span-2 flex flex-col gap-6 min-w-0">
-          <ScanTypeSelector
-            scanType={scanType}
-            onScanTypeChange={setScanType}
-            devices={devices}
-            selectedDevices={selectedDevices}
-            engine={engine}
-            ffufTarget={ffufTarget}
-            onFfufTargetChange={setFfufTarget}
-          />
-          <TargetSelection
-            devices={devices}
-            selectedDevices={selectedDevices}
-            onDeviceSelection={setSelectedDevices}
-            engine={engine}
-          />
-        </div>
-
-        <div className="flex flex-col gap-6">
-          <ScanSummary
-            scanType={scanType}
-            intensity={intensity}
-            selectedNetwork={defaultNetwork}
-            selectedDevices={selectedDevices}
-            devices={devices}
-            isSmartScan={isSmartScan}
-            engine={engine}
-            ffufTarget={ffufTarget}
-          />
-          <OngoingActivity engine={engine} />
-        </div>
-      </div>
+      {result && <ScanResult {...result} onClose={() => setResult(null)} />}
     </div>
   );
 };
