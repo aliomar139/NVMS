@@ -1837,7 +1837,7 @@ async function runQuickScan(scanId, target) {
               deviceIdentityQuery(ipAddress, scanOwner),
               { mac_address: macAddress, hostname, status: 'Online',
                 operating_system: vendor !== 'Unknown' ? vendor : 'Unknown OS',
-                device_type: 'Phone', open_ports: [], owner: scanOwner, last_seen: new Date() },
+                device_type: 'Phone', owner: scanOwner, last_seen: new Date() },
               { new: true, upsert: true }
             );
             discoveredDeviceIds.push(device._id);
@@ -2594,7 +2594,6 @@ async function runFullDiscoveryScan(scanId, target) {
           status:           'Online',
           operating_system: d.vendor !== 'Unknown' ? d.vendor : 'Unknown OS',
           device_type:      'Phone',
-          open_ports:       [],
           owner:            scanOwner,
           last_seen:        new Date()
         },
@@ -2800,7 +2799,8 @@ async function probePortsAndOS(scanId, target, deviceId, label = 'PORT SCAN') {
               open_ports: openPorts,  // Always update ports to current scan results
               last_seen: new Date()
             };
-            if (scanOwner) deviceUpdate.owner = scanOwner;
+            // Scanning someone else's device must not take it away from them.
+            if (scanOwner && !existingDevice?.owner) deviceUpdate.owner = scanOwner;
             
             // Only update hostname if we detected a new one, otherwise keep existing
             if (detectedHostname) {
