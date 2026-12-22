@@ -178,7 +178,7 @@ const DeviceDetails = () => {
           ) : (
             <>
               <p className="text-slate-500 dark:text-slate-400">
-                {scanning ? 'All 65,535 ports are checked, with their services. This can take 5 to 30 minutes and continues if you leave.' : jacks.length ? 'Pick a lit port to see its service, its policy and its findings.' : 'Scan this device to see which of its ports answer.'}
+                {scanning ? 'All 65,535 ports are checked, with their services. This can take 5 to 30 minutes and continues if you leave.' : jacks.length ? 'Pick a port to see its service, its policy and its findings.' : 'Scan this device to see which of its ports answer.'}
               </p>
               {jacks.length > 0 && !scanning && <button type="button" className="min-h-9 text-sm font-medium text-slate-600 dark:text-slate-300 underline underline-offset-4 hover:text-slate-900 dark:hover:text-white" onClick={() => setClearing(true)}>Clear ports</button>}
             </>

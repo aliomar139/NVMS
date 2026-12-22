@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_SCANS } from '../utils/scanKinds';
 import { useLocation, useNavigate } from 'react-router-dom';
-import AddressField from '../components/discovery/AddressField';
+import NetworkGroups from '../components/discovery/NetworkGroups';
 import MissingToolsNotice from '../components/scans/MissingToolsNotice';
 import BackLink from '../components/ui/BackLink';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
@@ -12,14 +12,14 @@ import ViewSwitch, { useView } from '../components/ui/ViewSwitch';
 import Pager from '../components/ui/Pager';
 import SeverityMark from '../components/ui/SeverityMark';
 import { Skeleton } from '../components/ui/Skeleton';
-import { DANGER, FIELD, ICON_BUTTON, PRIMARY, SECONDARY, SURFACE } from '../components/ui/controls';
+import { DANGER, FIELD, ICON_BUTTON, PRIMARY, SURFACE } from '../components/ui/controls';
 import { useScan } from '../context/ScanContext';
 import { useToast } from '../context/ToastContext';
 import { deviceTypeFromOs } from '../utils/deviceType';
 import { deviceReport, deviceSheets } from '../utils/deviceExports';
 import { downloadExcel, downloadText } from '../utils/download';
-import { ipToInt, parseTarget, subnetOf, toIp } from '../utils/ipRange';
-import { LEVELS, isOpenFinding, levelName, severityRank, worstOpen } from '../utils/risk';
+import { ipToInt, parseTarget, subnetOf } from '../utils/ipRange';
+import { isOpenFinding, levelName, severityRank, worstOpen } from '../utils/risk';
 import { timeAgo } from '../utils/timeAgo';
 const { canAccessFeature } = require('../shared/rbac');
 
@@ -138,11 +138,11 @@ const DeviceDiscovery = () => {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   const [viewed, setViewed] = useState(null);
-  const [cell, setCell] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useView(['map', 'list'], location.state?.focusAtRisk ? 'list' : 'map');
   const poll = useRef(null);
+  const targetField = useRef(null);
 
   const load = useCallback(async () => {
     try {
@@ -224,27 +224,22 @@ const DeviceDiscovery = () => {
       const subnet = subnetOf(device.ip);
       if (subnet) counts.set(subnet, (counts.get(subnet) || 0) + 1);
     });
-    if (target) {
-      const start = toIp(target.start - (target.start % 256));
-      if (!counts.has(start)) counts.set(start, 0);
-    }
     return [...counts].sort((a, b) => ipToInt(a[0]) - ipToInt(b[0]));
-  }, [devices, target]);
+  }, [devices]);
 
-  // Show the typed range; when it holds nothing yet, prefer a network that does.
-  const typed = target ? toIp(target.start - (target.start % 256)) : null;
-  const inside = target && subnets.find(([subnet, count]) => count && ipToInt(subnet) + 255 >= target.start && ipToInt(subnet) <= target.end);
-  const busiest = [...subnets].sort((a, b) => b[1] - a[1])[0];
-  const current = subnets.some(([subnet]) => subnet === viewed) ? viewed : (inside || busiest || [typed || '192.168.0.0'])[0];
+  // One network, or null for all of them.
+  const current = subnets.some(([subnet]) => subnet === viewed) ? viewed : null;
 
   const running = (activeDiscoveryScans || []).find((item) => ACTIVE.includes(item.status)) || (scan && ACTIVE.includes(scan.status) ? scan : null);
   const progress = running ? (scan?._id === running._id ? scan.progress : running.progress) || 0 : 0;
   const scanRange = running && parseTarget(running.target);
 
-  const base = ipToInt(current);
-  const inView = devices.filter((device) => subnetOf(device.ip) === current);
-  const picked = cell === null ? null : inView.find((device) => ipToInt(device.ip) === base + cell);
-  const pickedIp = cell === null ? null : toIp(base + cell);
+  const devicesOf = (subnet) => devices.filter((device) => subnetOf(device.ip) === subnet);
+  const aim = (range) => {
+    setIpRange(range);
+    setError('');
+    targetField.current?.focus();
+  };
 
   const start = async (event) => {
     event?.preventDefault();
@@ -259,8 +254,7 @@ const DeviceDiscovery = () => {
         showToast({ type: 'success', message: `Scan planned for ${new Date(scheduledTime).toLocaleString()}.` });
       } else {
         setScan({ _id: body.scanId, status: 'Running', progress: 0, target: ipRange.trim(), scan_type: scanType, started_at: new Date().toISOString() });
-        if (typed) setViewed(typed);
-        setCell(null);
+        setViewed(null);
         follow(body.scanId);
       }
       addScan(body.scanId);
@@ -288,7 +282,6 @@ const DeviceDiscovery = () => {
       const res = await fetch(`${API}/devices${deleting === 'all' ? '' : `/${deleting.id}`}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Nothing was deleted. The server refused or did not answer.');
       setDeleting(null);
-      setCell(null);
       await load();
     } catch (err) {
       showToast({ type: 'error', message: err.message });
@@ -319,45 +312,44 @@ const DeviceDiscovery = () => {
   const unknown = devices.filter((device) => device.os === 'Unknown').length;
   const lastDone = data.scans.filter((item) => item.status === 'Completed' && item.ended_at).sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at))[0];
   const lead = loadState !== 'ready' ? 'See which addresses answer, and what is behind them.'
-    : devices.length ? [`${devices.length} devices on ${subnets.filter(([, count]) => count).length} networks`, fresh && `${fresh} new since the scan before`, offline && `${offline} offline`, unknown && `${unknown} with an unknown system`].filter(Boolean).join(', ')
+    : devices.length ? [`${devices.length} ${devices.length === 1 ? 'device' : 'devices'} on ${subnets.length} ${subnets.length === 1 ? 'network' : 'networks'}`, fresh && `${fresh} new since the scan before`, offline && `${offline} offline`, unknown && `${unknown} with an unknown system`].filter(Boolean).join(', ')
       : 'Nothing found yet. Start with your own network.';
 
   return (
     <div className="space-y-6 animate-fade-in">
       <BackLink />
       <PageHeader title="Devices" description={lead}>
-        <ViewSwitch label="View" value={view} onChange={setView} options={[['map', 'Map and scan'], ['list', 'List', loadState === 'ready' ? devices.length : null]]} />
+        <ViewSwitch label="View" value={view} onChange={setView} options={[['map', 'Networks and scan'], ['list', 'List', loadState === 'ready' ? devices.length : null]]} />
       </PageHeader>
       {view === 'map' && <MissingToolsNotice requires={['nmap']} />}
 
       {view === 'map' && <section className={`${SURFACE} grid overflow-clip xl:grid-cols-[minmax(0,1fr)_21rem]`}>
         <div className="min-w-0 p-4 sm:p-6">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            {subnets.length > 6 ? (
-              <select aria-label="Network shown" value={current} onChange={(event) => { setViewed(event.target.value); setCell(null); }} className={`${FIELD} !w-auto pr-10 font-mono`}>
-                {subnets.map(([subnet, count]) => <option key={subnet} value={subnet}>{subnet}/24 ({count})</option>)}
-              </select>
-            ) : (
-              <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Network shown">
-                {subnets.map(([subnet, count]) => (
-                  <button key={subnet} type="button" aria-pressed={subnet === current} onClick={() => { setViewed(subnet); setCell(null); }} className={`flex min-h-10 items-center gap-2 border-b-2 font-mono text-sm transition-colors ${subnet === current ? 'border-primary font-medium text-slate-900 dark:text-white' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}>
-                    {subnet.replace(/\.0$/, '')}<span className="text-xs font-normal text-slate-500 dark:text-slate-400">{count}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {subnets.length > 1 && (
+            <div className="mb-5">
+              {subnets.length > 6 ? (
+                <select aria-label="Network shown" value={current || ''} onChange={(event) => setViewed(event.target.value || null)} className={`${FIELD} !w-auto pr-10`}>
+                  <option value="">All networks ({devices.length})</option>
+                  {subnets.map(([subnet, count]) => <option key={subnet} value={subnet}>{subnet}/24 ({count})</option>)}
+                </select>
+              ) : (
+                <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Network shown">
+                  {[[null, devices.length], ...subnets].map(([subnet, count]) => (
+                    <button key={subnet || 'all'} type="button" aria-pressed={subnet === current} onClick={() => setViewed(subnet)} className={`flex min-h-10 items-center gap-2 border-b-2 text-sm transition-colors ${subnet ? 'font-mono' : ''} ${subnet === current ? 'border-primary font-medium text-slate-900 dark:text-white' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}>
+                      {subnet ? subnet.replace(/\.0$/, '') : 'All'}<span className="text-xs font-normal text-slate-500 dark:text-slate-400">{count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {loadState === 'loading' ? <Skeleton className="h-[430px] sm:h-[510px]" /> : loadState === 'error' ? (
             <EmptyState icon="sync_problem" title="Devices could not be loaded" description="Check that the backend is running, then try again." actionLabel="Try again" onAction={() => { setLoadState('loading'); load(); }} />
+          ) : !devices.length ? (
+            <EmptyState icon="travel_explore" title={running ? 'Looking for devices' : 'No devices discovered yet'} description={running ? 'They appear here when the scan finishes.' : 'Enter your network range and start a discovery. What answers will be listed here.'} />
           ) : (
-            <AddressField subnet={current} devices={inView} target={target} scan={scanRange ? { ...scanRange, progress } : null} selected={cell} onSelect={setCell} onOpen={open} />
+            <NetworkGroups networks={current ? [current] : subnets.map(([subnet]) => subnet)} devicesOf={devicesOf} single={Boolean(current)} scanRange={scanRange} onOpen={open} onShow={setViewed} onAim={aim} />
           )}
-          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
-            <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] bg-slate-700 dark:bg-slate-300" />Answers</span>
-            <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-slate-500" />Offline</span>
-            {LEVELS.map((level) => <span key={level} className="flex items-center gap-2"><SeverityMark severity={level} className="!h-3.5 !w-3.5" />{levelName(level)} risk</span>)}
-            {fresh > 0 && <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-primary" />New</span>}
-          </div>
         </div>
 
         <div className="flex flex-col border-t border-slate-200 dark:border-slate-800 xl:border-l xl:border-t-0">
@@ -373,7 +365,7 @@ const DeviceDiscovery = () => {
           ) : (
             <form onSubmit={start} className="p-5 sm:p-6">
               <label htmlFor="target" className="block text-sm font-medium text-slate-700 dark:text-slate-200">Addresses to scan</label>
-              <input id="target" required value={ipRange} onChange={(event) => { setIpRange(event.target.value); setViewed(null); setCell(null); setError(''); }} placeholder="192.168.1.0/24" spellCheck="false" autoComplete="off" className={`${FIELD} mt-1.5 font-mono`} />
+              <input id="target" ref={targetField} required value={ipRange} onChange={(event) => { setIpRange(event.target.value); setError(''); }} placeholder="192.168.1.0/24" spellCheck="false" autoComplete="off" className={`${FIELD} mt-1.5 font-mono`} />
               <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{target ? `${(target.end - target.start + 1).toLocaleString('en-US')} ${target.end === target.start ? 'address' : 'addresses'}` : 'A range like 192.168.1.0/24, one address, or a host name'}</p>
               <fieldset className="mt-5">
                 <legend className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">How hard to look</legend>
@@ -395,26 +387,6 @@ const DeviceDiscovery = () => {
               <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{lastDone ? `Last finished ${timeAgo(lastDone.ended_at).toLowerCase()}, on ${lastDone.target}` : 'No scan has finished yet'}</p>
             </form>
           )}
-
-          <div className="mt-auto min-h-[9.5rem] border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-5 sm:p-6" aria-live="polite">
-            {cell === null ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">Pick an address in the grid to see what is there.</p>
-            ) : (
-              <>
-                <p className="font-mono text-sm text-slate-500 dark:text-slate-400">{pickedIp}</p>
-                <p className="mt-0.5 break-words text-base font-medium text-slate-900 dark:text-white">{picked ? picked.name : 'Nothing found here'}</p>
-                {picked ? (
-                  <>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{picked.os === 'Unknown' ? 'Unknown system' : picked.os}, {picked.online ? 'online' : 'offline'}, {picked.openPorts.length} open {picked.openPorts.length === 1 ? 'port' : 'ports'}</p>
-                    <p className="mt-1 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">{picked.findings > 0 && <SeverityMark severity={picked.risk} />}{picked.findings ? `${picked.findings} open ${picked.findings === 1 ? 'finding' : 'findings'}` : 'No open findings'}</p>
-                    <button type="button" onClick={() => open(picked)} className={`${SECONDARY} mt-3`}>Open device</button>
-                  </>
-                ) : !running && (
-                  <button type="button" onClick={() => { setIpRange(pickedIp); setViewed(current); }} className={`${SECONDARY} mt-3`}>Scan only this address</button>
-                )}
-              </>
-            )}
-          </div>
         </div>
       </section>}
 
