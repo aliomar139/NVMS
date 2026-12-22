@@ -118,7 +118,7 @@ const DayTrack = ({ date, scans, onOpen }) => {
                   <span className="block truncate text-sm font-medium text-slate-900 dark:text-white">{scan.scan_type || 'Security scan'}</span>
                   <span className="block truncate font-mono text-xs text-slate-500 dark:text-slate-400">{scan.target}</span>
                 </span>
-                <span className="relative h-9 min-w-0 flex-1 rounded-md bg-slate-50 dark:bg-slate-800/40">
+                <span className="relative h-9 w-full min-w-0 flex-none rounded-md bg-slate-50 sm:w-auto sm:flex-1 dark:bg-slate-800/40">
                   {[4, 8, 12, 16, 20].map((hour) => <span key={hour} className="absolute inset-y-0 w-px bg-slate-200 dark:bg-slate-700/60" style={{ left: `${(hour / 24) * 100}%` }} />)}
                   <span className={`absolute inset-y-2 min-w-[6px] rounded-sm ${STATUS_BAR[status] || 'bg-slate-400'}`} style={{ left: `min(${left}%, calc(100% - 6px))`, width: `${width}%` }} />
                   <span
