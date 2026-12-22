@@ -1,16 +1,40 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { useScan } from '../context/ScanContext';
-import EmptyState from '../components/ui/EmptyState';
-import BackLink from '../components/ui/BackLink';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import AddressField from '../components/discovery/AddressField';
 import MissingToolsNotice from '../components/scans/MissingToolsNotice';
-import SectionLabel from '../components/ui/SectionLabel';
+import BackLink from '../components/ui/BackLink';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import EmptyState from '../components/ui/EmptyState';
+import ExportMenu from '../components/ui/ExportMenu';
+import PageHeader from '../components/ui/PageHeader';
+import Pager from '../components/ui/Pager';
+import SeverityMark from '../components/ui/SeverityMark';
+import { Skeleton } from '../components/ui/Skeleton';
+import { DANGER, FIELD, ICON_BUTTON, PRIMARY, SECONDARY, SURFACE } from '../components/ui/controls';
+import { useScan } from '../context/ScanContext';
+import { useToast } from '../context/ToastContext';
 import { deviceTypeFromOs } from '../utils/deviceType';
-import StatRow from '../components/ui/StatRow';
+import { deviceReport, deviceSheets } from '../utils/deviceExports';
+import { downloadExcel, downloadText } from '../utils/download';
+import { ipToInt, parseTarget, subnetOf, toIp } from '../utils/ipRange';
+import { LEVELS, isOpenFinding, levelName, severityRank, worstOpen } from '../utils/risk';
+import { timeAgo } from '../utils/timeAgo';
 const { canAccessFeature } = require('../shared/rbac');
 
+const API = 'http://localhost:5000/api/data';
 const DISCOVERY_FILTER_STORAGE_KEY = 'device_discovery_filters';
-const PAGE_SIZE = 10; // devices shown per page
+const PAGE_SIZE = 10;
+const ACTIVE = ['Running', 'Pending'];
+const FINISHED = ['Completed', 'Failed', 'Cancelled'];
+
+// Values are the names the server knows.
+const SCAN_CHOICES = [
+  ['Quick Scan (Ping Sweep)', 'Quick', 'Who answers a ping'],
+  ['Full Discovery Scan', 'Full discovery', 'Several passes, finds quiet devices too'],
+  ['Full Scan (Ports & OS)', 'Ports and systems', 'Adds open ports and operating systems'],
+  ['Deep Discovery (Aggressive)', 'Deep', 'Everything above, slow and easy to notice'],
+  ['Scheduled Scan', 'Later', 'A full discovery at a time you pick'],
+];
 
 // Scan types that perform host discovery (i.e. populate scan.devices with the
 // devices they found). Vulnerability / web scans are excluded on purpose.
@@ -41,1068 +65,433 @@ const computeNewDeviceIds = (scans) => {
   return result;
 };
 
-const getSavedDiscoveryFilters = () => {
+const savedFilters = () => {
+  try { return JSON.parse(localStorage.getItem(DISCOVERY_FILTER_STORAGE_KEY) || '{}'); } catch { return {}; }
+};
+const savedRange = () => {
   try {
-    return JSON.parse(localStorage.getItem(DISCOVERY_FILTER_STORAGE_KEY) || '{}');
-  } catch (error) {
-    return {};
-  }
+    const { targetRange } = JSON.parse(localStorage.getItem('scanPreferences') || '{}');
+    if (targetRange) return targetRange;
+  } catch { /* fall through to the last range used */ }
+  return localStorage.getItem('discovery_ipRange') || '192.168.0.0/24';
 };
 
-// Build a compact page list with ellipses for large result sets.
-const buildPageList = (current, total) => {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const pages = [1];
-  const left = Math.max(2, current - 1);
-  const right = Math.min(total - 1, current + 1);
-  if (left > 2) pages.push('…');
-  for (let i = left; i <= right; i++) pages.push(i);
-  if (right < total - 1) pages.push('…');
-  pages.push(total);
-  return pages;
+const toView = (device, findings, newIds) => {
+  const os = device.operating_system || 'Unknown';
+  const named = device.hostname && device.hostname !== 'Unknown';
+  return {
+    id: device._id,
+    name: named ? device.hostname : device.ip_address,
+    ip: device.ip_address,
+    mac: device.mac_address || 'Unknown',
+    os: os === 'Unknown OS' ? 'Unknown' : os,
+    type: deviceTypeFromOs(os),
+    online: (device.status || '').toLowerCase() === 'online',
+    risk: worstOpen(findings),
+    findings: findings.filter(isOpenFinding).length,
+    lastSeen: device.last_seen,
+    openPorts: device.open_ports || [],
+    isNew: newIds.has(String(device._id)),
+  };
 };
+
+const SORT = {
+  name: (device) => device.name.toLowerCase(),
+  ip: (device) => ipToInt(device.ip) ?? 0,
+  mac: (device) => device.mac,
+  os: (device) => device.os.toLowerCase(),
+  openPortsCount: (device) => device.openPorts.length,
+  risk: (device) => severityRank(device.risk),
+  lastSeen: (device) => new Date(device.lastSeen || 0).getTime() || 0,
+};
+const COLUMNS = [['name', 'Device'], ['ip', 'Address', 'hidden sm:table-cell'], ['mac', 'MAC', 'hidden xl:table-cell'], ['os', 'System', 'hidden md:table-cell'], ['openPortsCount', 'Open ports', 'hidden lg:table-cell'], ['risk', 'Risk'], ['lastSeen', 'Last seen', 'hidden md:table-cell']];
 
 const DeviceDiscovery = () => {
   const navigate = useNavigate();
-  const { addScan, activeDiscoveryScans } = useScan();
-  const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
-  const canMutateDevices = canAccessFeature(currentUser, 'deviceMutation');
-  const [ipRange, setIpRange] = useState(() => {
-    // Prefer the subnet configured in Settings (scanPreferences.targetRange),
-    // falling back to the last-used discovery range, then a sensible default.
-    try {
-      const prefs = JSON.parse(localStorage.getItem('scanPreferences') || '{}');
-      if (prefs.targetRange) return prefs.targetRange;
-    } catch (error) { /* ignore */ }
-    return localStorage.getItem('discovery_ipRange') || '192.168.0.0/24';
-  });
-  const [scanType, setScanType] = useState(localStorage.getItem('discovery_scanType') || 'Full Discovery Scan'); // Default matching option
-  const [scheduledTime, setScheduledTime] = useState('');
-  const savedFilters = getSavedDiscoveryFilters();
-  const [searchQuery, setSearchQuery] = useState(savedFilters.searchQuery || '');
-  const [filterStatus, setFilterStatus] = useState(savedFilters.filterStatus || 'All');
-  const [filterRisk, setFilterRisk] = useState(savedFilters.filterRisk || 'All');
-  const [sortConfig, setSortConfig] = useState(savedFilters.sortConfig || { key: 'risk', direction: 'desc' });
-  const [showDeleteAllDevicesModal, setShowDeleteAllDevicesModal] = useState(false);
-  const [isDeletingAllDevices, setIsDeletingAllDevices] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-
-  const [scanState, setScanState] = useState({
-    status: 'Idle',
-    progress: 0,
-    method: 'Ping Sweep',
-    startTime: '-',
-    lastCompleted: null,
-    error: null,
-    summary: null,
-    scanId: null
-  });
-
-  const pollIntervalRef = useRef(null);
   const location = useLocation();
-  const inventoryRef = useRef(null);
+  const { showToast } = useToast();
+  const { addScan, activeDiscoveryScans } = useScan();
+  const canDelete = canAccessFeature(JSON.parse(localStorage.getItem('user') || '{}'), 'deviceMutation');
 
-  // Arriving from the dashboard "Devices at Risk" tile: scroll to the inventory,
-  // which is already sorted riskiest-first.
-  useEffect(() => {
-    if (!location.state?.focusAtRisk) return;
-    const t = setTimeout(() => {
-      inventoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 250);
-    return () => clearTimeout(t);
-  }, [location.state]);
-
-  const globalRunningScan = activeDiscoveryScans && activeDiscoveryScans.length > 0 
-    ? activeDiscoveryScans.find(s => s.status === 'Running' || s.status === 'Pending') 
-    : null;
-  const isScanning = !!globalRunningScan;
-
-  // Cleanup interval on unmount
-  useEffect(() => {
-    return () => {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+  const [ipRange, setIpRange] = useState(savedRange);
+  const [scanType, setScanType] = useState(() => {
+    const saved = localStorage.getItem('discovery_scanType');
+    return SCAN_CHOICES.some(([value]) => value === saved) ? saved : 'Full Discovery Scan';
+  });
+  const [scheduledTime, setScheduledTime] = useState('');
+  const [filters, setFilters] = useState(() => {
+    const saved = savedFilters();
+    return {
+      searchQuery: saved.searchQuery || '',
+      filterStatus: ['Active', 'Offline'].includes(saved.filterStatus) ? saved.filterStatus : 'All',
+      filterRisk: ['Critical', 'High', 'Medium', 'Low', 'None'].includes(saved.filterRisk) ? saved.filterRisk : 'All',
+      sortConfig: SORT[saved.sortConfig?.key] ? saved.sortConfig : { key: 'risk', direction: 'desc' },
     };
+  });
+  const { searchQuery, filterStatus, filterRisk, sortConfig } = filters;
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState({ devices: [], findings: [], scans: [] });
+  const [loadState, setLoadState] = useState('loading');
+  const [scan, setScan] = useState(null); // the discovery scan this page is following
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  const [viewed, setViewed] = useState(null);
+  const [cell, setCell] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const inventoryRef = useRef(null);
+  const poll = useRef(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [devices, findings, scans] = await Promise.all(['devices', 'vulnerabilities', 'scans'].map((name) => fetch(`${API}/${name}`).then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${name} failed`))))));
+      setData({ devices, findings, scans });
+      setLoadState('ready');
+      return scans;
+    } catch (err) {
+      console.error('Failed to load devices:', err);
+      setLoadState((now) => (now === 'ready' ? now : 'error'));
+      return [];
+    }
   }, []);
 
-  const [discoveredDevices, setDiscoveredDevices] = useState([]);
-  const [allVulnerabilities, setAllVulnerabilities] = useState([]);
-
-  const [loadState, setLoadState] = useState('loading'); // loading | ready | error
-  const [kpiStats, setKpiStats] = useState({
-    total: 0,
-    new: 0,
-    unknown: 0,
-    offline: 0
-  });
-
-  useEffect(() => {
-    localStorage.setItem('discovery_ipRange', ipRange);
-    localStorage.setItem('discovery_scanType', scanType);
-  }, [ipRange, scanType]);
-
-  // Pull the target subnet configured in Settings so changes there flow through
-  // to the discovery target range.
-  useEffect(() => {
-    fetch('http://localhost:5000/api/data/system/config')
-      .then(res => (res.ok ? res.json() : null))
-      .then(config => {
-        const targetRange = config?.scanPreferences?.targetRange;
-        if (targetRange) {
-          setIpRange(targetRange);
-          localStorage.setItem('scanPreferences', JSON.stringify(config.scanPreferences));
+  const follow = useCallback((scanId) => {
+    clearInterval(poll.current);
+    poll.current = setInterval(async () => {
+      try {
+        const res = await fetch(`${API}/scans/${scanId}/status`);
+        if (!res.ok) return;
+        const status = await res.json();
+        setScan((now) => ({ ...now, ...status, _id: scanId, target: status.target || now?.target }));
+        if (FINISHED.includes(status.status)) {
+          clearInterval(poll.current);
+          load();
         }
+      } catch (err) {
+        console.error('Scan status:', err);
+      }
+    }, 2000);
+  }, [load]);
+
+  useEffect(() => {
+    load().then((scans) => {
+      const running = scans.find((item) => ACTIVE.includes(item.status) && DISCOVERY_SCAN_TYPES.has(item.scan_type));
+      if (running) { setScan(running); follow(running._id); }
+    });
+    return () => clearInterval(poll.current);
+  }, [load, follow]);
+
+  // The range set in Settings wins, so a change there shows up here.
+  useEffect(() => {
+    fetch(`${API}/system/config`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((config) => {
+        if (!config?.scanPreferences?.targetRange) return;
+        setIpRange(config.scanPreferences.targetRange);
+        localStorage.setItem('scanPreferences', JSON.stringify(config.scanPreferences));
       })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(DISCOVERY_FILTER_STORAGE_KEY, JSON.stringify({
-      searchQuery,
-      filterStatus,
-      filterRisk,
-      sortConfig
-    }));
-  }, [searchQuery, filterStatus, filterRisk, sortConfig]);
-
-  const fetchData = () => {
-    Promise.all([
-      fetch('http://localhost:5000/api/data/devices').then(res => res.json()),
-      fetch('http://localhost:5000/api/data/vulnerabilities').then(res => res.json()),
-      fetch('http://localhost:5000/api/data/scans').then(res => res.ok ? res.json() : [])
-    ])
-      .then(([devicesData, vulnsData, scansData]) => {
-        let cUnknown = 0;
-        let cOffline = 0;
-        let cNew = 0;
-        const newDeviceIds = computeNewDeviceIds(scansData);
-
-        const enhancedDevices = devicesData.map(d => {
-          const deviceVulns = vulnsData.filter(v => v.device_id && v.device_id._id === d._id);
-          let riskLevel = 'Low';
-          let hasHigh = false;
-          let hasMedium = false;
-          
-          deviceVulns.forEach(v => {
-            const sev = (v.severity_level || '').toLowerCase();
-            if (sev === 'critical') riskLevel = 'Critical';
-            else if (sev === 'high' && riskLevel !== 'Critical') hasHigh = true;
-            else if (sev === 'medium' && riskLevel !== 'Critical' && riskLevel !== 'High') hasMedium = true;
-          });
-          
-          if (riskLevel === 'Low') {
-            if (hasHigh) riskLevel = 'High';
-            else if (hasMedium) riskLevel = 'Medium';
-          }
-
-          const osStr = d.operating_system || 'Unknown';
-          const statStr = d.status || 'Offline';
-
-          if (osStr === 'Unknown' || osStr === 'Unknown OS') cUnknown++;
-          if (statStr.toLowerCase() === 'offline') cOffline++;
-
-          const isNew = newDeviceIds.has(String(d._id));
-          if (isNew) cNew++;
-
-          return {
-            id: d._id,
-            name: d.hostname && d.hostname !== 'Unknown' ? d.hostname : d.ip_address,
-            ip: d.ip_address,
-            mac: d.mac_address || 'Unknown',
-            os: osStr,
-            type: deviceTypeFromOs(osStr),
-            status: statStr === 'Online' ? 'Active' : 'Offline',
-            risk: riskLevel,
-            lastSeen: d.last_seen ? new Date(d.last_seen).toLocaleString() : 'Unknown',
-            openPortsCount: (d.open_ports || []).length,
-            openPorts: d.open_ports || [],
-            isNew,
-            fromDb: true
-          };
-        });
-
-        setAllVulnerabilities(vulnsData);
-        setKpiStats({
-          total: devicesData.length,
-          new: cNew,
-          unknown: cUnknown,
-          offline: cOffline
-        });
-        setDiscoveredDevices(enhancedDevices);
-        setLoadState('ready');
-      })
-      .catch(err => {
-        console.error('Failed to fetch devices/vulns:', err);
-        setLoadState(prev => (prev === 'ready' ? prev : 'error'));
-      });
-  };
-
+    localStorage.setItem('discovery_ipRange', ipRange);
+    localStorage.setItem('discovery_scanType', scanType);
+  }, [ipRange, scanType]);
   useEffect(() => {
-    fetchData();
-    // Check for running discovery scans on mount to "resume" tracking
-    fetch('http://localhost:5000/api/data/scans')
-      .then(res => res.json())
-      .then(data => {
-        const running = data.find(s => (s.status === 'Running' || s.status === 'Pending') && DISCOVERY_SCAN_TYPES.has(s.scan_type));
-        if (running) {
-          setScanState(prev => ({
-            ...prev,
-            status: running.status,
-            progress: running.progress || 0,
-            method: running.scan_type,
-            scanId: running._id,
-            startTime: running.started_at ? new Date(running.started_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '-',
-            summary: running.result_summary
-          }));
-          startPolling(running._id);
-        }
+    localStorage.setItem(DISCOVERY_FILTER_STORAGE_KEY, JSON.stringify(filters));
+    setPage(1);
+  }, [filters]);
 
-        // Derive "Last Completed" from the most recent finished scan (real data).
-        const lastDone = (data || [])
-          .filter(s => s.status === 'Completed' && s.ended_at)
-          .sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at))[0];
-        if (lastDone) {
-          setScanState(prev => ({ ...prev, lastCompleted: new Date(lastDone.ended_at).toLocaleString() }));
-        }
-      })
-      .catch(console.error);
-  }, []);
+  // The overview sends people here to see the riskiest devices.
+  useEffect(() => {
+    if (!location.state?.focusAtRisk) return undefined;
+    const timer = setTimeout(() => inventoryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+    return () => clearTimeout(timer);
+  }, [location.state]);
 
-  const startPolling = (scanId) => {
-    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-    pollIntervalRef.current = setInterval(async () => {
-      try {
-        const statusRes = await fetch(`http://localhost:5000/api/data/scans/${scanId}/status`);
-        if (!statusRes.ok) return;
-        const scanData = await statusRes.json();
-
-        setScanState(prev => ({
-          ...prev,
-          status: scanData.status,
-          progress: scanData.progress || 0,
-          method: scanData.scan_type || prev.method,
-          summary: scanData.result_summary,
-          error: scanData.error_message
-        }));
-
-        if (scanData.status === 'Completed' || scanData.status === 'Failed' || scanData.status === 'Cancelled') {
-          clearInterval(pollIntervalRef.current);
-          if (scanData.status === 'Completed') {
-            setScanState(prev => ({ ...prev, lastCompleted: new Date().toLocaleString() }));
-            fetchData();
-          }
-        }
-      } catch (pollErr) {
-        console.error("Polling error", pollErr);
-      }
-    }, 2000);
-  };
-
-  const handleScan = async () => {
-    if (scanType === 'Scheduled Scan' && !scheduledTime) {
-      alert('Please select a valid date and time for the scan.');
-      return;
-    }
-
-    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-
-    setScanState(prev => ({
-      ...prev,
-      status: scanType === 'Scheduled Scan' ? 'Scheduled' : 'Pending',
-      progress: 0,
-      method: scanType,
-      startTime: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
-      error: null,
-      summary: null
-    }));
-
-    try {
-      const userStr = localStorage.getItem('user');
-      const userObj = userStr ? JSON.parse(userStr) : null;
-      const userId = userObj ? (userObj._id || userObj.id) : null;
-
-      const startRes = await fetch('http://localhost:5000/api/data/scans/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          target: ipRange, 
-          scanType, 
-          scheduledTime,
-          triggeredBy: userId,
-          triggeredByEmail: userObj ? userObj.email : null
-        })
-      });
-      
-      const startData = await startRes.json();
-      if (!startRes.ok) throw new Error(startData.error || 'Failed to start scan');
-
-      const scanId = startData.scanId;
-      setScanState(prev => ({ ...prev, status: 'Running', scanId: scanId }));
-      addScan(scanId);
-
-      // Start polling
-      startPolling(scanId);
-      
-    } catch (err) {
-      console.error(err);
-      setScanState(prev => ({
-        ...prev,
-        status: 'Failed',
-        error: err.message
-      }));
-    }
-  };
-
-  const handleCancelGlobalScan = async () => {
-    if (!globalRunningScan) return;
-
-    try {
-      const res = await fetch(`http://localhost:5000/api/data/scans/${globalRunningScan._id}/cancel`, {
-        method: 'POST'
-      });
-      if (!res.ok) throw new Error('Failed to cancel scan');
-      
-      if (scanState.scanId === globalRunningScan._id) {
-        setScanState(prev => ({
-          ...prev,
-          status: 'Cancelled',
-          summary: 'Scan was manually cancelled by user.'
-        }));
-        if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-      }
-      addScan(globalRunningScan._id);
-    } catch (err) {
-      console.error(err);
-      alert('Failed to cancel scan: ' + err.message);
-    }
-  };
-
-  const handleDeleteDevice = async (e, deviceId) => {
-
-    e.stopPropagation();
-    if (!window.confirm('Remove this device from the database?')) return;
-    try {
-      const res = await fetch(`http://localhost:5000/api/data/devices/${deviceId}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete device');
-      setDiscoveredDevices(prev => prev.filter(d => d.id !== deviceId));
-      setKpiStats(prev => ({ ...prev, total: prev.total - 1 }));
-    } catch (err) {
-      console.error('Delete error:', err);
-      alert('Failed to delete device: ' + err.message);
-    }
-  };
-
-  const handleDeleteAllDevices = async () => {
-    setIsDeletingAllDevices(true);
-    try {
-      const res = await fetch('http://localhost:5000/api/data/devices', { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete all devices');
-      setDiscoveredDevices([]);
-      setKpiStats({ total: 0, new: 0, unknown: 0, offline: 0 });
-      setShowDeleteAllDevicesModal(false);
-    } catch (err) {
-      console.error('Delete all error:', err);
-    } finally {
-      setIsDeletingAllDevices(false);
-    }
-  };
-
-  const getStatusBadge = (status) => {
-    const styles = {
-      'Active': 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800',
-      'Unknown': 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-orange-200 dark:border-orange-800',
-      'Offline': 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-    };
-    return (
-      <span className={`px-2.5 py-1 rounded-md text-xs font-medium border ${styles[status]}`}>
-        {status}
-      </span>
-    );
-  };
-
-  const getRiskBadge = (risk) => {
-    const styles = {
-      'Critical': 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800',
-      'High': 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-orange-200 dark:border-orange-800',
-      'Medium': 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-500 border-amber-200 dark:border-amber-800',
-      'Low': 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-800'
-    };
-    return (
-      <span className={`px-2.5 py-1 rounded-md text-xs font-medium border ${styles[risk]}`}>
-        {risk}
-      </span>
-    );
-  };
-
-  const filteredDevices = discoveredDevices.filter(device => {
-    const query = searchQuery.toLowerCase();
-    const queryMatch = device.name.toLowerCase().includes(query) ||
-      device.ip.toLowerCase().includes(query) ||
-      device.mac.toLowerCase().includes(query);
-
-    const statusMatch = filterStatus === 'All' || device.status === filterStatus;
-    const riskMatch = filterRisk === 'All' || device.risk === filterRisk;
-
-    return queryMatch && statusMatch && riskMatch;
-  });
-
-  const sortedDevices = [...filteredDevices].sort((a, b) => {
-    if (!sortConfig.key) return 0;
-    
-    let aValue = a[sortConfig.key];
-    let bValue = b[sortConfig.key];
-
-    if (sortConfig.key === 'lastSeen') {
-      // lastSeen is now a real locale date string — parse to timestamp for comparison
-      const parseLastSeen = (str) => {
-        if (!str || str === 'Unknown') return 0;
-        const ts = Date.parse(str);
-        return isNaN(ts) ? 0 : ts;
-      };
-      aValue = parseLastSeen(aValue);
-      bValue = parseLastSeen(bValue);
-    } else if (sortConfig.key === 'ip') {
-      const parseIP = (ip) => ip.split('.').map(num => num.padStart(3, '0')).join('');
-      aValue = parseIP(aValue);
-      bValue = parseIP(bValue);
-    } else if (sortConfig.key === 'risk') {
-      const riskMap = { 'Critical': 4, 'High': 3, 'Medium': 2, 'Low': 1 };
-      aValue = riskMap[aValue] || 0;
-      bValue = riskMap[bValue] || 0;
-    } else if (typeof aValue === 'string') {
-      aValue = aValue.toLowerCase();
-      bValue = bValue.toLowerCase();
-    }
-
-    if (aValue < bValue) {
-      return sortConfig.direction === 'asc' ? -1 : 1;
-    }
-    if (aValue > bValue) {
-      return sortConfig.direction === 'asc' ? 1 : -1;
-    }
-    return 0;
-  });
-
-  // ── pagination (10 devices per page over the filtered + sorted list) ──
-  const totalPages = Math.max(1, Math.ceil(sortedDevices.length / PAGE_SIZE));
-  const paginatedDevices = sortedDevices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const pageStart = sortedDevices.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
-  const pageEnd = Math.min(currentPage * PAGE_SIZE, sortedDevices.length);
-
-  // Jump back to page 1 whenever the result set changes shape.
-  useEffect(() => { setCurrentPage(1); }, [searchQuery, filterStatus, filterRisk, sortConfig]);
-  // Keep the current page in range after deletions or filtering.
-  useEffect(() => { setCurrentPage((p) => Math.min(p, totalPages)); }, [totalPages]);
-
-  const handleSort = (key) => {
-    let direction = 'asc';
-    if (sortConfig.key === key && sortConfig.direction === 'asc') {
-      direction = 'desc';
-    }
-    setSortConfig({ key, direction });
-  };
-
-  const renderSortIcon = (key) => {
-    if (sortConfig.key !== key) return <span className="material-symbols-outlined text-[14px] opacity-0 group-hover:opacity-40 ml-1 transition-opacity">unfold_more</span>;
-    return sortConfig.direction === 'asc' 
-      ? <span className="material-symbols-outlined text-[14px] text-primary ml-1">arrow_upward</span>
-      : <span className="material-symbols-outlined text-[14px] text-primary ml-1">arrow_downward</span>;
-  };
-
-  const handleExportLog = () => {
-    let reportContent = "=== CYBERGUARD DEVICE DISCOVERY REPORT ===\n";
-    reportContent += `Generated: ${new Date().toLocaleString()}\n`;
-    reportContent += `Total Devices Exported: ${sortedDevices.length}\n\n`;
-
-    sortedDevices.forEach((device, index) => {
-      const deviceVulns = allVulnerabilities.filter(v => v.device_id && v.device_id._id === device.id);
-      
-      reportContent += `=================================================\n`;
-      reportContent += `DEVICE [${index + 1}/${sortedDevices.length}]: ${device.name}\n`;
-      reportContent += `=================================================\n`;
-      reportContent += `Status: ${device.status}\n`;
-      reportContent += `Risk Level: ${device.risk}\n`;
-      reportContent += `Last Seen: ${device.lastSeen}\n`;
-      reportContent += `IP Address: ${device.ip}\n`;
-      reportContent += `MAC Address: ${device.mac}\n`;
-      reportContent += `Device Type: ${device.type}\n`;
-      reportContent += `Operating System: ${device.os}\n\n`;
-
-      reportContent += `--- DEVICE INFORMATION ---\n`;
-      reportContent += `General\n`;
-      reportContent += `Hostname: ${device.name}\n`;
-      reportContent += `Device Type: ${device.type}\n`;
-      reportContent += `OS: ${device.os}\n\n`;
-
-      const subIp = device.ip.split('.').slice(0,3).join('.');
-      reportContent += `Network Details\n`;
-      reportContent += `Subnet (inferred /24): ${subIp}.0/24\n\n`;
-
-      reportContent += `Security Overview\n`;
-      reportContent += `Risk Level: ${device.risk}\n`;
-      reportContent += `Total CVEs: ${deviceVulns.length}\n`;
-      reportContent += `Status: ${device.risk === 'Critical' || device.risk === 'High' ? 'Needs Attention' : device.risk === 'Medium' ? 'Monitor Closely' : 'Secure'}\n\n`;
-
-      reportContent += `--- OPEN PORTS & SERVICES ---\n`;
-      if (device.openPorts && device.openPorts.length > 0) {
-        reportContent += `Port\tProtocol\tService\tVersion\tState\n`;
-        device.openPorts.forEach(port => {
-          reportContent += `${port.port}\t${port.protocol}\t${port.service}\t${port.version || '-'}\t${port.state}\n`;
-        });
-      } else {
-        reportContent += `No open ports recorded.\n`;
-      }
-      reportContent += `\n`;
-
-      reportContent += `--- DETECTED VULNERABILITIES ---\n`;
-      if (deviceVulns.length === 0) {
-        reportContent += `No vulnerabilities detected.\n`;
-      } else {
-        reportContent += `Vulnerability ID | Severity | Status | Description\n`;
-        deviceVulns.forEach(v => {
-          const cve = v.cve_id || 'CVE-UNKNOWN';
-          const sev = v.severity_level || 'Unknown';
-          const desc = v.description.replace(/\n/g, ' ').substring(0, 80);
-          reportContent += `${cve} | ${sev} | Open | ${desc}...\n`;
-        });
-      }
-      reportContent += `\n\n`;
+  const devices = useMemo(() => {
+    const newIds = computeNewDeviceIds(data.scans);
+    const byDevice = new Map();
+    data.findings.forEach((finding) => {
+      const id = String(finding.device_id?._id || '');
+      if (!byDevice.has(id)) byDevice.set(id, []);
+      byDevice.get(id).push(finding);
     });
+    return data.devices.map((device) => toView(device, byDevice.get(String(device._id)) || [], newIds));
+  }, [data]);
 
-    const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `cyberguard_device_logs_${new Date().getTime()}.txt`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-  
-  const handleExportExcel = async () => {
-    const devicesData = [];
-    const portsData = [];
-
-    sortedDevices.forEach(device => {
-      devicesData.push({
-        'Device Name': device.name,
-        'IP Address': device.ip,
-        'MAC Address': device.mac,
-        'Device Type': device.type,
-        'OS': device.os,
-        'Status': device.status,
-        'Risk Level': device.risk,
-        'Last Seen': device.lastSeen,
-        'Total Open Ports': device.openPortsCount
-      });
-
-      if (device.openPorts && device.openPorts.length > 0) {
-        device.openPorts.forEach(port => {
-          portsData.push({
-            'Device Name': device.name,
-            'IP Address': device.ip,
-            'Port': port.port,
-            'Protocol': port.protocol,
-            'Service': port.service,
-            'Version': port.version || '',
-            'State': port.state
-          });
-        });
-      }
+  const target = useMemo(() => parseTarget(ipRange), [ipRange]);
+  const subnets = useMemo(() => {
+    const counts = new Map();
+    devices.forEach((device) => {
+      const subnet = subnetOf(device.ip);
+      if (subnet) counts.set(subnet, (counts.get(subnet) || 0) + 1);
     });
-
-    const XLSX = await import('xlsx');
-    const wb = XLSX.utils.book_new();
-    const wsDevices = XLSX.utils.json_to_sheet(devicesData);
-    XLSX.utils.book_append_sheet(wb, wsDevices, "Devices");
-
-    if (portsData.length > 0) {
-      const wsPorts = XLSX.utils.json_to_sheet(portsData);
-      XLSX.utils.book_append_sheet(wb, wsPorts, "Open Ports");
+    if (target) {
+      const start = toIp(target.start - (target.start % 256));
+      if (!counts.has(start)) counts.set(start, 0);
     }
+    return [...counts].sort((a, b) => ipToInt(a[0]) - ipToInt(b[0]));
+  }, [devices, target]);
 
-    XLSX.writeFile(wb, `cyberguard_discovery_${new Date().getTime()}.xlsx`);
+  // Show the typed range; when it holds nothing yet, prefer a network that does.
+  const typed = target ? toIp(target.start - (target.start % 256)) : null;
+  const inside = target && subnets.find(([subnet, count]) => count && ipToInt(subnet) + 255 >= target.start && ipToInt(subnet) <= target.end);
+  const busiest = [...subnets].sort((a, b) => b[1] - a[1])[0];
+  const current = subnets.some(([subnet]) => subnet === viewed) ? viewed : (inside || busiest || [typed || '192.168.0.0'])[0];
+
+  const running = (activeDiscoveryScans || []).find((item) => ACTIVE.includes(item.status)) || (scan && ACTIVE.includes(scan.status) ? scan : null);
+  const progress = running ? (scan?._id === running._id ? scan.progress : running.progress) || 0 : 0;
+  const scanRange = running && parseTarget(running.target);
+
+  const base = ipToInt(current);
+  const inView = devices.filter((device) => subnetOf(device.ip) === current);
+  const picked = cell === null ? null : inView.find((device) => ipToInt(device.ip) === base + cell);
+  const pickedIp = cell === null ? null : toIp(base + cell);
+
+  const start = async (event) => {
+    event?.preventDefault();
+    setError('');
+    if (scanType === 'Scheduled Scan' && !scheduledTime) { setError('Choose a date and time first.'); return; }
+    setStarting(true);
+    try {
+      const res = await fetch(`${API}/scans/start`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: ipRange.trim(), scanType, scheduledTime }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'The scan could not be started.');
+      if (scanType === 'Scheduled Scan') {
+        showToast({ type: 'success', message: `Scan planned for ${new Date(scheduledTime).toLocaleString()}.` });
+      } else {
+        setScan({ _id: body.scanId, status: 'Running', progress: 0, target: ipRange.trim(), scan_type: scanType, started_at: new Date().toISOString() });
+        if (typed) setViewed(typed);
+        setCell(null);
+        follow(body.scanId);
+      }
+      addScan(body.scanId);
+    } catch (err) {
+      setError(err.message);
+    } finally { setStarting(false); }
   };
+
+  const cancel = async () => {
+    try {
+      const res = await fetch(`${API}/scans/${running._id}/cancel`, { method: 'POST' });
+      if (!res.ok) throw new Error('The scan could not be stopped.');
+      clearInterval(poll.current);
+      setScan({ ...running, status: 'Cancelled' });
+      addScan(running._id);
+      load();
+    } catch (err) {
+      showToast({ type: 'error', message: err.message });
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/devices${deleting === 'all' ? '' : `/${deleting.id}`}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Nothing was deleted. The server refused or did not answer.');
+      setDeleting(null);
+      setCell(null);
+      await load();
+    } catch (err) {
+      showToast({ type: 'error', message: err.message });
+    } finally { setBusy(false); }
+  };
+
+  const shown = useMemo(() => {
+    const text = searchQuery.trim().toLowerCase();
+    const value = SORT[sortConfig.key];
+    const direction = sortConfig.direction === 'asc' ? 1 : -1;
+    return devices
+      .filter((device) => (!text || `${device.name} ${device.ip} ${device.mac}`.toLowerCase().includes(text))
+        && (filterStatus === 'All' || device.online === (filterStatus === 'Active'))
+        && (filterRisk === 'All' || levelName(device.risk) === filterRisk))
+      .sort((a, b) => {
+        const [x, y] = [value(a), value(b)];
+        return (x < y ? -1 : x > y ? 1 : 0) * direction || ipToInt(a.ip) - ipToInt(b.ip);
+      });
+  }, [devices, searchQuery, filterStatus, filterRisk, sortConfig]);
+  const lastPage = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const visiblePage = Math.min(page, lastPage);
+
+  const set = (change) => setFilters((now) => ({ ...now, ...change }));
+  const open = (device) => navigate(`/discovery/${device.id}`);
+  const exportRows = shown.map((device) => ({ ...device, vulnerabilities: data.findings.filter((finding) => finding.device_id?._id === device.id) }));
+  const offline = devices.filter((device) => !device.online).length;
+  const fresh = devices.filter((device) => device.isNew).length;
+  const unknown = devices.filter((device) => device.os === 'Unknown').length;
+  const lastDone = data.scans.filter((item) => item.status === 'Completed' && item.ended_at).sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at))[0];
+  const lead = loadState !== 'ready' ? 'See which addresses answer, and what is behind them.'
+    : devices.length ? [`${devices.length} devices on ${subnets.filter(([, count]) => count).length} networks`, fresh && `${fresh} new since the scan before`, offline && `${offline} offline`, unknown && `${unknown} with an unknown system`].filter(Boolean).join(', ')
+      : 'Nothing found yet. Start with your own network.';
 
   return (
-    <div className="space-y-8 animate-fade-in">
+    <div className="space-y-6 animate-fade-in">
       <BackLink />
-      {/* ── page header ── */}
-      <div className="flex flex-wrap justify-between items-start gap-4">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
-              Device discovery
-            </h1>
-            {isScanning && (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
-                </span>
-                Scanning
-              </span>
-            )}
-          </div>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">
-            Scan and identify active devices across the internal network
-          </p>
-        </div>
-      </div>
-
+      <PageHeader title="Device discovery" description={lead} />
       <MissingToolsNotice requires={['nmap']} />
 
-      {/* ── scan control panel ── */}
-      <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 p-6 flex flex-col md:flex-row gap-4 items-stretch md:items-end justify-between shadow-sm">
-        <div className="flex flex-col md:flex-row gap-4 flex-1">
-          <div className="flex flex-col gap-2 flex-1 md:max-w-sm">
-            <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Target IP range</label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 text-lg">podcasts</span>
-              <input 
-                type="text" 
-                value={ipRange}
-                onChange={(e) => setIpRange(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white sm:text-sm transition-shadow"
-                placeholder="e.g. 192.168.1.0/24"
-              />
-            </div>
-          </div>
-          <div className="flex flex-col gap-2 w-full md:w-64">
-            <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Scan type</label>
-            <div className="relative">
-              <select 
-                value={scanType}
-                onChange={(e) => setScanType(e.target.value)}
-                className="w-full pl-4 pr-10 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white sm:text-sm appearance-none transition-shadow"
-              >
-                <option value="Full Discovery Scan">Full discovery scan</option>
-                <option>Full Scan (Ports & OS)</option>
-                <option>Deep Discovery (Aggressive)</option>
-                <option>Quick Scan (Ping Sweep)</option>
-                <option value="Scheduled Scan">Scheduled scan</option>
+      <section className={`${SURFACE} grid overflow-clip xl:grid-cols-[minmax(0,1fr)_21rem]`}>
+        <div className="min-w-0 p-4 sm:p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            {subnets.length > 6 ? (
+              <select aria-label="Network shown" value={current} onChange={(event) => { setViewed(event.target.value); setCell(null); }} className={`${FIELD} !w-auto pr-10 font-mono`}>
+                {subnets.map(([subnet, count]) => <option key={subnet} value={subnet}>{subnet}/24 ({count})</option>)}
               </select>
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400 pointer-events-none">expand_more</span>
-            </div>
-          </div>
-          {scanType === 'Scheduled Scan' && (
-            <div className="flex flex-col gap-2 w-full md:w-56 animate-fade-in">
-              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Date & time</label>
-              <div className="relative">
-                <input 
-                  type="datetime-local" 
-                  value={scheduledTime}
-                  onChange={(e) => setScheduledTime(e.target.value)}
-                  className="w-full pl-4 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-slate-900 dark:text-white sm:text-sm transition-shadow"
-                />
+            ) : (
+              <div className="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Network shown">
+                {subnets.map(([subnet, count]) => (
+                  <button key={subnet} type="button" aria-pressed={subnet === current} onClick={() => { setViewed(subnet); setCell(null); }} className={`flex min-h-10 items-center gap-2 border-b-2 font-mono text-sm transition-colors ${subnet === current ? 'border-primary font-medium text-slate-900 dark:text-white' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}>
+                    {subnet.replace(/\.0$/, '')}<span className="text-xs font-normal text-slate-500 dark:text-slate-400">{count}</span>
+                  </button>
+                ))}
               </div>
-            </div>
+            )}
+          </div>
+          {loadState === 'loading' ? <Skeleton className="h-[430px] sm:h-[510px]" /> : loadState === 'error' ? (
+            <EmptyState icon="sync_problem" title="Devices could not be loaded" description="Check that the backend is running, then try again." actionLabel="Try again" onAction={() => { setLoadState('loading'); load(); }} />
+          ) : (
+            <AddressField subnet={current} devices={inView} target={target} scan={scanRange ? { ...scanRange, progress } : null} selected={cell} onSelect={setCell} onOpen={open} />
           )}
-        </div>
-        {isScanning ? (
-          <button 
-            onClick={handleCancelGlobalScan}
-            className="flex items-center justify-center gap-2 px-6 py-2 rounded-lg font-medium border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
-          >
-            <span className="material-symbols-outlined">cancel</span>
-            Cancel active scan
-          </button>
-        ) : (
-          <button 
-            onClick={handleScan}
-            className="flex items-center justify-center gap-2 px-6 py-2 rounded-lg font-medium text-white transition bg-primary hover:bg-primary/90 shadow-md "
-          >
-            <span className="material-symbols-outlined">
-               {scanType === 'Scheduled Scan' ? 'calendar_clock' : 'radar'}
-            </span>
-            {scanType === 'Scheduled Scan' ? 'Schedule scan' : 'Start discovery'}
-          </button>
-        )}
-      </div>
-
-      {/* Discovery Scan Status Panel */}
-      {scanState.status !== 'Idle' && (
-        <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 p-6 flex flex-col gap-6 shadow-sm relative overflow-hidden animate-fade-in">
-          {/* Header */}
-          <div className="flex justify-between items-center">
-            <h3 className="text-base font-semibold text-slate-900 dark:text-white">Discovery scan status</h3>
-            <div className="flex items-center gap-3">
-              <div className={`px-3 py-1 rounded-md text-xs font-semibold   border flex items-center gap-1.5 ${
-                  scanState.status === 'Running' ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800' :
-                  scanState.status === 'Completed' ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800' :
-                  scanState.status === 'Cancelled' ? 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-900/50 dark:text-slate-400 dark:border-slate-800' :
-                  'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800'
-                }`}>
-                {scanState.status === 'Running' && <span className="size-2 rounded-full bg-blue-500 "></span>}
-                {scanState.status}
-              </div>
-            </div>
-
-          </div>
-
-          {/* Progress Bar */}
-          <div className="flex flex-col gap-2">
-            <div className="flex justify-between text-sm">
-              <span className="font-medium text-slate-700 dark:text-slate-300">Progress: {scanState.progress}%</span>
-            </div>
-            <div className="w-full bg-slate-100 dark:bg-slate-800/80 rounded-full h-2.5 overflow-hidden">
-              <div 
-                className={`h-2.5 rounded-full transition duration-1000 ease-out relative ${
-                  scanState.status === 'Running' ? 'bg-blue-500' : 
-                  scanState.status === 'Completed' ? 'bg-emerald-500' : 'bg-red-500'
-                }`} 
-                style={{ width: `${scanState.progress}%` }}
-              >
-                {scanState.status === 'Running' && (
-                  <div className="absolute inset-0 overflow-hidden rounded-full bg-white/30" />
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Details Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2">
-            <div className="flex flex-col gap-1 col-span-2 md:col-span-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400  ">Status information</p>
-              <p className={`text-sm font-medium ${scanState.error ? 'text-red-500' : 'text-slate-900 dark:text-white'}`}>
-                {scanState.error || scanState.summary || (scanState.status === 'Running' ? 'Scanning...' : 'Idle')}
-              </p>
-            </div>
-            <div className="flex flex-col gap-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400  ">Scan method</p>
-              <p className="text-sm font-medium text-slate-900 dark:text-white">{scanState.method}</p>
-            </div>
-            <div className="flex flex-col gap-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400  ">Started</p>
-              <p className="text-sm font-medium text-slate-900 dark:text-white">{scanState.startTime}</p>
-            </div>
-            <div className="flex flex-col gap-1">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400  ">Last completed</p>
-              <p className="text-sm font-medium text-slate-900 dark:text-white">{scanState.lastCompleted || 'No scans yet'}</p>
-            </div>
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] bg-slate-700 dark:bg-slate-300" />Answers</span>
+            <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-slate-500" />Offline</span>
+            {LEVELS.map((level) => <span key={level} className="flex items-center gap-2"><SeverityMark severity={level} className="!h-3.5 !w-3.5" />{levelName(level)} risk</span>)}
+            {fresh > 0 && <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-primary" />New</span>}
           </div>
         </div>
-      )}
 
-      {/* ── overview KPIs ── */}
-      <section className="space-y-4">
-        <SectionLabel>Overview</SectionLabel>
-        <StatRow items={[
-          { label: 'Total discovered', value: loadState === 'ready' ? kpiStats.total : '–' },
-          { label: 'New devices', value: loadState === 'ready' ? kpiStats.new : '–' },
-          { label: 'Unknown OS', value: loadState === 'ready' ? kpiStats.unknown : '–' },
-          { label: 'Offline devices', value: loadState === 'ready' ? kpiStats.offline : '–' }
-        ]} />
-      </section>
-
-      {/* ── discovered devices ── */}
-      <section ref={inventoryRef} className="space-y-4 scroll-mt-6">
-        <SectionLabel>Discovered devices</SectionLabel>
-        <div className="bg-white dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 shadow-sm overflow-hidden flex flex-col">
-        {/* Table Toolbar */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-700/60 flex flex-col sm:flex-row gap-4 items-center justify-between bg-slate-50/50 dark:bg-slate-800/20">
-          <div className="relative w-full sm:w-80">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-400">search</span>
-            <input 
-              type="text" 
-              placeholder="Search by IP, name or MAC" 
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm transition-shadow"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            <div className="flex gap-2">
-              <select 
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary appearance-none outline-none pr-8 relative transition-colors"
-                style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%2394a3b8%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7rem top 50%', backgroundSize: '.65rem auto' }}
-              >
-                <option value="All">All statuses</option>
-                <option value="Active">Active</option>
-                <option value="Offline">Offline</option>
-                <option value="Unknown">Unknown</option>
-              </select>
-
-              <select 
-                value={filterRisk}
-                onChange={(e) => setFilterRisk(e.target.value)}
-                className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-primary focus:border-primary appearance-none outline-none pr-8 relative transition-colors"
-                style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%2394a3b8%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7rem top 50%', backgroundSize: '.65rem auto' }}
-              >
-                <option value="All">All risks</option>
-                <option value="Critical">Critical</option>
-                <option value="High">High</option>
-                <option value="Medium">Medium</option>
-                <option value="Low">Low</option>
-              </select>
+        <div className="flex flex-col border-t border-slate-200 dark:border-slate-800 xl:border-l xl:border-t-0">
+          {running ? (
+            <div className="p-5 sm:p-6" role="status">
+              <p className="text-sm text-slate-500 dark:text-slate-400">Scanning now</p>
+              <p className="mt-1 break-all font-mono text-lg font-medium text-slate-900 dark:text-white">{running.target}</p>
+              <p className="mt-5 text-5xl font-medium tracking-tight tabular-nums text-slate-900 dark:text-white">{Math.round(progress)}<span className="text-2xl text-slate-500 dark:text-slate-400">%</span></p>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full origin-left rounded-full bg-primary transition-transform duration-1000" style={{ transform: `scaleX(${progress / 100})` }} /></div>
+              <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{running.scan_type}, started {timeAgo(running.started_at).toLowerCase()}. You can leave this page, it keeps going.</p>
+              <button type="button" onClick={cancel} className={`${DANGER} mt-5 w-full`}>Cancel active scan</button>
             </div>
-            
-            <div className="relative">
-              <button 
-                onClick={() => setShowExportMenu(!showExportMenu)}
-                className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
-              >
-                <span className="material-symbols-outlined text-[18px]">download</span>
-                Export
-                <span className={`material-symbols-outlined text-[18px] transition-transform ${showExportMenu ? 'rotate-180' : ''}`}>expand_more</span>
-              </button>
-              
-              {showExportMenu && (
-                <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden z-20 animate-fade-in">
-                  <div className="flex flex-col p-1">
-                    <button
-                      onClick={() => { setShowExportMenu(false); handleExportExcel(); }}
-                      className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400 rounded-lg transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[20px]">table_chart</span>
-                      Excel (.xlsx)
-                    </button>
-                    <button
-                      onClick={() => { setShowExportMenu(false); handleExportLog(); }}
-                      className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 rounded-lg transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[20px]">description</span>
-                      Log (.txt)
-                    </button>
-                  </div>
+          ) : (
+            <form onSubmit={start} className="p-5 sm:p-6">
+              <label htmlFor="target" className="block text-sm font-medium text-slate-700 dark:text-slate-200">Addresses to scan</label>
+              <input id="target" required value={ipRange} onChange={(event) => { setIpRange(event.target.value); setViewed(null); setCell(null); setError(''); }} placeholder="192.168.1.0/24" spellCheck="false" autoComplete="off" className={`${FIELD} mt-1.5 font-mono`} />
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{target ? `${(target.end - target.start + 1).toLocaleString('en-US')} ${target.end === target.start ? 'address' : 'addresses'}` : 'A range like 192.168.1.0/24, one address, or a host name'}</p>
+              <fieldset className="mt-5">
+                <legend className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-200">How hard to look</legend>
+                {SCAN_CHOICES.map(([value, label, hint]) => (
+                  <label key={value} className={`-mx-2 flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 transition-colors ${scanType === value ? 'bg-primary/5 dark:bg-primary/15' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}>
+                    <input type="radio" name="scan-type" value={value} checked={scanType === value} onChange={() => setScanType(value)} className="mt-0.5 border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-900 text-[#0b6bd0] focus:ring-primary/30" />
+                    <span className="text-sm leading-5"><span className="font-medium text-slate-900 dark:text-white">{label}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{hint}</span></span>
+                  </label>
+                ))}
+              </fieldset>
+              {scanType === 'Scheduled Scan' && (
+                <div className="mt-3">
+                  <label htmlFor="when" className="block text-sm font-medium text-slate-700 dark:text-slate-200">Date and time</label>
+                  <input id="when" type="datetime-local" value={scheduledTime} onChange={(event) => setScheduledTime(event.target.value)} className={`${FIELD} mt-1.5`} />
                 </div>
               )}
-            </div>
-
-            <button
-              onClick={() => setShowDeleteAllDevicesModal(true)}
-              disabled={discoveredDevices.length === 0}
-              className="flex items-center gap-2 px-4 py-2 border border-red-200 dark:border-red-500/30 rounded-lg text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px]">delete_sweep</span>
-              Delete all
-            </button>
-          </div>
-        </div>
-
-        {/* Devices Table */}
-        <div className="overflow-x-auto w-full">
-          {loadState === 'loading' ? (
-            <div role="status" className="space-y-3 p-4">
-              <span className="sr-only">Loading devices</span>
-              {[0, 1, 2, 3, 4].map((row) => (
-                <div key={row} className="h-10 rounded-lg bg-slate-100 dark:bg-slate-800" />
-              ))}
-            </div>
-          ) : loadState === 'error' ? (
-            <EmptyState
-              icon="sync_problem"
-              title="Devices could not be loaded"
-              description="Check that the backend is running, then try again."
-              actionLabel="Try again"
-              onAction={() => { setLoadState('loading'); fetchData(); }}
-            />
-          ) : sortedDevices.length === 0 ? (
-            <EmptyState
-              icon={discoveredDevices.length === 0 ? 'travel_explore' : 'filter_alt_off'}
-              title={discoveredDevices.length === 0 ? 'No devices discovered yet' : 'No devices match these filters'}
-              description={discoveredDevices.length === 0 ? 'Run a discovery scan to populate this inventory.' : 'Try clearing search, status, or risk filters to broaden the device list.'}
-              actionLabel={discoveredDevices.length === 0 ? 'Start discovery' : undefined}
-              onAction={discoveredDevices.length === 0 ? handleScan : undefined}
-              secondaryLabel={discoveredDevices.length > 0 ? 'Clear filters' : undefined}
-              onSecondary={discoveredDevices.length > 0 ? () => {
-                setSearchQuery('');
-                setFilterStatus('All');
-                setFilterRisk('All');
-              } : undefined}
-            />
-          ) : (
-            <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 z-10">
-                <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('name')}>
-                  <div className="flex items-center">Device {renderSortIcon('name')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('ip')}>
-                  <div className="flex items-center">IP address {renderSortIcon('ip')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('mac')}>
-                  <div className="flex items-center">MAC address {renderSortIcon('mac')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('os')}>
-                  <div className="flex items-center">OS and type {renderSortIcon('os')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('openPortsCount')}>
-                  <div className="flex items-center">Ports {renderSortIcon('openPortsCount')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('status')}>
-                  <div className="flex items-center">Status {renderSortIcon('status')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('risk')}>
-                  <div className="flex items-center">Risk {renderSortIcon('risk')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer group hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => handleSort('lastSeen')}>
-                  <div className="flex items-center">Last seen {renderSortIcon('lastSeen')}</div>
-                </th>
-                <th className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400 text-right">Actions</th>
-              </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-              {paginatedDevices.map((device) => (
-                <tr
-                  key={device.id}
-                  className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors group cursor-pointer"
-                  onClick={() => navigate(`/discovery/${device.id}`)}
-                >
-                  <td className="px-3 py-3 truncate">
-                    <div className="flex items-center gap-2.5">
-                      <div className="size-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
-                        <span className="material-symbols-outlined text-[15px]">
-                          {device.type === 'Server' ? 'dns' :
-                           device.type === 'Workstation' ? 'laptop_windows' :
-                           device.type === 'Network' ? 'router' :
-                           device.type === 'Database' ? 'database' : 'help_center'}
-                        </span>
-                      </div>
-                      <span className="text-[13px] font-medium text-slate-900 dark:text-slate-100 truncate">{device.name}</span>
-                      {device.isNew && (
-                        <span className="shrink-0 inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                          <span className="material-symbols-outlined text-[12px]">fiber_new</span>
-                          New
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3 text-xs font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">{device.ip}</td>
-                  <td className="px-3 py-3 text-xs font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">{device.mac}</td>
-                  <td className="px-3 py-3 truncate">
-                    <div className="flex flex-col truncate">
-                      <span className="text-[13px] font-medium text-slate-700 dark:text-slate-300 leading-tight truncate">{device.os}</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 truncate">{device.type}</span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300 tabular-nums">
-                      {device.openPortsCount}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3">{getStatusBadge(device.status)}</td>
-                  <td className="px-3 py-3">{getRiskBadge(device.risk)}</td>
-                  <td className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">{device.lastSeen}</td>
-                  <td className="px-3 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                      {canMutateDevices && (
-                        <button 
-                          className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
-                          title="Delete device"
-                          aria-label={`Delete ${device.name}`}
-                          onClick={(e) => handleDeleteDevice(e, device.id)}
-                        >
-                          <span className="material-symbols-outlined text-[18px]">delete</span>
-                        </button>
-                      )}
-                      <button 
-                        className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                        title="View details"
-                        aria-label={`View ${device.name}`}
-                        onClick={(e) => { e.stopPropagation(); navigate(`/discovery/${device.id}`); }}
-                      >
-                        <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              </tbody>
-            </table>
+              {(error || scan?.status === 'Failed') && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-400">{error || scan.error_message || 'The last scan failed.'}</p>}
+              <button type="submit" disabled={starting} className={`${PRIMARY} mt-5 w-full`}>{starting ? 'Starting…' : scanType === 'Scheduled Scan' ? 'Schedule scan' : 'Start discovery'}</button>
+              <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{lastDone ? `Last finished ${timeAgo(lastDone.ended_at).toLowerCase()}, on ${lastDone.target}` : 'No scan has finished yet'}</p>
+            </form>
           )}
-        </div>
 
-        {/* Pagination footer */}
-        {sortedDevices.length > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3.5 border-t border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/20">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Showing <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{pageStart}-{pageEnd}</span> of{' '}
-              <span className="font-medium text-slate-700 dark:text-slate-200 tabular-nums">{sortedDevices.length}</span> devices
-            </p>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                aria-label="Previous page"
-                className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <span className="material-symbols-outlined text-[20px]">chevron_left</span>
-              </button>
-              {buildPageList(currentPage, totalPages).map((page, i) =>
-                page === '…' ? (
-                  <span key={`gap-${i}`} className="w-9 text-center text-sm text-slate-400 dark:text-slate-500 select-none">…</span>
-                ) : (
-                  <button
-                    key={page}
-                    type="button"
-                    onClick={() => setCurrentPage(page)}
-                    aria-current={currentPage === page ? 'page' : undefined}
-                    className={`h-9 min-w-9 px-2 rounded-lg text-sm font-medium tabular-nums transition-colors ${
-                      currentPage === page
-                        ? 'bg-primary text-white shadow-sm '
-                        : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
-                    }`}
-                  >
-                    {page}
-                  </button>
-                )
-              )}
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                aria-label="Next page"
-                className="flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <span className="material-symbols-outlined text-[20px]">chevron_right</span>
-              </button>
-            </div>
+          <div className="mt-auto min-h-[9.5rem] border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-5 sm:p-6" aria-live="polite">
+            {cell === null ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">Pick an address in the grid to see what is there.</p>
+            ) : (
+              <>
+                <p className="font-mono text-sm text-slate-500 dark:text-slate-400">{pickedIp}</p>
+                <p className="mt-0.5 break-words text-base font-medium text-slate-900 dark:text-white">{picked ? picked.name : 'Nothing found here'}</p>
+                {picked ? (
+                  <>
+                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{picked.os === 'Unknown' ? 'Unknown system' : picked.os}, {picked.online ? 'online' : 'offline'}, {picked.openPorts.length} open {picked.openPorts.length === 1 ? 'port' : 'ports'}</p>
+                    <p className="mt-1 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">{picked.findings > 0 && <SeverityMark severity={picked.risk} />}{picked.findings ? `${picked.findings} open ${picked.findings === 1 ? 'finding' : 'findings'}` : 'No open findings'}</p>
+                    <button type="button" onClick={() => open(picked)} className={`${SECONDARY} mt-3`}>Open device</button>
+                  </>
+                ) : !running && (
+                  <button type="button" onClick={() => { setIpRange(pickedIp); setViewed(current); }} className={`${SECONDARY} mt-3`}>Scan only this address</button>
+                )}
+              </>
+            )}
           </div>
-        )}
         </div>
       </section>
 
-      {/* Delete All Devices Modal */}
-      {showDeleteAllDevicesModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 animate-fade-in">
-          <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-2xl border border-slate-200 dark:border-slate-700">
-            <div className="flex flex-col items-center text-center gap-4">
-              <div className="size-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center text-red-500 mb-2">
-                <span className="material-symbols-outlined text-3xl">delete_forever</span>
-              </div>
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Delete all devices?</h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                This will permanently remove <strong className="text-slate-900 dark:text-white">all {discoveredDevices.length} devices</strong> along with all associated vulnerabilities and scan records from the database. This action <strong className="text-red-500">cannot be undone</strong>.
-              </p>
-
-              <div className="flex gap-3 w-full mt-4">
-                <button
-                  onClick={() => setShowDeleteAllDevicesModal(false)}
-                  disabled={isDeletingAllDevices}
-                  className="flex-1 px-4 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleDeleteAllDevices}
-                  disabled={isDeletingAllDevices}
-                  className="flex-1 px-4 py-2.5 rounded-lg text-sm font-medium bg-red-500 hover:bg-red-600 text-white transition-colors focus:ring-4 focus:ring-red-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {isDeletingAllDevices ? (
-                    <><span className="material-symbols-outlined text-[16px] animate-spin">autorenew</span> Deleting...</>
-                  ) : (
-                    'Delete all'
-                  )}
-                </button>
-              </div>
-            </div>
+      <section ref={inventoryRef} className={`${SURFACE} scroll-mt-6`}>
+        <header className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+          <h2 className="text-base font-medium text-slate-900 dark:text-white">Everything found so far</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="search" aria-label="Search devices" placeholder="IP, name or MAC" value={searchQuery} onChange={(event) => set({ searchQuery: event.target.value })} className={`${FIELD} sm:!w-48`} />
+            <select aria-label="Status" value={filterStatus} onChange={(event) => set({ filterStatus: event.target.value })} className={`${FIELD} !w-auto pr-9`}><option value="All">Any status</option><option value="Active">Online</option><option value="Offline">Offline</option></select>
+            <select aria-label="Risk" value={filterRisk} onChange={(event) => set({ filterRisk: event.target.value })} className={`${FIELD} !w-auto pr-9`}><option value="All">Any risk</option>{['Critical', 'High', 'Medium', 'Low'].map((level) => <option key={level}>{level}</option>)}<option value="None">No findings</option></select>
+            <ExportMenu disabled={!shown.length} items={[
+              { label: 'Excel (.xlsx)', icon: 'table_chart', onClick: () => downloadExcel(deviceSheets(exportRows), `cyberguard_discovery_${Date.now()}.xlsx`) },
+              { label: 'Log (.txt)', icon: 'description', onClick: () => downloadText(deviceReport(exportRows), `cyberguard_device_logs_${Date.now()}.txt`) },
+            ]} />
+            <button type="button" disabled={!devices.length} onClick={() => setDeleting('all')} className={DANGER}>Delete all</button>
           </div>
-        </div>
-      )}
+        </header>
+        {loadState === 'loading' ? (
+          <div role="status" className="space-y-3 px-6 pb-6"><span className="sr-only">Loading devices</span>{[0, 1, 2, 3, 4].map((row) => <Skeleton key={row} className="h-11" />)}</div>
+        ) : !shown.length ? (
+          <div className="border-t border-slate-200 dark:border-slate-800">
+            <EmptyState
+              icon={devices.length ? 'filter_alt_off' : 'travel_explore'}
+              title={devices.length ? 'No devices match these filters' : 'No devices discovered yet'}
+              description={devices.length ? 'Clear the search, status or risk filter.' : 'Run a discovery scan and they will be listed here.'}
+              secondaryLabel={devices.length ? 'Clear filters' : undefined}
+              onSecondary={() => set({ searchQuery: '', filterStatus: 'All', filterRisk: 'All' })}
+            />
+          </div>
+        ) : (
+          <>
+            <table className="w-full table-auto text-left text-sm">
+              <thead>
+                <tr className="border-y border-slate-200 dark:border-slate-800">
+                  {COLUMNS.map(([key, label, hide = '']) => {
+                    const on = sortConfig.key === key;
+                    return (
+                      <th key={key} scope="col" aria-sort={on ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className={`px-3 first:pl-5 sm:first:pl-6 ${hide}`}>
+                        <button type="button" onClick={() => set({ sortConfig: { key, direction: on && sortConfig.direction === 'asc' ? 'desc' : 'asc' } })} className={`flex min-h-10 items-center gap-1 whitespace-nowrap text-xs ${on ? 'font-medium text-slate-900 dark:text-white' : 'font-normal text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}>
+                          {label}{on && <span className="material-symbols-outlined text-[14px]">{sortConfig.direction === 'asc' ? 'arrow_upward' : 'arrow_downward'}</span>}
+                        </button>
+                      </th>
+                    );
+                  })}
+                  {canDelete && <th scope="col" className="w-14"><span className="sr-only">Actions</span></th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {shown.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE).map((device) => (
+                  <tr key={device.id} onClick={() => open(device)} className="cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="max-w-[9.5rem] px-3 py-3 pl-5 sm:max-w-[16rem] sm:pl-6">
+                      <button type="button" onClick={(event) => { event.stopPropagation(); open(device); }} className="block max-w-full truncate text-left font-medium text-slate-900 dark:text-white hover:underline">{device.name}</button>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">{device.isNew && <span className="font-medium text-primary">New, </span>}{device.online ? 'Online' : 'Offline'}</span>
+                      <span className="block font-mono text-xs text-slate-600 dark:text-slate-300 sm:hidden">{device.ip}</span>
+                    </td>
+                    <td className="hidden whitespace-nowrap px-3 py-3 font-mono text-[13px] text-slate-700 dark:text-slate-200 sm:table-cell">{device.ip}</td>
+                    <td className="hidden whitespace-nowrap px-3 py-3 font-mono text-[13px] text-slate-500 dark:text-slate-400 xl:table-cell">{device.mac}</td>
+                    <td className="hidden max-w-[13rem] truncate px-3 py-3 text-slate-700 dark:text-slate-200 md:table-cell">{device.os}</td>
+                    <td className="hidden max-w-[12rem] truncate px-3 py-3 font-mono text-[13px] text-slate-700 dark:text-slate-200 lg:table-cell">{device.openPorts.length ? device.openPorts.map((port) => port.port).join(' ') : <span className="font-sans text-slate-500 dark:text-slate-400">None known</span>}</td>
+                    <td className="px-3 py-3"><span className="flex items-center gap-2 text-slate-900 dark:text-white">{device.risk !== 'none' && <SeverityMark severity={device.risk} />}{device.risk === 'none' ? <span className="text-slate-500 dark:text-slate-400">None</span> : levelName(device.risk)}</span></td>
+                    <td className="hidden whitespace-nowrap px-3 py-3 text-slate-500 dark:text-slate-400 md:table-cell" title={device.lastSeen ? new Date(device.lastSeen).toLocaleString() : undefined}>{timeAgo(device.lastSeen)}</td>
+                    {canDelete && <td className="pr-3"><button type="button" onClick={(event) => { event.stopPropagation(); setDeleting(device); }} aria-label={`Delete ${device.name}`} title="Delete" className={`${ICON_BUTTON} hover:text-red-600 dark:hover:text-red-400`}><span className="material-symbols-outlined text-[18px]">delete</span></button></td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Pager page={visiblePage} pageSize={PAGE_SIZE} total={shown.length} noun="devices" onPage={setPage} />
+          </>
+        )}
+      </section>
 
+      {deleting && (
+        <ConfirmDialog title={deleting === 'all' ? 'Delete all devices?' : `Delete ${deleting.name}?`} confirmLabel={deleting === 'all' ? 'Delete all' : 'Delete device'} busyLabel="Deleting…" busy={busy} onConfirm={remove} onClose={() => setDeleting(null)}>
+          {deleting === 'all' ? `All ${devices.length} devices go, together with every finding and every scan record. This cannot be undone.` : `${deleting.ip} is removed from the inventory. A later scan can find it again.`}
+        </ConfirmDialog>
+      )}
     </div>
   );
 };
