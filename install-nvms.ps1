@@ -312,6 +312,11 @@ FFUF_WORDLIST=
 "@ | Set-Content -Path $envFile -Encoding UTF8
             Write-Ok "Created .env at $envFile (random JWT_SECRET generated)."
         }
+
+        # Fill in secrets that are still empty, such as the key the app uses to talk to ZAP.
+        Push-Location $RepoPath
+        npm run setup
+        Pop-Location
     }
 }
 

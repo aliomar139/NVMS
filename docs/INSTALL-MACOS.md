@@ -41,9 +41,9 @@ ZAP is the one exception: the script detects `ZAP.app` and writes its launcher
 
 If Homebrew isn't installed, the script installs it first.
 
-It also creates `.env` at the **repo root** (where the app reads it) with a
-random `JWT_SECRET`, a local `MONGO_URI`, and the detected `ZAP_PATH`. An
-existing `.env` is never overwritten.
+It also creates `.env` at the **repo root** (where the app reads it) with
+its own `JWT_SECRET` and `ZAP_API_KEY`, a local `MONGO_URI` and the detected
+`ZAP_PATH`. In a `.env` that already exists, only missing secrets are filled in.
 
 ## Important: scanning on macOS
 

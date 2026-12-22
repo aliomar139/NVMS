@@ -55,8 +55,8 @@ export const ToastProvider = ({ children }) => {
             <div className="flex items-start gap-3">
               <span className="material-symbols-outlined mt-0.5 text-[22px]">{iconMap[toast.type] || iconMap.info}</span>
               <div className="min-w-0 flex-1">
-                {toast.title && <p className="text-sm font-black">{toast.title}</p>}
-                <p className="text-sm font-bold leading-snug">{toast.message}</p>
+                {toast.title && <p className="text-sm font-semibold">{toast.title}</p>}
+                <p className="text-sm font-medium leading-snug">{toast.message}</p>
               </div>
               <button
                 type="button"

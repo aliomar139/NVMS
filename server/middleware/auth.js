@@ -8,11 +8,14 @@
  * middlewares close that gap:
  *
  *   verifyToken   — requires a valid `Authorization: Bearer <jwt>` header and
- *                   attaches the decoded payload to req.user. Rejects with 401.
+ *                   sets req.user to { id, role }. The role is read from the
+ *                   database every time, so a changed role or a deleted account
+ *                   counts at once and not when the token expires. Rejects with 401.
  *   requireAdmin  — must run AFTER verifyToken; rejects non-admins with 403.
  */
 
 const jwt = require('jsonwebtoken');
+const User = require('../models/User');
 const {
   canAccessFeature,
   canManagePolicies
@@ -21,7 +24,7 @@ const {
 // Required environment variable — server/index.js refuses to boot without it.
 const JWT_SECRET = process.env.JWT_SECRET;
 
-function verifyToken(req, res, next) {
+async function verifyToken(req, res, next) {
   const header = req.headers.authorization || '';
   const [scheme, token] = header.split(' ');
 
@@ -29,12 +32,23 @@ function verifyToken(req, res, next) {
     return res.status(401).json({ error: 'Authentication required. Please sign in.' });
   }
 
+  const invalid = () => res.status(401).json({ error: 'Your session has expired or is invalid. Please sign in again.' });
+  let payload;
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
-    return next();
+    payload = jwt.verify(token, JWT_SECRET);
   } catch (err) {
-    return res.status(401).json({ error: 'Your session has expired or is invalid. Please sign in again.' });
+    return invalid();
   }
+
+  try {
+    const user = await User.findById(payload.id).select('role').lean();
+    if (!user) return invalid();
+    req.user = { id: String(user._id), role: user.role };
+  } catch (err) {
+    console.error('[auth] The account could not be checked:', err.message);
+    return res.status(503).json({ error: 'The database did not answer. Try again in a moment.' });
+  }
+  return next();
 }
 
 function requireAdmin(req, res, next) {

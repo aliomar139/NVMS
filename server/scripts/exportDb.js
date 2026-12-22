@@ -3,12 +3,12 @@
 require('dotenv').config({ quiet: true });
 const fs = require('fs');
 const mongoose = require('mongoose');
-const { BACKUP, COLLECTIONS, MONGO_URI } = require('./backup');
+const { collectBackup } = require('../services/backup');
+const { BACKUP, MONGO_URI } = require('./backupFile');
 
 const run = async () => {
   await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 });
-  const data = {};
-  for (const [name, Model] of Object.entries(COLLECTIONS)) data[name] = await Model.find({}).lean();
+  const data = await collectBackup();
   fs.writeFileSync(BACKUP, JSON.stringify(data, null, 2), { mode: 0o600 });
   console.log(`Saved to ${BACKUP}. Keep it private: it holds password hashes and your network's addresses.`);
 };

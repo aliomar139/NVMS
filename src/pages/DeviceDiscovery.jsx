@@ -144,6 +144,7 @@ const DeviceDiscovery = () => {
   const [view, setView] = useView(['map', 'list'], location.state?.focusAtRisk ? 'list' : 'map');
   const poll = useRef(null);
   const targetField = useRef(null);
+  const edited = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -189,7 +190,7 @@ const DeviceDiscovery = () => {
     fetch(`${API}/system/config`)
       .then((res) => (res.ok ? res.json() : null))
       .then((config) => {
-        if (!config?.scanPreferences?.targetRange) return;
+        if (!config?.scanPreferences?.targetRange || edited.current) return; // never overwrite what was just typed
         setIpRange(config.scanPreferences.targetRange);
         const preferred = DEFAULT_SCANS[config.scanPreferences.defaultScanType];
         if (preferred) setScanType(preferred);
@@ -237,6 +238,7 @@ const DeviceDiscovery = () => {
 
   const devicesOf = (subnet) => devices.filter((device) => subnetOf(device.ip) === subnet);
   const aim = (range) => {
+    edited.current = true;
     setIpRange(range);
     setError('');
     targetField.current?.focus();
@@ -322,8 +324,8 @@ const DeviceDiscovery = () => {
       <PageHeader title="Devices" description={lead} />
       <MissingToolsNotice requires={['nmap']} />
       <ScanBar
-        choices={SCAN_CHOICES} scanType={scanType} onScanType={setScanType}
-        range={ipRange} onRange={(value) => { setIpRange(value); setError(''); }} rangeRef={targetField} size={target ? target.end - target.start + 1 : null}
+        choices={SCAN_CHOICES} scanType={scanType} onScanType={(value) => { edited.current = true; setScanType(value); }}
+        range={ipRange} onRange={(value) => { edited.current = true; setIpRange(value); setError(''); }} rangeRef={targetField} size={target ? target.end - target.start + 1 : null}
         when={scheduledTime} onWhen={setScheduledTime} starting={starting}
         error={error || (scan?.status === 'Failed' ? scan.error_message || 'The last scan failed.' : '')}
         lastDone={lastDone} running={running} progress={progress} onStart={start} onCancel={cancel}
@@ -428,7 +430,7 @@ const DeviceDiscovery = () => {
 
       {deleting && (
         <ConfirmDialog title={deleting === 'all' ? 'Delete all devices?' : `Delete ${deleting.name}?`} confirmLabel={deleting === 'all' ? 'Delete all' : 'Delete device'} busyLabel="Deleting…" busy={busy} onConfirm={remove} onClose={() => setDeleting(null)}>
-          {deleting === 'all' ? `All ${devices.length} devices go, together with every finding and every scan record. This cannot be undone.` : `${deleting.ip} is removed from the inventory. A later scan can find it again.`}
+          {deleting === 'all' ? `All ${devices.length} devices go, together with every finding and every scan record. This cannot be undone.` : `${deleting.ip} is removed together with its findings. A later scan can find it again.`}
         </ConfirmDialog>
       )}
     </div>

@@ -166,6 +166,8 @@ else
   } > "$ENV_FILE"
   ok "Created .env at $ENV_FILE (random JWT_SECRET generated)."
 fi
+# Fill in secrets that are still empty, such as the key the app uses to talk to ZAP.
+( cd "$REPO_DIR" && npm run setup ) || warn "Run 'npm run setup' in the project folder to finish .env."
 
 # --- done -------------------------------------------------------------------
 step "Installation complete"

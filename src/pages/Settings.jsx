@@ -26,8 +26,7 @@ const PROVIDERS = {
 };
 const START = {
   alerts: { emailNotificationsEnabled: true, emailOnSuccess: true, emailOnFailure: true, emailOnCriticalVuln: true },
-  scan: { defaultScanType: 'Quick', targetRange: '192.168.0.0/24', timeout: 30, maxConcurrentScans: 5 },
-  general: { systemName: 'CyberGuard', organizationName: '' },
+  scan: { defaultScanType: 'Quick', targetRange: '192.168.0.0/24', maxConcurrentScans: 5 },
   smtp: { host: '', port: 587, secure: false, user: '', password: '', enabled: false, passwordSet: false },
   retention: { scanHistoryDays: 0 },
 };
@@ -70,7 +69,6 @@ const Settings = () => {
       const next = {
         alerts: pick(START.alerts, mine.notificationPreferences),
         scan: pick(START.scan, system.scanPreferences),
-        general: pick(START.general, system.general),
         smtp: { ...pick(START.smtp, system.smtp), password: '' },
         retention: pick(START.retention, system.dataRetention),
       };
@@ -101,7 +99,7 @@ const Settings = () => {
   const changed = (group, ...keys) => keys.some((key) => form[group][key] !== saved[group][key]);
   const edits = Object.keys(form).flatMap((group) => Object.keys(form[group]).filter((key) => changed(group, key)).map((key) => `${group}.${key}`));
   const dirty = edits.length;
-  const unsaved = new Set(edits.map((edit) => ({ alerts: 'email', scan: 'scans', smtp: 'server', general: 'system', retention: 'system' }[edit.split('.')[0]])));
+  const unsaved = new Set(edits.map((edit) => ({ alerts: 'email', scan: 'scans', smtp: 'server', retention: 'system' }[edit.split('.')[0]])));
 
   useEffect(() => {
     if (!dirty) return undefined;
@@ -115,7 +113,6 @@ const Settings = () => {
     if (!isAdmin) return found;
     if (!form.scan.targetRange.trim()) found.targetRange = 'Enter a range, such as 192.168.1.0/24.';
     else if (/[/]/.test(form.scan.targetRange) && !parseTarget(form.scan.targetRange)) found.targetRange = 'That is not a valid range.';
-    if (!(Number(form.scan.timeout) >= 1)) found.timeout = 'Enter 1 or more.';
     if (!(Number(form.scan.maxConcurrentScans) >= 1)) found.maxConcurrentScans = 'Enter 1 or more.';
     if (form.smtp.enabled) {
       if (!form.smtp.host.trim()) found.host = 'Enter the server address.';
@@ -131,7 +128,7 @@ const Settings = () => {
     const found = check();
     setProblems(found);
     if (Object.keys(found).length) {
-      show(['targetRange', 'timeout', 'maxConcurrentScans'].some((key) => found[key]) ? 'scans' : 'server');
+      show(['targetRange', 'maxConcurrentScans'].some((key) => found[key]) ? 'scans' : 'server');
       requestAnimationFrame(() => page.current.querySelector('section:not([hidden]) [role=alert]')?.scrollIntoView({ block: 'center' }));
       return;
     }
@@ -149,15 +146,14 @@ const Settings = () => {
         setSaved((now) => ({ ...now, alerts: form.alerts }));
       }
       const body = {};
-      if (touched('scan')) body.scanPreferences = { ...form.scan, targetRange: form.scan.targetRange.trim(), timeout: Number(form.scan.timeout), maxConcurrentScans: Number(form.scan.maxConcurrentScans) };
-      if (touched('general')) body.general = form.general;
+      if (touched('scan')) body.scanPreferences = { ...form.scan, targetRange: form.scan.targetRange.trim(), maxConcurrentScans: Number(form.scan.maxConcurrentScans) };
       if (touched('smtp')) { const { passwordSet, ...mail } = form.smtp; body.smtp = { ...mail, port: Number(mail.port) }; }
       if (touched('retention')) body.dataRetention = form.retention;
       if (Object.keys(body).length) {
         const response = await fetch(`${API}/data/system/config`, json('PUT', body));
         if (!response.ok) throw new Error(await readError(response, 'The system settings were not saved.'));
         const config = await response.json();
-        const next = { ...form, scan: pick(START.scan, config.scanPreferences), general: pick(START.general, config.general), smtp: { ...pick(START.smtp, config.smtp), password: '' }, retention: pick(START.retention, config.dataRetention) };
+        const next = { ...form, scan: pick(START.scan, config.scanPreferences), smtp: { ...pick(START.smtp, config.smtp), password: '' }, retention: pick(START.retention, config.dataRetention) };
         setForm(next);
         setSaved(next);
         localStorage.setItem('scanPreferences', JSON.stringify(next.scan));
@@ -191,9 +187,9 @@ const Settings = () => {
     if (!chosen) return;
     try {
       const data = JSON.parse(await chosen.text());
-      const parts = ['users', 'devices', 'scans', 'vulnerabilities', 'policies'].filter((key) => Array.isArray(data?.[key]));
+      const parts = ['users', 'devices', 'scans', 'vulnerabilities', 'policies', 'reports'].filter((key) => Array.isArray(data?.[key]));
       if (!parts.length) throw new Error('shape');
-      setBackup({ name: chosen.name, data, counts: parts.map((key) => `${data[key].length} ${key === 'vulnerabilities' ? 'findings' : key}`).join(', '), noUsers: !data.users?.length });
+      setBackup({ name: chosen.name, data, counts: parts.map((key) => `${data[key].length} ${key === 'vulnerabilities' ? 'findings' : key}`).join(', '), noAdmin: !data.users?.some(({ role }) => role === 'admin') });
     } catch {
       showToast({ message: 'That file is not a CyberGuard backup.', type: 'error' });
     }
@@ -227,7 +223,7 @@ const Settings = () => {
     }
   };
 
-  const { alerts, scan, general, smtp, retention } = form;
+  const { alerts, scan, smtp, retention } = form;
   const events = alerts.emailNotificationsEnabled ? [alerts.emailOnSuccess, alerts.emailOnFailure, alerts.emailOnCriticalVuln].filter(Boolean).length : 0;
   const mailReady = !isAdmin || !smtp.enabled || Boolean(smtp.host && smtp.user && (smtp.password || smtp.passwordSet));
   const range = parseTarget(scan.targetRange);
@@ -302,13 +298,10 @@ const Settings = () => {
                 <Section {...at('scans')} title="Scans" text="What a new search for devices starts with.">
                   <Setting label="Network range" htmlFor="range" hint={size ? `${size.toLocaleString('en-US')} ${size === 1 ? 'address' : 'addresses'} in every scan` : 'A range such as 192.168.1.0/24'} changed={changed('scan', 'targetRange')} problem={problems.targetRange}><input id="range" value={scan.targetRange} onChange={(event) => set('scan', { targetRange: event.target.value })} className={`${FIELD} font-mono sm:w-72`} /></Setting>
                   <Setting label="Kind of scan" htmlFor="kind" changed={changed('scan', 'defaultScanType')}><select id="kind" value={scan.defaultScanType} onChange={(event) => set('scan', { defaultScanType: event.target.value })} className={`${FIELD} sm:w-72`}>{Object.entries(DEFAULT_SCANS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Setting>
-                  <Setting label="Timeout in seconds" htmlFor="timeout" hint="Stored only. Scans do not use it yet." changed={changed('scan', 'timeout')} problem={problems.timeout}><input id="timeout" type="number" min="1" value={scan.timeout} onChange={(event) => set('scan', { timeout: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
-                  <Setting label="Scans at the same time" htmlFor="parallel" hint="Stored only. Scans do not use it yet." changed={changed('scan', 'maxConcurrentScans')} problem={problems.maxConcurrentScans}><input id="parallel" type="number" min="1" value={scan.maxConcurrentScans} onChange={(event) => set('scan', { maxConcurrentScans: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
+                  <Setting label="Scans at the same time" htmlFor="parallel" hint="Another scan has to wait for one to finish." changed={changed('scan', 'maxConcurrentScans')} problem={problems.maxConcurrentScans}><input id="parallel" type="number" min="1" value={scan.maxConcurrentScans} onChange={(event) => set('scan', { maxConcurrentScans: event.target.value })} className={`${FIELD} sm:w-28`} /></Setting>
                 </Section>
 
                 <Section {...at('system')} title="System">
-                  <Setting label="System name" htmlFor="system-name" hint="Stored only. The app does not show it yet." changed={changed('general', 'systemName')}><input id="system-name" value={general.systemName} onChange={(event) => set('general', { systemName: event.target.value })} className={`${FIELD} sm:w-72`} /></Setting>
-                  <Setting label="Organization" htmlFor="organization" hint="Stored only. The app does not show it yet." changed={changed('general', 'organizationName')}><input id="organization" value={general.organizationName} onChange={(event) => set('general', { organizationName: event.target.value })} className={`${FIELD} sm:w-72`} /></Setting>
                   <Setting label="Keep scans for" htmlFor="retention" hint="Older scans are deleted by themselves, for everyone." changed={changed('retention', 'scanHistoryDays')}><select id="retention" value={retention.scanHistoryDays} onChange={(event) => set('retention', { scanHistoryDays: Number(event.target.value) })} className={`${FIELD} sm:w-72`}>{[[0, 'Forever'], [30, '30 days'], [60, '60 days'], [90, '90 days'], [365, '1 year']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Setting>
                 </Section>
               </>
@@ -316,7 +309,7 @@ const Settings = () => {
 
             {canData && (
               <Section {...at('data')} title="Data">
-                <Setting label="Download a backup" hint="People, devices, scans, findings and policies in one file. It holds password hashes, so store it somewhere private."><button type="button" disabled={Boolean(working)} onClick={download} className={SECONDARY}>{working === 'export' ? 'Preparing…' : 'Download'}</button></Setting>
+                <Setting label="Download a backup" hint="People, devices, scans, findings, policies, reports and settings in one file. It holds password hashes, so store it somewhere private."><button type="button" disabled={Boolean(working)} onClick={download} className={SECONDARY}>{working === 'export' ? 'Preparing…' : 'Download'}</button></Setting>
                 <Setting label="Restore a backup" hint="Replaces everything here with what is in the file."><input ref={file} type="file" accept=".json" aria-label="Backup file" onChange={readBackup} className="hidden" /><button type="button" disabled={Boolean(working)} onClick={() => file.current.click()} className={SECONDARY}>Choose a file</button></Setting>
                 <Setting label="Delete all network data" hint="Devices, scans, findings and policies. Accounts, reports and settings stay."><button type="button" disabled={Boolean(working)} onClick={() => setWiping(true)} className={DANGER}>Delete all</button></Setting>
               </Section>
@@ -336,9 +329,9 @@ const Settings = () => {
       )}
 
       {backup && (
-        <ConfirmDialog title="Replace everything with this backup?" confirmLabel="Replace everything" busyLabel="Restoring…" busy={working === 'import'} onConfirm={restore} onClose={() => setBackup(null)}>
+        <ConfirmDialog title="Replace everything with this backup?" confirmLabel="Replace everything" busyLabel="Restoring…" busy={working === 'import'} disabled={backup.noAdmin} onConfirm={restore} onClose={() => setBackup(null)}>
           <p><span className="break-all font-medium text-slate-900 dark:text-white">{backup.name}</span> holds {backup.counts}. All current data is deleted first, accounts included.</p>
-          {backup.noUsers && <p className="mt-2 font-medium text-red-700 dark:text-red-400">This file has no accounts in it, so nobody would be able to sign in afterwards.</p>}
+          {backup.noAdmin && <p className="mt-2 font-medium text-red-700 dark:text-red-400">This file has no admin account in it, so it cannot be restored.</p>}
         </ConfirmDialog>
       )}
       {wiping && (

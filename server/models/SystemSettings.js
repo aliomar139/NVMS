@@ -13,11 +13,6 @@ const systemSettingsSchema = new mongoose.Schema({
     enabled: { type: Boolean, default: false }
   },
   
-  general: {
-    systemName: { type: String, default: 'CyberGuard' },
-    organizationName: { type: String, default: 'Academic University' }
-  },
-
   dataRetention: {
     // 0 means never delete. Otherwise, number of days.
     scanHistoryDays: { type: Number, default: 0 }
@@ -26,17 +21,15 @@ const systemSettingsSchema = new mongoose.Schema({
   scanPreferences: {
     defaultScanType: { type: String, default: 'Quick' },
     targetRange: { type: String, default: '192.168.0.0/24' },
-    timeout: { type: Number, default: 30 },
-    maxConcurrentScans: { type: Number, default: 5 }
+    maxConcurrentScans: { type: Number, default: 5, min: 1 }
   },
   
   updated_at: { type: Date, default: Date.now }
 });
 
 // Middleware to automatically update the 'updated_at' field
-systemSettingsSchema.pre('save', function(next) {
+systemSettingsSchema.pre('save', function () {
   this.updated_at = Date.now();
-  next();
 });
 
 module.exports = mongoose.model('SystemSettings', systemSettingsSchema);

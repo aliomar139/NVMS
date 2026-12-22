@@ -1,7 +1,7 @@
 # NVMS — Windows Setup (no Docker)
 
-A one-script setup so another machine (e.g. the doctor's Windows laptop) gets the
-exact same NVMS environment you run, and can scan **its own** local network.
+One script installs everything NVMS needs on a Windows computer, so it can scan
+the network that computer is on.
 
 ## How to run it
 
@@ -14,7 +14,7 @@ exact same NVMS environment you run, and can scan **its own** local network.
      powershell -ExecutionPolicy Bypass -File .\install-nvms.ps1
      ```
 3. Wait for it to finish, then **open a new terminal** (so the updated PATH and
-   environment variables load) and start NVMS the way you normally do.
+   environment variables load), go to the project folder and run `npm start`.
 
 ### Options
 
@@ -43,14 +43,14 @@ exact same NVMS environment you run, and can scan **its own** local network.
 If Chocolatey isn't already installed, the script installs it first — a clean
 Windows machine works with nothing pre-installed.
 
-It also generates a `.env` (in `server/` if present) with a random `JWT_SECRET`,
-a local `MONGO_URI`, and the detected `ZAP_PATH`. An existing `.env` is never
-overwritten.
+It also creates `.env` in the project folder with its own `JWT_SECRET` and
+`ZAP_API_KEY`, a local `MONGO_URI` and the detected `ZAP_PATH`. In a `.env` that
+already exists, only missing secrets are filled in.
 
 ## Important: scanning on Windows
 
 This native setup lets the laptop scan the network **it is physically connected
-to** — exactly like your machine does. That's the whole reason we're not using
+to**. That's the whole reason we're not using
 Docker: Docker Desktop on Windows runs containers inside a Linux VM, so a
 containerized scanner can't reach the real `192.168.x.x` LAN. Running the tools
 natively avoids that.

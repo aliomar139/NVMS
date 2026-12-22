@@ -16,7 +16,7 @@ NVMS (Network Vulnerability Monitoring System) is a web dashboard you run on you
 
 ## Try it with sample data
 
-You need [Node.js](https://nodejs.org) 18 or newer and [MongoDB](https://www.mongodb.com/try/download/community) running on your computer. The scanners are not needed for this.
+You need [Node.js](https://nodejs.org) 20 or newer and [MongoDB](https://www.mongodb.com/try/download/community) running on your computer. The scanners are not needed for this.
 
 ```bash
 git clone https://github.com/aliomar139/NVMS.git
@@ -85,9 +85,10 @@ No keys come with this repository. `npm run setup` writes a `.env` file that sta
 | --- | --- |
 | `JWT_SECRET` | Yes, and it is generated for you. It signs the sessions. |
 | `ZAP_API_KEY` | Generated for you and passed to ZAP. If you start ZAP yourself, copy the key from ZAP's API options instead. |
+| `HOST` | No. The server answers only your own computer. Change it only if you know why. |
 | `MONGO_URI` | Only if MongoDB is not on this computer at the default port. |
 | `SMTP_USER`, `SMTP_PASS` | Optional, for real emails. With Gmail, use an [app password](https://myaccount.google.com/apppasswords), not your normal one. |
-| `NMAP_PATH`, `NUCLEI_PATH`, `FFUF_PATH`, `ZAP_EXE_PATH` | Only if the app cannot find a scanner. |
+| `NMAP_PATH`, `NUCLEI_PATH`, `FFUF_PATH`, `ZAP_PATH` | Only if the app cannot find a scanner. |
 
 ## Commands
 
@@ -97,6 +98,7 @@ No keys come with this repository. `npm run setup` writes a `.env` file that sta
 | `npm run setup` | Creates `.env` and generates missing secrets |
 | `npm run demo` | Loads the sample data. Add `-- --replace` to delete existing devices, scans, findings, policies and reports first |
 | `npm run make-admin -- <email>` | Makes an account an admin |
+| `npm test` | Runs the server tests. MongoDB must be running. They use their own database, `nvms_test` |
 | `npm run db:export` | Saves the database to `backup.json`. Keep that file private |
 | `npm run db:import` | Restores `backup.json`, replacing what is in the database |
 
@@ -116,8 +118,8 @@ The server runs the scanners as separate programs, reads their output and saves 
 
 ## Good to know
 
-- It is made for one computer. The website expects the server at `http://localhost:5000`, and there is no HTTPS, so do not put it on the internet.
+- It is made for one computer. The website expects the server at `http://localhost:5000`, and there is no HTTPS, so do not put it on the internet or open it to your network.
 - Scanners miss things and sometimes report problems that are not there. Confirm a finding before you act on it.
-- Four settings are saved but not used yet: scan timeout, number of scans at once, system name and organization.
+- Scans run inside the server. If you stop it, running scans are marked as failed and you start them again.
 
 NVMS started as a group project. This is my own version, with a new interface, role based access and a simpler setup.
