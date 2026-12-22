@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import EmptyState from '../ui/EmptyState';
+import { deviceTypeFromOs } from '../../utils/deviceType';
 
 const PAGE_SIZE = 8; // devices per page
 
@@ -69,7 +70,7 @@ const DeviceTable = ({ refreshKey = 0 }) => {
             id: d._id,
             name: d.hostname || 'Unknown Device',
             os: d.operating_system || 'Unknown OS',
-            icon: d.operating_system === 'Windows' ? 'window' : (d.operating_system === 'Linux' ? 'terminal' : 'desktop_windows'),
+            icon: { Server: 'dns', Network: 'router', Workstation: 'desktop_windows', Unknown: 'device_unknown' }[deviceTypeFromOs(d.operating_system)],
             status: d.status || 'Offline',
             statusColor: (d.status || '').toLowerCase() === 'online' ? 'green' : ((d.status || '').toLowerCase() === 'offline' ? 'slate' : 'red'),
             ip: d.ip_address || '0.0.0.0',
@@ -169,17 +170,17 @@ const DeviceTable = ({ refreshKey = 0 }) => {
             className="px-4 py-2 rounded-lg text-sm font-medium border transition-colors bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-primary/50 outline-none cursor-pointer appearance-none pr-8 relative"
             style={{ backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%2394a3b8%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7rem top 50%', backgroundSize: '.65rem auto' }}
           >
-            <option value="health-asc">Sort: Health (Worst First)</option>
-            <option value="health-desc">Sort: Health (Best First)</option>
-            <option value="status-online">Sort: Status (Online First)</option>
-            <option value="status-offline">Sort: Status (Offline First)</option>
+            <option value="health-asc">Sort: Health (worst first)</option>
+            <option value="health-desc">Sort: Health (best first)</option>
+            <option value="status-online">Sort: Status (online first)</option>
+            <option value="status-offline">Sort: Status (offline first)</option>
             <option value="name-asc">Sort: Name (A-Z)</option>
             <option value="name-desc">Sort: Name (Z-A)</option>
           </select>
         </div>
       </div>
 
-      <div className="overflow-auto max-h-[400px] 2xl:max-h-[600px] relative">
+      <div className="overflow-auto relative">
         {loading ? (
           <div className="h-64 flex items-center justify-center">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-400">

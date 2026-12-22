@@ -23,6 +23,7 @@ const {
   isOwner,
   scopeQueryToUserRole
 } = require('../../src/shared/rbac');
+const { isBlockingPolicy, policyMatchesPort } = require('../../src/shared/policyRules');
 
 // Scanner executables. Each defaults to the bare command (found via the server
 // process's PATH); set the matching *_PATH var in .env to an absolute path if
@@ -1266,21 +1267,6 @@ router.post('/reports', async (req, res) => {
 });
 
 // Policies
-const isBlockingPolicy = (policy) => /^(Denied|Closed|Block|Blocked)$/i.test(policy.status || '');
-
-const policyMatchesPort = (policy, portInfo) => {
-  if (parseInt(policy.port, 10) !== parseInt(portInfo.port, 10)) return false;
-
-  const policyProtocol = (policy.protocol || '').toLowerCase();
-  const portProtocol = (portInfo.protocol || '').toLowerCase();
-  const service = (portInfo.service || '').toLowerCase();
-
-  return policyProtocol === portProtocol
-    || policyProtocol === service
-    || (service && service !== 'unknown' && policyProtocol.includes(service))
-    || (policyProtocol && policyProtocol !== 'unknown' && service.includes(policyProtocol));
-};
-
 const policyFindingCode = (policy) =>
   `POLICY-${(policy.policy_id || policy._id.toString()).replace(/^#/, '')}-${policy.port}`;
 

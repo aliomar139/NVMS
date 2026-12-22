@@ -55,10 +55,18 @@ const ComplianceWidget = ({ refreshKey = 0 }) => {
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400" title={rule}>
             {data.compliantDevices} of {data.totalDevices} devices meet {data.activePolicies === 1 ? 'the policy' : `all ${data.activePolicies} policies`}
           </p>
-          <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded" aria-hidden="true">
-            {data.compliantDevices > 0 && <div className="bg-slate-400 dark:bg-slate-500" style={{ width: share(data.compliantDevices) }} />}
-            {data.nonCompliantDevices > 0 && <div className="bg-severity-critical" style={{ width: share(data.nonCompliantDevices) }} />}
-          </div>
+          {data.totalDevices <= 80 ? (
+            <div className="mt-4 flex flex-wrap gap-1.5" aria-hidden="true">
+              {Array.from({ length: data.totalDevices }, (_, i) => (
+                <span key={i} className={`h-4 w-4 rounded-sm ${i < data.nonCompliantDevices ? 'bg-severity-critical' : 'bg-slate-300 dark:bg-slate-600'}`} />
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded" aria-hidden="true">
+              {data.nonCompliantDevices > 0 && <div className="bg-severity-critical" style={{ width: share(data.nonCompliantDevices) }} />}
+              <div className="flex-1 bg-slate-300 dark:bg-slate-600" />
+            </div>
+          )}
           {(data.violations || []).length > 0 && (
             <ul className="-mx-3 mt-4 max-h-44 overflow-y-auto">
               {data.violations.map((v) => (

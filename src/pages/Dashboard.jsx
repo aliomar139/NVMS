@@ -1,27 +1,23 @@
 import React, { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import NetworkMap from '../components/dashboard/NetworkMap';
+import NetworkMap, { MapLegend } from '../components/dashboard/NetworkMap';
 import Panel from '../components/ui/Panel';
-import SeverityMark from '../components/ui/SeverityMark';
-import ActivityChart from '../components/dashboard/ActivityChart';
-import ThreatHeatmap from '../components/dashboard/ThreatHeatmap';
+import NetworkTopology, { MAX_SUBNETS } from '../components/dashboard/NetworkTopology';
+import { groupBySubnet, isOnline, RANK } from '../components/dashboard/networkModel';
+import RiskGauge from '../components/dashboard/RiskGauge';
+import DeviceInspector from '../components/dashboard/DeviceInspector';
+import FindingsTimeline from '../components/dashboard/FindingsTimeline';
+import FixFirst from '../components/dashboard/FixFirst';
+import ExposedServices from '../components/dashboard/ExposedServices';
+import RecentScans from '../components/dashboard/RecentScans';
 import DeviceTable from '../components/dashboard/DeviceTable';
 import ComplianceWidget from '../components/dashboard/ComplianceWidget';
 import EmptyState from '../components/ui/EmptyState';
 import { useScan } from '../context/ScanContext';
+const { breaksPolicy, isBlockingPolicy } = require('../shared/policyRules');
 
 const Dashboard = () => {
   const navigate = useNavigate();
-  const [stats, setStats] = useState({
-    networkStatus: 'Checking...',
-    networkTrend: 'Loading...',
-    activeVulns: 0,
-    criticalVulns: 0,
-    recentAlerts: 0,
-    protectedNodes: 0,
-    onlineNodes: 0
-  });
-
   const [isExporting, setIsExporting] = useState(false);
   const [environment, setEnvironment] = useState(null);
   const [environmentLoading, setEnvironmentLoading] = useState(true);
@@ -32,6 +28,8 @@ const Dashboard = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [selectedId, setSelectedId] = useState(null);
+  const [view, setView] = useState(null); // map | list, or null to decide by size
   const { activeScans } = useScan();
   const hasActiveScans = (activeScans || []).length > 0;
 
@@ -62,60 +60,7 @@ const Dashboard = () => {
           return res.json();
         }).catch(() => [])
       ]);
-      const onlineDevicesCount = devices.filter(d => d.status && d.status.toLowerCase() === 'online').length;
-      
-      // Calculate real-time policy violations for stats
-      let totalPolicyViolations = 0;
-      let criticalPolicyViolations = 0;
-      devices.forEach(device => {
-        (policies || []).forEach(policy => {
-          let isViolated = false;
-          if (policy.status === 'Closed') {
-            const hasOpenPort = device.open_ports.some(p => 
-              parseInt(p.port) === parseInt(policy.port) && 
-              (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
-            );
-            if (hasOpenPort) {
-              isViolated = true;
-            }
-          } else if (policy.status === 'Open') {
-            const hasOpenPort = device.open_ports.some(p => 
-              parseInt(p.port) === parseInt(policy.port) && 
-              (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
-            );
-            if (!hasOpenPort && device.open_ports.length > 0) {
-              isViolated = true;
-            }
-          }
-
-          if (isViolated) {
-            totalPolicyViolations++;
-            if ((policy.violation_risk_level || 'High').toLowerCase() === 'critical') {
-              criticalPolicyViolations++;
-            }
-          }
-        });
-      });
-
-      const openVulns = vulns.filter(v => 
-        (v.status || 'Open').toLowerCase() === 'open' && 
-        !v.policy_id && 
-        !(v.cve_id && v.cve_id.startsWith('POLICY-'))
-      );
-
-      const activeIssuesCount = openVulns.length + totalPolicyViolations;
-      const criticalIssuesCount = openVulns.filter(v => (v.severity_level || '').toLowerCase() === 'critical').length + criticalPolicyViolations;
-
       setCollections({ devices, vulns, scans, policies });
-      setStats({
-        networkStatus: onlineDevicesCount > 0 ? 'Online' : (devices.length ? 'Offline' : 'Unknown'),
-        networkTrend: devices.length > 0 ? `${Math.round((onlineDevicesCount/devices.length)*100)}% Online` : 'N/A',
-        activeVulns: activeIssuesCount,
-        criticalVulns: criticalIssuesCount,
-        recentAlerts: scans.length,
-        protectedNodes: devices.length,
-        onlineNodes: onlineDevicesCount
-      });
       setLastUpdated(new Date());
       setDashboardLoading(false);
     } catch (error) {
@@ -203,9 +148,6 @@ const Dashboard = () => {
   const scans = collections.scans;
   const policies = collections.policies || [];
   
-  const onlineRate = devices.length > 0 ? Math.round((stats.onlineNodes / devices.length) * 100) : 0;
-  const offlineNodes = Math.max(0, stats.protectedNodes - stats.onlineNodes);
-  
   // Filter out policy-based vulnerabilities to avoid double counting, and only count Open ones
   const openVulns = vulns.filter(v => 
     (v.status || 'Open').toLowerCase() === 'open' && 
@@ -223,6 +165,7 @@ const Dashboard = () => {
   let policyViolationCounts = { critical: 0, high: 0, medium: 0, low: 0 };
   let totalPolicyViolations = 0;
   const atRiskDeviceIds = new Set(); // devices with any open finding (vuln or policy)
+  const policyIssues = [];
   const deviceRisk = {}; // device id -> worst open severity and number of findings
   const noteRisk = (id, severity) => {
     const rank = ['low', 'medium', 'high', 'critical'];
@@ -235,30 +178,22 @@ const Dashboard = () => {
   };
 
   devices.forEach(device => {
-    const openPorts = device.open_ports || [];
     let deviceViolated = false;
 
     policies.forEach(policy => {
-      let isViolated = false;
-      if (policy.status === 'Closed') {
-        const hasOpenPort = openPorts.some(p =>
-          parseInt(p.port) === parseInt(policy.port) &&
-          (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
-        );
-        if (hasOpenPort) isViolated = true;
-      } else if (policy.status === 'Open') {
-        const hasOpenPort = openPorts.some(p =>
-          parseInt(p.port) === parseInt(policy.port) &&
-          (p.protocol || '').toLowerCase() === (policy.protocol || '').toLowerCase()
-        );
-        if (!hasOpenPort && openPorts.length > 0) isViolated = true;
-      }
-
-      if (isViolated) {
+      if (breaksPolicy(device, policy)) {
         totalPolicyViolations++;
         deviceViolated = true;
         const risk = (policy.violation_risk_level || 'High').toLowerCase();
         noteRisk(String(device._id), risk);
+        policyIssues.push({
+          id: `${device._id}-${policy._id}`,
+          deviceId: String(device._id),
+          host: device.hostname || device.ip_address,
+          severity: RANK[risk] ? risk : 'low',
+          title: isBlockingPolicy(policy) ? `Port ${policy.port} is open but policy closes it` : `Port ${policy.port} is closed but policy requires it`,
+          policy: true
+        });
         if (risk === 'critical') policyViolationCounts.critical++;
         else if (risk === 'high') policyViolationCounts.high++;
         else if (risk === 'medium') policyViolationCounts.medium++;
@@ -279,15 +214,30 @@ const Dashboard = () => {
   });
   const devicesAtRisk = atRiskDeviceIds.size;
 
+  // One list of everything open, for the ranking, the timeline and the inspector.
+  const issues = [
+    ...openVulns.map((v) => {
+      const severity = (v.severity_level || 'low').toLowerCase();
+      return {
+        id: v._id,
+        deviceId: String((v.device_id && (v.device_id._id || v.device_id)) || ''),
+        host: v.device_id?.hostname || v.device_id?.ip_address || 'Unassigned',
+        severity: RANK[severity] ? severity : 'low',
+        title: v.title || v.cve_id || 'Untitled finding',
+        cvss: v.cvss_score,
+        date: v.detected_at || v.last_seen
+      };
+    }),
+    ...policyIssues
+  ];
+
   // Combine vulnerabilities and policy violations for final counts
   const severityCounts = {
     critical: (openVulnCounts.critical || 0) + policyViolationCounts.critical,
     high: (openVulnCounts.high || 0) + policyViolationCounts.high,
     medium: (openVulnCounts.medium || 0) + policyViolationCounts.medium,
-    low: (openVulnCounts.low || 0) + policyViolationCounts.low
+    low: (openVulnCounts.low || 0) + (openVulnCounts.info || 0) + policyViolationCounts.low
   };
-
-  const highRiskCount = (severityCounts.critical || 0) + (severityCounts.high || 0);
 
   const hasCritical = severityCounts.critical > 0;
   const hasHigh = severityCounts.high > 0;
@@ -326,41 +276,6 @@ const Dashboard = () => {
 
   const postureLevel = dashboardLoading ? 'Loading' : dashboardError ? 'Unavailable' : calculatedPostureLevel;
   const riskScore = dashboardLoading || dashboardError ? null : calculatedRiskScore;
-  const latestScan = [...scans]
-    .filter(scan => scan.started_at || scan.ended_at || scan.scheduled_at)
-    .sort((a, b) => new Date(b.started_at || b.ended_at || b.scheduled_at) - new Date(a.started_at || a.ended_at || a.scheduled_at))[0];
-  const priorityItems = dashboardLoading || dashboardError
-    ? [
-        {
-          icon: dashboardError ? 'sync_problem' : 'pending',
-          label: dashboardError ? 'Data unavailable' : 'Loading',
-          detail: dashboardError ? 'Unable to reach the API. Check that the server is running.' : 'Waiting for findings, scans, and asset status.',
-          color: 'text-slate-400 dark:text-slate-500'
-        }
-      ]
-    : [
-        {
-          icon: 'priority_high',
-          label: `${severityCounts.critical || 0} critical ${severityCounts.critical === 1 ? 'finding' : 'findings'} open`,
-          detail: highRiskCount ? `${highRiskCount} critical or high ${highRiskCount === 1 ? 'finding needs' : 'findings need'} triage` : 'No high-priority findings detected',
-          color: (severityCounts.critical || 0) > 0 ? 'text-red-500' : 'text-emerald-500',
-          path: '/findings'
-        },
-        {
-          icon: 'lan',
-          label: `${offlineNodes} ${offlineNodes === 1 ? 'device' : 'devices'} offline`,
-          detail: devices.length ? `${onlineRate}% of known devices are online` : 'No devices discovered yet',
-          color: offlineNodes > 0 ? 'text-amber-500' : 'text-emerald-500',
-          path: '/discovery'
-        },
-        {
-          icon: hasActiveScans ? 'radar' : 'history',
-          label: hasActiveScans ? `${activeScans.length} ${activeScans.length === 1 ? 'scan' : 'scans'} in progress` : `${scans.length} ${scans.length === 1 ? 'scan' : 'scans'} recorded`,
-          detail: latestScan ? `Latest ${latestScan.scan_type || 'scan'}: ${latestScan.status}` : 'Run a scan to establish coverage',
-          color: hasActiveScans ? 'text-primary' : 'text-slate-500 dark:text-slate-400',
-          path: scans.length || hasActiveScans ? '/scans-history' : '/scans'
-        }
-      ];
   const labItems = [
     {
       label: 'DVWA',
@@ -420,18 +335,22 @@ const Dashboard = () => {
 
   const noData = dashboardLoading || dashboardError;
   const open = (path, focus) => navigate(path, { state: { from: '/dashboard', fromLabel: 'Overview', ...focus } });
-  const postureTone = {
-    Critical: 'text-red-600 dark:text-red-400',
-    Elevated: 'text-amber-700 dark:text-amber-400',
-    Stable: 'text-emerald-700 dark:text-emerald-400'
-  }[postureLevel] || 'text-slate-500 dark:text-slate-400';
-  const postureRows = [
-    { label: 'Critical findings', severity: 'critical', value: severityCounts.critical, go: () => open('/findings', { focusSeverity: 'Critical' }) },
-    { label: 'High findings', severity: 'high', value: severityCounts.high, go: () => open('/findings', { focusSeverity: 'High' }) },
-    { label: 'Medium findings', severity: 'medium', value: severityCounts.medium, go: () => open('/findings', { focusSeverity: 'Medium' }) },
-    { label: 'Policy violations', value: totalPolicyViolations, go: () => open('/findings', { focusCategory: 'Policy Violation' }) },
-    { label: 'Devices at risk', value: devicesAtRisk, go: () => open('/discovery', { focusAtRisk: true }) }
-  ];
+  const subnets = groupBySubnet(devices, deviceRisk);
+  const worst = [...devices].sort((a, b) => {
+    const [x, y] = [deviceRisk[a._id], deviceRisk[b._id]];
+    return (RANK[y?.severity] || 0) - (RANK[x?.severity] || 0) || (y?.count || 0) - (x?.count || 0);
+  })[0];
+  const selected = devices.find((d) => String(d._id) === selectedId) || worst;
+  const fitsMap = subnets.length <= MAX_SUBNETS;
+  const activeView = fitsMap ? view || 'map' : 'list';
+  const openFinding = (issue) => issue.policy
+    ? open('/findings', { focusCategory: 'Policy Violation' })
+    : open('/findings', { focusSeverity: issue.severity.charAt(0).toUpperCase() + issue.severity.slice(1) });
+  const summary = devices.length === 0
+    ? 'No devices discovered yet'
+    : devicesAtRisk === 0
+      ? `None of your ${devices.length} devices have open findings`
+      : `${devicesAtRisk} of ${devices.length} devices have open findings. ${worst.hostname || worst.ip_address} is the worst.`;
   const secondaryButton = 'inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-60';
 
   return (
@@ -440,7 +359,7 @@ const Dashboard = () => {
         <div>
           <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">Network overview</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400" aria-live="polite">
-            {dashboardLoading ? 'Loading' : dashboardError ? 'Could not reach the API' : `Updated ${formatLastUpdated(lastUpdated)}`}
+            {dashboardLoading ? 'Loading' : dashboardError ? 'Could not reach the API' : `${summary} Updated ${formatLastUpdated(lastUpdated)}.`.replace(/([^.]) Updated/, '$1. Updated')}
           </p>
         </div>
         <div className="flex flex-wrap gap-2" data-html2canvas-ignore="true">
@@ -458,82 +377,71 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* The map leads: every device, coloured by its worst open finding. */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <Panel
-          className="xl:col-span-2"
-          bodyClassName=""
-          title="Devices by subnet"
-          description={noData ? 'Waiting for device data' : `${stats.onlineNodes} of ${devices.length} online`}
-          action={<button type="button" onClick={() => open('/discovery')} className="text-sm font-medium text-primary hover:underline underline-offset-4" data-html2canvas-ignore="true">All devices</button>}
-        >
+      {/* One surface: how bad it is, where it is, and what the picked device looks like. */}
+      <section aria-label="Network risk" className="grid grid-cols-1 divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900 lg:grid-cols-[260px_minmax(0,1fr)] lg:divide-y-0 xl:grid-cols-[264px_minmax(0,1fr)_280px]">
+        <RiskGauge
+          score={riskScore}
+          level={postureLevel}
+          counts={severityCounts}
+          violations={totalPolicyViolations}
+          atRisk={devicesAtRisk}
+          deviceCount={devices.length}
+          onSeverity={(focusSeverity) => open('/findings', { focusSeverity })}
+          onViolations={() => open('/findings', { focusCategory: 'Policy Violation' })}
+          onAtRisk={() => open('/discovery', { focusAtRisk: true })}
+        />
+
+        <div className="flex min-w-0 flex-col lg:border-l lg:border-slate-200 lg:dark:border-slate-800">
+          <header className="flex flex-wrap items-start justify-between gap-3 px-6 pt-6 pb-4">
+            <div>
+              <h2 className="text-base font-medium text-slate-900 dark:text-white">Your network</h2>
+              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{noData ? 'Waiting for device data' : `${devices.filter(isOnline).length} of ${devices.length} devices online, ${subnets.length} ${subnets.length === 1 ? 'subnet' : 'subnets'}`}</p>
+            </div>
+            {!noData && devices.length > 0 && fitsMap && (
+              <div role="group" aria-label="View" className="hidden rounded-lg bg-slate-100 p-1 dark:bg-slate-800 md:flex" data-html2canvas-ignore="true">
+                {['map', 'list'].map((item) => (
+                  <button key={item} type="button" aria-pressed={activeView === item} onClick={() => setView(item)} className={`h-8 rounded-md px-3 text-xs font-medium capitalize transition-colors ${activeView === item ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'}`}>{item}</button>
+                ))}
+              </div>
+            )}
+          </header>
           {dashboardLoading ? (
-            <div className="px-6 pb-6"><div className="h-64 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" /></div>
+            <div className="px-6 pb-6"><div className="h-[480px] rounded-lg bg-slate-100 dark:bg-slate-800" /></div>
           ) : dashboardError ? (
             <EmptyState icon="sync_problem" title="Devices could not be loaded" description="Check that the server and MongoDB are running, then try again." actionLabel="Try again" onAction={() => fetchDashboardTelemetry()} />
           ) : devices.length === 0 ? (
             <EmptyState icon="lan" title="No devices yet" description="Run a discovery scan to find what is on your network." actionLabel="Discover devices" onAction={() => navigate('/discovery')} />
           ) : (
-            <NetworkMap devices={devices} risk={deviceRisk} onSelect={(device) => open(`/discovery/${device._id}`)} />
+            <>
+              {activeView === 'map' && (
+                <div className="hidden flex-1 flex-col md:flex">
+                  <NetworkTopology subnets={subnets} selectedId={selected && String(selected._id)} scanning={hasActiveScans} onSelect={(device) => setSelectedId(String(device._id))} onShowAll={() => setView('list')} />
+                  <MapLegend />
+                </div>
+              )}
+              <div className={`flex-1 ${activeView === 'map' ? 'md:hidden' : ''}`}>
+                <NetworkMap subnets={subnets} selectedId={selected && String(selected._id)} onSelect={(device) => setSelectedId(String(device._id))} />
+              </div>
+            </>
           )}
-        </Panel>
+        </div>
 
-        <Panel
-          title="Current risk"
-          bodyClassName="px-3 pb-3"
-          action={riskScore !== null && (
-            <span
-              className="cursor-help text-sm text-slate-500 dark:text-slate-400"
-              title={'Score from 0 to 100, higher is riskier. Critical findings count most, then high, medium and low. Each policy violation adds to it.'}
-            >
-              Score <span className="font-mono text-slate-900 dark:text-white">{riskScore}</span> of 100
-            </span>
-          )}
-        >
-          <p className={`px-3 pb-4 text-3xl font-semibold ${postureTone}`}>{postureLevel}</p>
-          <ul>
-            {postureRows.map((row) => (
-              <li key={row.label}>
-                <button type="button" onClick={row.go} className="flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                  <span className="flex w-2.5 shrink-0">{row.severity && <SeverityMark severity={row.severity} />}</span>
-                  {row.label}
-                  <span className={`ml-auto font-mono text-base ${!noData && row.value > 0 ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500'}`}>
-                    {noData ? '–' : row.value}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </div>
+        {!noData && selected && (
+          <div className="min-w-0 lg:col-span-2 lg:border-t lg:border-slate-200 lg:dark:border-slate-800 xl:col-span-1 xl:border-l xl:border-t-0">
+            <DeviceInspector device={selected} issues={issues.filter((issue) => issue.deviceId === String(selected._id))} onOpen={(device) => open(`/discovery/${device._id}`)} onFinding={openFinding} />
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="min-w-0 xl:col-span-2"><ThreatHeatmap refreshKey={refreshKey} /></div>
-        <Panel title="Needs attention" bodyClassName="px-3 pb-3">
-          <ul>
-            {priorityItems.map((item) => (
-              <li key={item.label}>
-                <button
-                  type="button"
-                  onClick={() => item.path && navigate(item.path)}
-                  disabled={!item.path}
-                  className="flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left enabled:hover:bg-slate-100 dark:enabled:hover:bg-slate-800 transition-colors"
-                >
-                  <span className="material-symbols-outlined mt-px text-[18px] text-slate-500 dark:text-slate-400">{item.icon}</span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-slate-900 dark:text-white">{item.label}</span>
-                    <span className="mt-0.5 block text-sm text-slate-500 dark:text-slate-400">{item.detail}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Panel>
+        <FindingsTimeline className="xl:col-span-2" findings={issues} scans={scans} loading={noData} />
+        <FixFirst issues={issues} loading={noData} onFinding={openFinding} onAll={() => open('/findings')} />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <ExposedServices devices={devices} policies={policies} loading={noData} onScan={() => open('/discovery')} />
         <ComplianceWidget refreshKey={refreshKey} />
-        <div className="min-w-0 xl:col-span-2"><ActivityChart refreshKey={refreshKey} /></div>
+        <div className="grid min-w-0 md:col-span-2 xl:col-span-1"><RecentScans scans={scans} loading={noData} onAll={() => open('/scans-history')} onRun={() => navigate('/scans')} /></div>
       </div>
 
       <div data-html2canvas-ignore="true"><DeviceTable refreshKey={refreshKey} /></div>

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import NetworkMap from '../components/dashboard/NetworkMap';
+import { groupBySubnet } from '../components/dashboard/networkModel';
 
 // Sample network for the picture beside the form. Not real devices.
 const SAMPLE = [
@@ -11,6 +12,7 @@ const SAMPLE = [
   ['192.168.1', [[20, 'none'], [21, 'none'], [64, 'medium'], [105, 'none'], [118, 'none', true], [200, 'low']]]
 ].flatMap(([net, hosts]) => hosts.map(([host, severity, offline]) => ({ _id: `${net}.${host}`, ip_address: `${net}.${host}`, status: offline ? 'Offline' : 'Online', severity })));
 const SAMPLE_RISK = Object.fromEntries(SAMPLE.filter((d) => d.severity !== 'none').map((d) => [d._id, { severity: d.severity, count: 1 }]));
+const SAMPLE_SUBNETS = groupBySubnet(SAMPLE, SAMPLE_RISK);
 
 /* ── tiny helper ──────────────────────────────────────────────────────────── */
 const API = 'http://localhost:5000/api/auth';
@@ -564,7 +566,7 @@ const Login = () => {
               See every device on your network and which ones need fixing
             </p>
             <div ref={(node) => node && node.setAttribute('inert', '')} className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-              <NetworkMap devices={SAMPLE} risk={SAMPLE_RISK} onSelect={() => {}} />
+              <NetworkMap subnets={SAMPLE_SUBNETS} onSelect={() => {}} />
             </div>
           </aside>
         </div>
