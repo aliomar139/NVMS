@@ -215,7 +215,8 @@ async function runNucleiTargetedScan(scanId, payload) {
 
         let tagsArg = templates.join(',');
         const finalArgs = [
-          '-l', targetFile,
+          // Without -no-stdin Nuclei waits forever for input on the pipe Node opens.
+          '-no-stdin', '-l', targetFile,
           '-jsonl', '-nc', '-nmhe',
           '-c', concurrency, '-timeout', timeout, '-retries', retries,
           '-tags', tagsArg

@@ -66,7 +66,7 @@ function launchWindowsGuiApp(executablePath, args = []) {
   // quoting pitfalls with the embedded quotes/braces.
   const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
 
-  console.log(`[api] launching (via WMI): ${commandLine}`);
+  console.log(`[api] launching (via WMI): ${commandLine.replace(/(key=)\S+/gi, '$1<hidden>')}`);
   const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
     windowsHide: true,
     stdio: 'ignore'

@@ -112,13 +112,14 @@ if (Test-ToolPresent -Commands 'node') {
     choco install nodejs-lts -y --no-progress
 }
 
+# Slow connections need more than the default 45 minutes for MongoDB (about 1 GB) and ZAP.
 # MongoDB (command, default folder, or existing service)
 if ((Test-ToolPresent -Commands 'mongod' -Paths "$env:ProgramFiles\MongoDB") -or
     (Get-Service -Name 'MongoDB' -ErrorAction SilentlyContinue)) {
     Write-Ok "MongoDB already present - skipping."
 } else {
     Write-Host "  -> choco install mongodb" -ForegroundColor DarkGray
-    choco install mongodb -y --no-progress
+    choco install mongodb -y --no-progress --execution-timeout 14400
 }
 
 # Nmap (skipping also avoids re-triggering the Npcap installer)
@@ -134,7 +135,7 @@ if (Test-ToolPresent -Paths $zapCandidates) {
     Write-Ok "ZAP already present - skipping."
 } else {
     Write-Host "  -> choco install zap" -ForegroundColor DarkGray
-    choco install zap -y --no-progress
+    choco install zap -y --no-progress --execution-timeout 14400
 }
 
 Write-Ok "Chocolatey step complete."

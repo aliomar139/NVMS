@@ -65,6 +65,15 @@ It also has port policies (say which ports must be closed and see who breaks the
 
 Some Nmap scans need administrator rights. If one comes back empty, start the app from an administrator terminal (Windows) or with `sudo` (macOS).
 
+**Nuclei on Windows.** Nuclei needs its list of checks before it can find anything. It contains descriptions of real attacks, so Windows Defender may block the download as a virus. If that happens, leave Defender on and unpack the list file by file from a Command Prompt (not PowerShell):
+
+```bat
+mkdir "%USERPROFILE%\nuclei-templates"
+curl -L https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/v10.5.4.tar.gz | tar -xz --strip-components=1 -C "%USERPROFILE%\nuclei-templates"
+```
+
+Defender still checks every file. The first Nuclei scan after this can take a few minutes to start.
+
 To practice safely, the **Tools** page can start two deliberately vulnerable web apps in Docker: DVWA on port 8580 and OWASP Juice Shop on port 3001.
 
 ### Who can do what
