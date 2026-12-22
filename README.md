@@ -16,7 +16,7 @@ NVMS (Network Vulnerability Monitoring System) is a web dashboard you run on you
 
 ## Try it with sample data
 
-You need [Node.js](https://nodejs.org) 20 or newer and [MongoDB](https://www.mongodb.com/try/download/community) running on your computer. The scanners are not needed for this.
+You need [Node.js](https://nodejs.org) 22.12 or newer (20.19 also works) and [MongoDB](https://www.mongodb.com/try/download/community) running on your computer. The scanners are not needed for this.
 
 ```bash
 git clone https://github.com/aliomar139/NVMS.git
@@ -87,6 +87,7 @@ No keys come with this repository. `npm run setup` writes a `.env` file that sta
 | `ZAP_API_KEY` | Generated for you and passed to ZAP. If you start ZAP yourself, copy the key from ZAP's API options instead. |
 | `HOST` | No. The server answers only your own computer. Change it only if you know why. |
 | `MONGO_URI` | Only if MongoDB is not on this computer at the default port. |
+| `VITE_API_URL` | Only if the server runs at another address than `http://localhost:5000`. |
 | `SMTP_USER`, `SMTP_PASS` | Optional, for real emails. With Gmail, use an [app password](https://myaccount.google.com/apppasswords), not your normal one. |
 | `NMAP_PATH`, `NUCLEI_PATH`, `FFUF_PATH`, `ZAP_PATH` | Only if the app cannot find a scanner. |
 
@@ -105,14 +106,21 @@ No keys come with this repository. `npm run setup` writes a `.env` file that sta
 ## How it is built
 
 ```
-src/              React 18 and Tailwind CSS
-  pages/          one file per page
-  shared/         roles and policy rules, used by the server too
+src/              the website: React 18, Tailwind CSS, Vite
+  features/       one folder per area, such as devices, scans and findings
+  app/            page addresses, menu and header
+  ui/  lib/       shared buttons and dialogs, small helpers
 server/           Express 5 and Mongoose
-  routes/api.js   starts the scanners and stores what they report
+  routes/         one file per topic
+  scanners/       starts each scanner and reads its output
+  services/       scan control, policy findings, backup, email, planned scans
   models/         users, devices, scans, findings, policies, reports
   scripts/        setup, sample data, backup
+shared/           roles and policy rules, used by both sides
+tests/
 ```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says which file to open for a change and what else it affects.
 
 The server runs the scanners as separate programs, reads their output and saves it to MongoDB. The website asks for progress while a scan runs.
 
@@ -123,3 +131,7 @@ The server runs the scanners as separate programs, reads their output and saves 
 - Scans run inside the server. If you stop it, running scans are marked as failed and you start them again.
 
 NVMS started as a group project. This is my own version, with a new interface, role based access and a simpler setup.
+
+## License
+
+[MIT](LICENSE)

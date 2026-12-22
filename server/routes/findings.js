@@ -1,7 +1,7 @@
 // /api/data/vulnerabilities (called findings in the app).
 const express = require('express');
 const Vulnerability = require('../models/Vulnerability');
-const { canViewAllData } = require('../../src/shared/rbac');
+const { canViewAllData } = require('../../shared/rbac.js');
 const { scopedVulnerabilityQuery, canAccessVulnerability } = require('../services/access');
 const forbidden = require('../utils/forbidden');
 

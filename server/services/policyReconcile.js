@@ -1,7 +1,7 @@
 // Keeps findings in step when a policy is added, changed or removed.
 const Device = require('../models/Device');
 const Vulnerability = require('../models/Vulnerability');
-const { isBlockingPolicy, policyMatchesPort } = require('../../src/shared/policyRules');
+const { isBlockingPolicy, policyMatchesPort } = require('../../shared/policyRules.js');
 const { policyFindingCode, buildFinding } = require('./policyFindings');
 
 async function removePolicyFindings(policy) {

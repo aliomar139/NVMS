@@ -1,10 +1,10 @@
 // Sample data for a small office: four networks, eight weeks of scans.
 // Everything is made up except the CVEs, which are real and published. Dates
 // are counted back from "now", so the data never looks old. Findings use the
-// titles and fields the scanners' own code in routes/api.js writes.
+// titles and fields the scanners' own code in server/scanners/ writes.
 const { Types: { ObjectId } } = require('mongoose');
 const { classifyDevice } = require('../utils/classifyDevice');
-const { isBlockingPolicy, policyMatchesPort } = require('../../src/shared/policyRules');
+const { isBlockingPolicy, policyMatchesPort } = require('../../shared/policyRules.js');
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;

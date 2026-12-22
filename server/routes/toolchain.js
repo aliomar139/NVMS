@@ -1,7 +1,7 @@
 // /api/data/toolchain (the Tools page).
 const express = require('express');
 const User = require('../models/User');
-const { canViewAllData, isOwner } = require('../../src/shared/rbac');
+const { canViewAllData, isOwner } = require('../../shared/rbac.js');
 const { requireFeature } = require('../middleware/auth');
 const {
   getToolchainSnapshot,

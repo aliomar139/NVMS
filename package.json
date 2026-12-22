@@ -2,6 +2,7 @@
   "name": "cyberguard-dashboard",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
@@ -23,50 +24,29 @@
     "xlsx": "^0.18.5",
     "xml2js": "^0.6.2"
   },
-  "overrides": {
-    "nth-check": "^2.0.1",
-    "serialize-javascript": "^6.0.2",
-    "decode-uri-component": "^0.2.2",
-    "json5": "^2.2.3",
-    "loader-utils": "^2.0.4",
-    "postcss": "^8.4.31",
-    "svgo": "^2.8.0",
-    "braces": "^3.0.3"
-  },
   "devDependencies": {
     "@tailwindcss/forms": "^0.5.7",
+    "@vitejs/plugin-react": "^6.4.0",
     "autoprefixer": "^10.4.16",
     "concurrently": "^9.2.1",
     "nodemon": "^3.1.14",
     "postcss": "^8.4.31",
-    "react-scripts": "5.0.1",
-    "tailwindcss": "^3.3.0"
+    "tailwindcss": "^3.3.0",
+    "vite": "^8.4.5"
   },
   "scripts": {
     "setup": "node server/scripts/setupEnv.js",
     "start": "concurrently \"npm run start:backend\" \"npm run start:frontend\"",
-    "start:backend": "nodemon server/index.js",
-    "start:frontend": "react-scripts start",
+    "start:backend": "nodemon --watch server --watch shared --watch .env server/index.js",
+    "start:frontend": "vite",
     "make-admin": "node server/scripts/makeAdmin.js",
     "demo": "node server/scripts/demo.js",
     "db:export": "node server/scripts/exportDb.js",
     "db:import": "node server/scripts/importDb.js",
-    "build": "react-scripts build",
+    "build": "vite build",
     "test": "node --test tests/rules.test.js tests/server.test.js"
   },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
-  },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

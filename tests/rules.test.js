@@ -1,8 +1,8 @@
 // Rules shared by the server and the website. These need no database.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { breaksPolicy, policyMatchesPort } = require('../src/shared/policyRules');
-const { canAccessFeature, isOwner, scopeQueryToUserRole } = require('../src/shared/rbac');
+const { breaksPolicy, policyMatchesPort } = require('../shared/policyRules.js');
+const { canAccessFeature, isOwner, scopeQueryToUserRole } = require('../shared/rbac.js');
 const { isValidTarget } = require('../server/utils/validateTarget');
 
 test('a closed-port policy is broken by an open port, by number and protocol', () => {

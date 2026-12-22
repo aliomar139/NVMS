@@ -266,7 +266,7 @@ if ($SkipApp) {
         Write-Warn "No package.json or server/ folder found in $RepoPath."
         Write-Warn "Re-run with -RepoPath pointing at the NVMS project folder to finish app setup."
     } else {
-        # Single root package.json (CRA frontend + server/ backend). Install at root.
+        # Single root package.json (Vite frontend + server/ backend). Install at root.
         Push-Location $RepoPath
         Write-Host "  -> npm install" -ForegroundColor DarkGray
         npm install

@@ -1,7 +1,7 @@
 // /api/data/reports (shift reports).
 const express = require('express');
 const ShiftReport = require('../models/ShiftReport');
-const { canViewAllData, getRole, getUserId } = require('../../src/shared/rbac');
+const { canViewAllData, getRole, getUserId } = require('../../shared/rbac.js');
 const { getRequestUser, canAccessScan } = require('../services/access');
 const forbidden = require('../utils/forbidden');
 

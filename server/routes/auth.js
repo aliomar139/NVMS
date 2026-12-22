@@ -6,7 +6,7 @@ const User = require('../models/User');
 const PendingUser = require('../models/PendingUser');
 const { sendOtpEmail } = require('../services/email');
 const { verifyToken } = require('../middleware/auth');
-const { canViewAllData, isOwner } = require('../../src/shared/rbac');
+const { canViewAllData, isOwner } = require('../../shared/rbac.js');
 const rateLimit = require('express-rate-limit');
 
 const router = express.Router();

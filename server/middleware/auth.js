@@ -19,7 +19,7 @@ const User = require('../models/User');
 const {
   canAccessFeature,
   canManagePolicies
-} = require('../../src/shared/rbac');
+} = require('../../shared/rbac.js');
 
 // Required environment variable — server/index.js refuses to boot without it.
 const JWT_SECRET = process.env.JWT_SECRET;

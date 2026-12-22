@@ -2,7 +2,7 @@
 // ports, and every policy change, goes through here.
 const Policy = require('../models/Policy');
 const Vulnerability = require('../models/Vulnerability');
-const { isBlockingPolicy, policyMatchesPort } = require('../../src/shared/policyRules');
+const { isBlockingPolicy, policyMatchesPort } = require('../../shared/policyRules.js');
 
 const policyFindingCode = (policy) => `POLICY-${(policy.policy_id || String(policy._id)).replace(/^#/, '')}-${policy.port}`;
 

@@ -2,7 +2,7 @@
 const Device = require('../models/Device');
 const Scan = require('../models/Scan');
 const User = require('../models/User');
-const { canViewAllData, getUserId, isOwner } = require('../../src/shared/rbac');
+const { canViewAllData, getUserId, isOwner } = require('../../shared/rbac.js');
 
 async function getRequestUser(req) {
   if (!req.user?.id) return null;
