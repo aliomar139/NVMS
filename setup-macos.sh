@@ -79,6 +79,11 @@ if command -v mongod >/dev/null 2>&1 || brew list mongodb-community >/dev/null 2
   ok "MongoDB already present - skipping."
 else
   brew tap mongodb/brew
+  # Newer Homebrew versions refuse packages from outside its own list until you trust them.
+  # This trusts only the two MongoDB packages needed here.
+  if brew commands 2>/dev/null | grep -qx trust; then
+    brew trust --formula mongodb/brew/mongodb-community mongodb/brew/mongodb-database-tools
+  fi
   echo "  -> brew install mongodb-community"
   brew install mongodb-community || warn "MongoDB install failed - check output above."
 fi
@@ -170,10 +175,19 @@ fi
 ( cd "$REPO_DIR" && npm run setup ) || warn "Run 'npm run setup' in the project folder to finish .env."
 
 # --- done -------------------------------------------------------------------
-step "Installation complete"
+MISSING=""
+for t in node nmap nuclei ffuf mongod; do
+  command -v "$t" >/dev/null 2>&1 || MISSING="$MISSING $t"
+done
+[ -n "$ZAP_PATH" ] || MISSING="$MISSING ZAP"
+if [ -n "$MISSING" ]; then
+  step "Finished, but something is missing"
+  warn "Not installed:$MISSING. Check the messages above, then run this script again."
+else
+  step "Installation complete"
+  ok "Installed: node, nmap, nuclei, ffuf, mongodb-community, OWASP ZAP."
+fi
 cat <<EOF
-Installed: node, nmap, nuclei, ffuf, mongodb-community, OWASP ZAP.
-MongoDB runs as a brew service. ZAP_PATH points at ZAP.app's zap.sh.
 
 Start NVMS from the repo root:
     cd "$REPO_DIR"

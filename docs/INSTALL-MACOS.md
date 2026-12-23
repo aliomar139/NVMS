@@ -41,6 +41,10 @@ ZAP is the one exception: the script detects `ZAP.app` and writes its launcher
 
 If Homebrew isn't installed, the script installs it first.
 
+MongoDB comes from MongoDB's own Homebrew list, not from Homebrew itself. Newer
+Homebrew versions ask you to trust such packages, so the script runs `brew trust`
+for the two it needs, `mongodb-community` and `mongodb-database-tools`.
+
 It also creates `.env` at the **repo root** (where the app reads it) with
 its own `JWT_SECRET` and `ZAP_API_KEY`, a local `MONGO_URI` and the detected
 `ZAP_PATH`. In a `.env` that already exists, only missing secrets are filled in.

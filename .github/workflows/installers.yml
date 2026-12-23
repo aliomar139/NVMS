@@ -19,7 +19,7 @@ jobs:
       - run: ./setup-macos.sh
       - name: Every tool answers and the sample data loads
         run: |
-          set -e
+          set -eo pipefail
           nmap --version | head -1
           nuclei -version
           ffuf -V
@@ -45,6 +45,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (-not (Test-Path "$env:USERPROFILE\nuclei-templates")) { throw 'The Nuclei checks are missing' }
           foreach ($tool in 'nmap', 'nuclei', 'ffuf') { (Get-Command $tool).Source }
           $settings = Get-Content .env
           $zap = ($settings -match '^ZAP_PATH=') -replace '^ZAP_PATH=', ''
