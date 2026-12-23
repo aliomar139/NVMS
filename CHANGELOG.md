@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- `xlsx` updated to 0.20.3, which fixes two known problems
+
 ## 1.0.0 (2026-12-23)
 
 First public version.
