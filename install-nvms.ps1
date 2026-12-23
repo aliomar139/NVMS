@@ -27,11 +27,14 @@
 
 [CmdletBinding()]
 param(
-    [string]$RepoPath = $PSScriptRoot,
+    [string]$RepoPath,
     [switch]$SkipApp
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Windows PowerShell leaves $PSScriptRoot empty inside param() when started with -File.
+if (-not $RepoPath) { $RepoPath = $PSScriptRoot }
 
 # ----------------------------------------------------------------------------
 # 0. Self-elevate to Administrator
