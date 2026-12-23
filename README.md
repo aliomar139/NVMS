@@ -39,6 +39,8 @@ These passwords are public, so keep the sample accounts on your own computer. Th
 
 ## What it does
 
+![Demo: a map fills with 33 devices, Nuclei lists known CVEs, ffuf finds a hidden admin page and passes it to ZAP, a port rule shows which devices break it, and the findings list shows the worst problem with its fix](docs/images/demo.gif)
+
 | | |
 | --- | --- |
 | ![Devices grouped by network](public/product/devices-wide-light.webp) | ![Findings on a severity scale](public/product/findings-wide-light.webp) |
