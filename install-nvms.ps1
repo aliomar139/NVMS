@@ -27,11 +27,14 @@
 
 [CmdletBinding()]
 param(
-    [string]$RepoPath = $PSScriptRoot,
+    [string]$RepoPath,
     [switch]$SkipApp
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Windows PowerShell leaves $PSScriptRoot empty inside param() when started with -File.
+if (-not $RepoPath) { $RepoPath = $PSScriptRoot }
 
 # ----------------------------------------------------------------------------
 # 0. Self-elevate to Administrator
@@ -204,12 +207,16 @@ Install-GitHubTool -Repo 'ffuf/ffuf' -DestDir 'C:\ffuf' `
 # return no results.
 Write-Step "Updating Nuclei templates"
 $nucleiExe = if (Test-Path 'C:\nuclei\nuclei.exe') { 'C:\nuclei\nuclei.exe' } else { 'nuclei' }
-try {
-    & $nucleiExe -update-templates 2>&1 | Out-Null
+# Nuclei prints its normal messages to stderr, which 'Stop' would treat as a failure.
+$ErrorActionPreference = 'Continue'
+$global:LASTEXITCODE = 1
+try { & $nucleiExe -update-templates 2>&1 | Out-Null } catch { }
+$ErrorActionPreference = 'Stop'
+if ($LASTEXITCODE -eq 0) {
     Write-Ok "Nuclei templates updated."
-} catch {
-    Write-Warn "Could not update Nuclei templates now: $($_.Exception.Message)"
-    Write-Warn "Run 'nuclei -update-templates' manually later."
+} else {
+    Write-Warn "Could not update Nuclei templates now. Run 'nuclei -update-templates' later."
+    Write-Warn "If Windows Defender blocks them, see 'Nuclei on Windows' in the README."
 }
 
 # ----------------------------------------------------------------------------
@@ -247,9 +254,14 @@ if ($zapBat) {
 Write-Step "Ensuring MongoDB is running"
 $mongoSvc = Get-Service -Name 'MongoDB' -ErrorAction SilentlyContinue
 if ($mongoSvc) {
-    if ($mongoSvc.Status -ne 'Running') { Start-Service 'MongoDB' }
-    Set-Service 'MongoDB' -StartupType Automatic
-    Write-Ok "MongoDB service is running (auto-start enabled)."
+    try {
+        # First the startup type: a disabled service cannot be started.
+        Set-Service 'MongoDB' -StartupType Automatic
+        if ($mongoSvc.Status -ne 'Running') { Start-Service 'MongoDB' }
+        Write-Ok "MongoDB service is running (auto-start enabled)."
+    } catch {
+        Write-Warn "MongoDB did not start: $($_.Exception.Message) Start it in 'services.msc'."
+    }
 } else {
     Write-Warn "MongoDB service not found. It may need a manual start; check 'services.msc'."
 }
@@ -324,9 +336,20 @@ FFUF_WORDLIST=
 # ----------------------------------------------------------------------------
 # Done
 # ----------------------------------------------------------------------------
-Write-Step "Installation complete"
+$missing = @()
+foreach ($t in 'node', 'nmap', 'nuclei', 'ffuf') {
+    if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { $missing += $t }
+}
+if (-not $mongoSvc) { $missing += 'MongoDB' }
+if (-not $zapBat) { $missing += 'ZAP' }
+if ($missing) {
+    Write-Step "Finished, but something is missing"
+    Write-Warn "Not installed: $($missing -join ', '). Check the messages above, then run this script again."
+} else {
+    Write-Step "Installation complete"
+    Write-Ok "Installed: Node.js, MongoDB, Nmap, OWASP ZAP, Nuclei, ffuf."
+}
 Write-Host @"
-Installed: Node.js, MongoDB, Nmap (+Npcap), OWASP ZAP, Nuclei, ffuf.
 Paths: ZAP_PATH -> ...\ZAP\Zed Attack Proxy\zap.bat; Nuclei -> C:\nuclei; ffuf -> C:\ffuf.
 Nuclei and ffuf added to PATH; MongoDB auto-starts.
 

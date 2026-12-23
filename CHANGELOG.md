@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- macOS script: MongoDB was not installed on newer Homebrew versions
+- Windows script: it did not find the project folder when started with `-File`, stopped when the MongoDB service was disabled, and always reported the Nuclei checks as failed
+- Both scripts say which tools are missing instead of always saying everything was installed
+
+### Security
+
+- `xlsx` updated to 0.20.3, which fixes two known problems
+
 ## 1.0.0 (2026-12-23)
 
 First public version.

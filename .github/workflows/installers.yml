@@ -1,0 +1,57 @@
+name: Install scripts
+
+# Runs only when an install script changes, because it downloads about 2 GB.
+on:
+  pull_request:
+    paths: [setup-macos.sh, install-nvms.ps1, server/scripts/setupEnv.js, .github/workflows/installers.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS script
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./setup-macos.sh
+      - name: Every tool answers and the sample data loads
+        run: |
+          set -e
+          nmap --version | head -1
+          nuclei -version
+          ffuf -V
+          mongod --version | head -1
+          zap=$(grep '^ZAP_PATH=' .env | cut -d= -f2-)
+          test -f "$zap"
+          grep -Eq '^JWT_SECRET=.{20,}' .env
+          grep -Eq '^ZAP_API_KEY=.+' .env
+          test -f build/index.html
+          npm run demo
+
+  windows:
+    name: Windows script
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the script in Windows PowerShell, like a double click does
+        shell: cmd
+        run: echo.| powershell -ExecutionPolicy Bypass -File install-nvms.ps1
+      - name: Every tool answers and the sample data loads
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (-not (Test-Path "$env:USERPROFILE\nuclei-templates")) { throw 'The Nuclei checks are missing' }
+          foreach ($tool in 'nmap', 'nuclei', 'ffuf') { (Get-Command $tool).Source }
+          $settings = Get-Content .env
+          $zap = ($settings -match '^ZAP_PATH=') -replace '^ZAP_PATH=', ''
+          if (-not (Test-Path "$zap")) { throw "ZAP is not at $zap" }
+          if (-not ($settings -match '^JWT_SECRET=.{20,}')) { throw 'JWT_SECRET is empty' }
+          if (-not ($settings -match '^ZAP_API_KEY=.+')) { throw 'ZAP_API_KEY is empty' }
+          if (-not (Test-Path build\index.html)) { throw 'The website was not built' }
+          npm run demo
+          if ($LASTEXITCODE) { throw 'The sample data did not load' }
