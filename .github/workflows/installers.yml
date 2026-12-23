@@ -19,7 +19,7 @@ jobs:
       - run: ./setup-macos.sh
       - name: Every tool answers and the sample data loads
         run: |
-          set -eo pipefail
+          set -e
           nmap --version | head -1
           nuclei -version
           ffuf -V

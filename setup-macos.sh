@@ -81,9 +81,8 @@ else
   brew tap mongodb/brew
   # Newer Homebrew versions refuse packages from outside its own list until you trust them.
   # This trusts only the two MongoDB packages needed here.
-  if brew commands 2>/dev/null | grep -qx trust; then
-    brew trust --formula mongodb/brew/mongodb-community mongodb/brew/mongodb-database-tools
-  fi
+  # Older versions have no "trust" command and do not need it.
+  brew trust --formula mongodb/brew/mongodb-community mongodb/brew/mongodb-database-tools 2>/dev/null || true
   echo "  -> brew install mongodb-community"
   brew install mongodb-community || warn "MongoDB install failed - check output above."
 fi
